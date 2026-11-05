@@ -4,7 +4,7 @@ Prepared by Helios Micro Systems on 6 November 2026.
 
 ## Overall status
 
-P0 foundation source is implemented. The full P0 gate is **BLOCKED** by unexecuted PostgreSQL, Docker and native-device gates. Available local checks passed. No P1–P10 application workflows are implemented.
+P0 foundation source is implemented. The full P0 gate is **BLOCKED** by unexecuted Docker, healthy-dependency HTTP and native-device gates. Available local checks passed. GitHub CI subsequently passed, including PostgreSQL integration execution. No P1–P10 application workflows are implemented.
 
 Baseline is remote commit 167d86f3145e28ab8313e2b496438d85042d7394. Work is submitted on codex/p0-foundation. The pull request preserves main and existing documentation except for README/roadmap updates requested by this task.
 
@@ -58,10 +58,10 @@ A live API process was also started with deliberately unavailable dependencies. 
 | Format and Clippy | PASS | Exit 0 |
 | Domain, guards, mock and API tests | PASS | 13 default / 12 dev-feature tests |
 | Test-route release absence | PASS | Default-feature HTTP router test |
-| Idempotency database/HTTP execution | BLOCKED | DB-backed tests compile, PostgreSQL service unavailable |
-| Outbox duplicate/crash-recovery execution | BLOCKED | Lease-abandonment simulation tests compile, PostgreSQL unavailable |
-| Audit immutability and migration twice | BLOCKED | SQL/test source present, PostgreSQL unavailable |
-| Proposed-decision database seeds | BLOCKED | 13 O-items seeded as PROPOSED, execution needs PostgreSQL |
+| Idempotency database/HTTP execution | PASS in CI | Persistence replay/conflict and HTTP replay/409 tests passed |
+| Outbox duplicate/crash-recovery execution | PASS in CI | Lease-abandonment simulations before/after effect passed |
+| Audit immutability and migration twice | PASS in CI | Mutation rejection and repeated migrator calls passed |
+| Proposed-decision database seeds | PASS in CI | All 13 proposed decision seeds verified |
 | Generated OpenAPI/client | PASS | Drift check exit 0 |
 | Web/admin lint, types and builds | PASS | All four package type/lint checks, both builds |
 | Android JS export | PASS | Exported dist-android |
@@ -73,7 +73,7 @@ A live API process was also started with deliberately unavailable dependencies. 
 | Device tests | BLOCKED | Native binaries and device/emulator required |
 | Store submission/approval | BLOCKED | Developer accounts and external review required |
 | Real providers/dependency owners | BLOCKED | Accounts, credentials and named owners absent |
-| Remote CI | PENDING | Check the PR workflow result, not inferred from local tests |
+| Remote CI | PASS | Foundation run 42118696140 succeeded on implementation commit 032339d |
 
 ## Environment and recovery notes
 
@@ -81,11 +81,24 @@ Node 24.22.1 and pnpm 11.25.0 were available. Rust 1.95.0, rustfmt and Clippy we
 
 During implementation an extra Rust angle bracket, mobile Node type declarations and pnpm build-script configuration were corrected. The final local checks above passed after those fixes. Provider integration and dependency publication-age review remain release work. Startup guards reject mocks, fixed OTPs, development bypasses, missing secrets and enabled unconfirmed production actions. Since P0 implements only mock adapters, real service startup also rejects unimplemented adapter names.
 
-The outbox crash tests simulate abandoned leases before/after a transactional effect. They have been compiled, not executed in this environment. Production accounting, identity capture gates and booking concurrency remain later-phase acceptance work.
+The outbox crash tests simulate abandoned leases before/after a transactional effect. They compiled locally and subsequently executed successfully against PostgreSQL in GitHub CI. Production accounting, identity capture gates and booking concurrency remain later-phase acceptance work.
+
+## CI evidence update
+
+[Foundation CI run 42118696140](https://github.com/anutrk111/dressrent/actions/runs/42118696140) completed successfully for implementation commit 032339defb30dc5edfd525a7c7fa80ce724f5b3f.
+
+| CI command | Exit | Actual result from downloaded job logs |
+| --- | --- | --- |
+| cargo test --locked -p dr-persistence --features db-tests | 0 | 5 passed, 0 failed |
+| cargo test --locked -p dr-api --features db-tests,dev-routes | 0 | 1 HTTP DB test plus 2 API unit tests and 2 process tests passed |
+
+The five persistence tests are p0_decisions_proposed, p0_audit_append_only, p0_idempotency_replay_and_conflict, p0_migrate_idempotent and p0_outbox_crash_recovery. The HTTP test is p0_idempotency_http_replay_and_conflict. CI also passed format, Clippy, default/dev-feature tests, frozen pnpm install, lint, types, contract/drift checks, both web builds and both mobile JavaScript exports.
+
+This documentation-only evidence update does not alter the implementation tested by that run. The commit message skips a redundant CI rebuild for the report-only change.
 
 ## Next implementation task
 
-Provision a PostgreSQL/Redis environment and run the committed P0 DB, migration, healthy-readiness and container gates. Then begin P1 migrations 0101–0103 and scope checks. Keep O-01 through O-13 proposed until business confirmation is recorded.
+Run the remaining healthy-dependency HTTP, CLI migration and container-image gates in a suitable environment. PostgreSQL integration tests have passed in CI. Then begin P1 migrations 0101–0103 and scope checks. Keep O-01 through O-13 proposed until business confirmation is recorded.
 
 ## Changed files
 
