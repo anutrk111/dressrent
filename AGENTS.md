@@ -1,0 +1,29 @@
+# Repository working instructions
+
+Implement only the authorized phase. Preserve BR-01 through BR-65. Open O-01 through O-13 decisions stay PROPOSED until explicit business confirmation is recorded.
+
+## Local setup
+
+Use Rust 1.95.0 with rustfmt/clippy, Node 24 and the pinned pnpm version.
+
+- Copy .env.example to .env and source it in your shell. The file contains local-only values.
+- Run docker compose -f deploy/docker-compose.dev.yml up -d --wait.
+- Run cargo run -p dr-api -- migrate before services.
+- API uses 8787, web 3100, admin 3200, PostgreSQL 55432, Redis 56379 and MinIO 59000/59001.
+- A physical phone needs an API URL reachable from that phone. Set EXPO_PUBLIC_API_URL accordingly.
+
+## Checks
+
+Run bash scripts/verify-phase.sh P0 for an evidence report. It returns 0 only for a complete pass, 1 on failure and 2 on remaining blockers.
+
+Rust checks are cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings and cargo test --workspace. PostgreSQL integration tests require DATABASE_URL and cargo test -p dr-persistence --features db-tests.
+
+Use bash scripts/cargo-test-filter.sh FILTER for one nonempty test filter. Zero matching tests fail. Use bash scripts/openapi-check.sh to verify generated OpenAPI and client types.
+
+Run pnpm install --frozen-lockfile, pnpm -r lint and pnpm -r typecheck. Build each web app and export each mobile platform separately.
+
+## Boundaries
+
+No client-side role control substitutes for authorization. Never print secrets, OTPs, identity data or signed URLs. P0 logs allowlisted request identifiers and status only. Production cannot use fixed OTPs, mocks, development bypasses or dev-routes. A reference in provider notes does not imply idempotency.
+
+Source interfaces in P0 are foundation contracts. Real providers and P1+ workflows remain future work. Do not assert a phase passes when tests are skipped or external dependencies are blocked.

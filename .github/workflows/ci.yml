@@ -1,0 +1,54 @@
+name: Foundation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_USER: dressrent
+          POSTGRES_PASSWORD: dev_password
+          POSTGRES_DB: dressrent
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dressrent -d dressrent"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7.4.2
+        ports: ["56379:6379"]
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgres://dressrent:dev_password@127.0.0.1:55432/dressrent
+      REDIS_URL: redis://127.0.0.1:56379
+      EXPO_NO_TELEMETRY: '1'
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install -g pnpm@11.25.0
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: cargo test --locked --workspace --features dr-api/dev-routes
+      - run: cargo test --locked -p dr-persistence --features db-tests
+      - run: cargo test --locked -p dr-api --features db-tests,dev-routes
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r lint && pnpm -r typecheck
+      - run: pnpm --filter @dressrent/api-client test
+      - run: bash scripts/openapi-check.sh
+      - run: pnpm --filter @dressrent/web build && pnpm --filter @dressrent/admin build
+      - run: pnpm --filter @dressrent/mobile exec expo export --platform android --output-dir dist-android
+      - run: pnpm --filter @dressrent/mobile exec expo export --platform ios --output-dir dist-ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-js-exports
+          path: apps/mobile/dist-*

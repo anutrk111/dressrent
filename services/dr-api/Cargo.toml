@@ -1,0 +1,30 @@
+[package]
+name = "dr-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+sqlx.workspace = true
+redis.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+utoipa.workspace = true
+dr-config = { path = "../../crates/dr-config" }
+dr-persistence = { path = "../../crates/dr-persistence" }
+dr-integrations = { path = "../../crates/dr-integrations" }
+
+[features]
+default = []
+dev-routes = []
+db-tests = ["dr-persistence/db-tests"]
+
+[dev-dependencies]
+tower = { version = "=0.5.2", features = ["util"] }
+http-body-util = "=0.1.3"

@@ -1,0 +1,13 @@
+FROM rust:1.95.0-bookworm AS build
+WORKDIR /app
+COPY . .
+RUN cargo build --locked --release -p dr-api
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=build /app/target/release/dr-api /usr/local/bin/dr-api
+USER 65532:65532
+ENV APP_ENV=production
+ENV API_ADDR=0.0.0.0:8787
+EXPOSE 8787
+ENTRYPOINT ["dr-api"]
+CMD ["serve"]

@@ -1,0 +1,12 @@
+/target/
+node_modules/
+.next/
+.expo/
+dist*/
+.env
+.env.*
+!.env.example
+artifacts/*
+!artifacts/.gitkeep
+
+__pycache__/
