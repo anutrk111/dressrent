@@ -500,6 +500,8 @@ Gateway fee and tax accounts stay inactive until the business input is supplied.
 
 docker compose -f deploy/docker-compose.dev.yml up -d --wait
 
+docker compose -f deploy/docker-compose.dev.yml --profile init run --rm bucket-init
+
 cargo fmt --all --check
 
 cargo clippy --workspace --all-targets --all-features -- -D warnings

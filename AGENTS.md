@@ -7,7 +7,7 @@ Implement only the authorized phase. Preserve BR-01 through BR-65. Open O-01 thr
 Use Rust 1.95.0 with rustfmt/clippy, Node 24 and the pinned pnpm version.
 
 - Copy .env.example to .env and source it in your shell. The file contains local-only values.
-- Run docker compose -f deploy/docker-compose.dev.yml up -d --wait.
+- Run docker compose -f deploy/docker-compose.dev.yml up -d --wait, then create the MinIO buckets once with docker compose -f deploy/docker-compose.dev.yml --profile init run --rm bucket-init.
 - Run cargo run -p dr-api -- migrate before services.
 - API uses 8787, web 3100, admin 3200, PostgreSQL 55432, Redis 56379 and MinIO 59000/59001.
 - A physical phone needs an API URL reachable from that phone. Set EXPO_PUBLIC_API_URL accordingly.

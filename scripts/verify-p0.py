@@ -80,6 +80,7 @@ for platform in ["android", "ios"]:
 
 if shutil.which("docker"):
     run("compose", ["docker", "compose", "-f", "deploy/docker-compose.dev.yml", "up", "-d", "--wait"])
+    run("compose-bucket-init", ["docker", "compose", "-f", "deploy/docker-compose.dev.yml", "--profile", "init", "run", "--rm", "bucket-init"])
     for service in ["api", "worker"]:
         run(f"docker-{service}", ["docker", "build", "-f", f"deploy/Dockerfile.{service}", "-t", f"dressrent-{service}:p0", "."], timeout=600)
 else:
