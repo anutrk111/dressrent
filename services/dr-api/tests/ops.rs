@@ -222,7 +222,7 @@ async fn seed_confirmed(pool: &PgPool, app: &axum::Router, token: &str) -> (Uuid
         "{}",
     )
     .await;
-    let payload = json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"provider_payment_id":"pay-x"});
+    let payload = json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-x"});
     let raw = payload.to_string();
     app.clone()
         .oneshot(

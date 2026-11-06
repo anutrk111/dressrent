@@ -30,6 +30,7 @@ fn map(e: CheckoutError, id: RequestId) -> Response {
         CheckoutError::CapacityExceeded => err("CAPACITY_EXCEEDED", StatusCode::CONFLICT, id),
         CheckoutError::RefundCap => err("REFUND_CAP_EXCEEDED", StatusCode::CONFLICT, id),
         CheckoutError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+        CheckoutError::PaymentMismatch => err("PAYMENT_MISMATCH", StatusCode::CONFLICT, id),
         CheckoutError::Database(_) => {
             err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
         }
@@ -183,7 +184,10 @@ pub async fn payment_webhook(
     if payload["event_type"].as_str() != Some("payment.captured") {
         return ok(serde_json::json!({"ignored":true}), id);
     }
-    match checkout::process_capture(&state.pool, &payload).await {
+    let Some(evidence) = checkout::VerifiedCapture::from_event(&payload) else {
+        return err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id);
+    };
+    match checkout::process_capture(&state.pool, &evidence).await {
         Ok(outcome) => ok(serde_json::json!({"outcome":outcome}), id),
         Err(e) => map(e, id),
     }

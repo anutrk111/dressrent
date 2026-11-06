@@ -1,6 +1,6 @@
 use crate::availability::{self, AvailabilityError};
 use crate::crypto::{sha256, to_hex};
-use sqlx::{PgPool, Row};
+use sqlx::{Acquire, PgPool, Row};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -25,6 +25,8 @@ pub enum CheckoutError {
     RefundCap,
     #[error("EXPIRED")]
     Expired,
+    #[error("PAYMENT_MISMATCH")]
+    PaymentMismatch,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -189,26 +191,6 @@ fn item_range(item: &serde_json::Value) -> String {
     )
 }
 
-fn _unused(items: &[serde_json::Value], first: &serde_json::Value) -> String {
-    // For multi-date orders the hold covers the union of all item ranges.
-    let mut lo = first["rental_start"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    let mut hi = first["rental_end"].as_str().unwrap_or_default().to_owned();
-    for item in items {
-        if let (Some(s), Some(e)) = (item["rental_start"].as_str(), item["rental_end"].as_str()) {
-            if s < lo.as_str() {
-                lo = s.to_owned();
-            }
-            if e > hi.as_str() {
-                hi = e.to_owned();
-            }
-        }
-    }
-    format!("[{lo},{hi})")
-}
-
 fn map_availability(e: AvailabilityError) -> CheckoutError {
     match e {
         AvailabilityError::UnitConflict => CheckoutError::UnitConflict,
@@ -296,45 +278,135 @@ pub async fn store_event(
     .await?
     .rows_affected();
     if inserted == 0 {
-        return Ok(None); // already stored — dedupe (AT-12)
+        // Already stored. Only a fully PROCESSED event is a no-op duplicate;
+        // an unprocessed one (first attempt failed) must be reprocessed
+        // (PAY-02). process_capture is idempotent so this is safe.
+        let processed: bool = sqlx::query_scalar(
+            "SELECT processed_at IS NOT NULL FROM provider_events WHERE provider='mock' AND event_id=$1",
+        )
+        .bind(&event_id)
+        .fetch_one(pool)
+        .await?;
+        if processed {
+            return Ok(None);
+        }
     }
     Ok(Some(payload))
 }
 
-/// Capture processing (docs/10 9.3): confirm everything or schedule a full
-/// refund — never partial by accident.
+/// Provider-authenticated capture evidence. Built only AFTER the caller has
+/// verified provider authenticity; the DB routine never accepts raw JSON.
+#[derive(Debug, Clone)]
+pub struct VerifiedCapture {
+    pub session_id: Uuid,
+    pub provider_event_id: String,
+    pub provider_payment_id: String,
+    pub amount_paise: i64,
+    pub currency: String,
+}
+
+impl VerifiedCapture {
+    pub fn from_event(payload: &serde_json::Value) -> Option<Self> {
+        Some(Self {
+            session_id: payload["checkout_session_id"].as_str()?.parse().ok()?,
+            provider_event_id: payload["event_id"].as_str()?.to_owned(),
+            provider_payment_id: payload["provider_payment_id"].as_str()?.to_owned(),
+            amount_paise: payload["amount_paise"].as_i64()?,
+            currency: payload["currency"].as_str()?.to_owned(),
+        })
+    }
+}
+
+type Holds = (Vec<(Uuid, String)>, Vec<(Uuid, String)>);
+
+/// Per-item unit windows and visit-keyed slots from a quote snapshot.
+fn holds_from_items(items: &[serde_json::Value]) -> Holds {
+    let units = items
+        .iter()
+        .filter_map(|i| {
+            i["unit_id"]
+                .as_str()
+                .and_then(|s| s.parse::<Uuid>().ok())
+                .map(|u| (u, item_range(i)))
+        })
+        .collect();
+    let mut slots = Vec::new();
+    for item in items {
+        for (slot_key, visit_key) in [
+            ("delivery_slot_id", "delivery_visit_key"),
+            ("pickup_slot_id", "pickup_visit_key"),
+        ] {
+            if let (Some(s), Some(v)) = (
+                item[slot_key].as_str().and_then(|s| s.parse::<Uuid>().ok()),
+                item[visit_key].as_str(),
+            ) {
+                slots.push((s, v.to_owned()));
+            }
+        }
+    }
+    (units, slots)
+}
+
+/// Atomic verified capture (CR-P0-02, docs/10 9.3). ONE transaction:
+/// session lock -> payment lock -> resources (units, both slots) -> order,
+/// allocations, ledger. Confirms every resource or creates a full-refund
+/// obligation; the terminal disposition is stored so replays are no-ops.
+/// No helper below commits on its own (TX-02).
 pub async fn process_capture(
     pool: &PgPool,
-    payload: &serde_json::Value,
+    evidence: &VerifiedCapture,
 ) -> Result<String, CheckoutError> {
-    let session_id: Uuid = payload["checkout_session_id"]
-        .as_str()
-        .and_then(|s| s.parse().ok())
-        .ok_or(CheckoutError::NotFound)?;
+    let session_id = evidence.session_id;
     let mut tx = pool.begin().await?;
-    availability::expire_stale(&mut tx).await.map_err(db_err)?;
-    let row = sqlx::query(
-        "SELECT p.id,p.amount_paise,cs.state,cs.hold_expires_at,cs.user_id,cs.quote_id FROM payments p JOIN checkout_sessions cs ON cs.id=p.checkout_session_id WHERE cs.id=$1 FOR UPDATE OF p,cs",
+    // Lock order: session, then payment.
+    let session = sqlx::query(
+        "SELECT state,user_id,quote_id,(hold_expires_at > now()) AS live FROM checkout_sessions WHERE id=$1 FOR UPDATE",
     )
     .bind(session_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(CheckoutError::NotFound)?;
-    if row.get::<String, _>("state") == "CONFIRMED" {
+    let pay = sqlx::query(
+        "SELECT id,amount_paise,currency,disposition,provider_payment_id FROM payments WHERE checkout_session_id=$1 FOR UPDATE",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(CheckoutError::NotFound)?;
+    let payment: Uuid = pay.get("id");
+    if let Some(done) = pay.get::<Option<String>, _>("disposition") {
         tx.commit().await?;
-        return Ok("ALREADY_CONFIRMED".into());
+        return Ok(if done == "CONFIRMED" {
+            "ALREADY_CONFIRMED".into()
+        } else {
+            "ALREADY_FULL_REFUND".into()
+        });
     }
-    let payment: Uuid = row.get("id");
-    let amount: i64 = row.get("amount_paise");
-    let user: Uuid = row.get("user_id");
-    let quote: Uuid = row.get("quote_id");
-    let fresh_hold = row.get::<String, _>("state") == "HELD"
-        && row.get::<chrono::DateTime<chrono::Utc>, _>("hold_expires_at") > chrono::Utc::now();
+    // Authenticity of the numbers: must match the internal payment exactly.
+    let amount: i64 = pay.get("amount_paise");
+    if evidence.amount_paise != amount || evidence.currency != pay.get::<String, _>("currency") {
+        return Err(CheckoutError::PaymentMismatch);
+    }
+    let reused: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM payments WHERE provider_payment_id=$1 AND id<>$2)",
+    )
+    .bind(&evidence.provider_payment_id)
+    .bind(payment)
+    .fetch_one(&mut *tx)
+    .await?;
+    if reused {
+        return Err(CheckoutError::PaymentMismatch);
+    }
+    let user: Uuid = session.get("user_id");
+    let quote: Uuid = session.get("quote_id");
+    let state: String = session.get("state");
+    let live: bool = session.get("live");
     sqlx::query(
-        "UPDATE payments SET state='CAPTURED',verified_by='EVENT',captured_at=now(),provider_payment_id=$2 WHERE id=$1",
+        "UPDATE payments SET state='CAPTURED',verified_by='EVENT',captured_at=now(),provider_payment_id=$2,provider_event_id=$3 WHERE id=$1",
     )
     .bind(payment)
-    .bind(payload["provider_payment_id"].as_str().unwrap_or_default())
+    .bind(&evidence.provider_payment_id)
+    .bind(&evidence.provider_event_id)
     .execute(&mut *tx)
     .await?;
     let items: Vec<serde_json::Value> = serde_json::from_value(
@@ -344,84 +416,59 @@ pub async fn process_capture(
             .await?,
     )
     .map_err(|_| CheckoutError::InvalidState)?;
-    if !fresh_hold {
-        // Late capture: recheck every resource atomically (docs/10 9.3).
-        let mut all_free = true;
-        for item in &items {
-            let unit: Uuid = item["unit_id"].as_str().unwrap().parse().unwrap();
-            let blocked: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM unit_occupancy WHERE unit_id=$1 AND occupied_range && tstzrange($2::timestamptz,$3::timestamptz,'[)') AND state IN ('HELD','CONFIRMED','ACTIVE_BLOCK'))",
-            )
-            .bind(unit)
-            .bind(item["rental_start"].as_str().unwrap())
-            .bind(item["rental_end"].as_str().unwrap())
-            .fetch_one(&mut *tx)
-            .await?;
-            if blocked {
-                all_free = false;
-            }
-        }
-        if all_free {
-            for item in &items {
-                let unit: Uuid = item["unit_id"].as_str().unwrap().parse().unwrap();
-                sqlx::query("INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id) VALUES ($1,$2::tstzrange,$2::tstzrange,'CONFIRMED','ORDER',$3)")
-                    .bind(unit)
-                    .bind(item_range(item))
-                    .bind(session_id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        } else {
-            // Any item unavailable → expire session, reserve full refund.
-            sqlx::query("UPDATE checkout_sessions SET state='REFUND_PENDING' WHERE id=$1")
-                .bind(session_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query(
-                "UPDATE unit_occupancy SET state='EXPIRED' WHERE holder_id=$1 AND state='HELD'",
-            )
+    let (unit_holds, slot_holds) = holds_from_items(&items);
+
+    let confirmed_in_place = if state == "HELD" && live {
+        // Fresh hold: convert the exact HELD rows, then assert the counts so a
+        // partial confirmation can never commit silently.
+        availability::confirm_hold_tx(&mut tx, session_id)
+            .await
+            .map_err(db_err)?;
+        let units_ok: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM unit_occupancy WHERE holder_id=$1 AND state='CONFIRMED'",
+        )
+        .bind(session_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        units_ok == unit_holds.len() as i64
+    } else {
+        false
+    };
+
+    if !confirmed_in_place {
+        // Stale (or inconsistent) hold: expire the WHOLE session, then try to
+        // reacquire every unit and both slots for each item's own window.
+        availability::expire_checkout_tx(&mut tx, session_id)
+            .await
+            .map_err(db_err)?;
+        sqlx::query("UPDATE checkout_sessions SET state='EXPIRED' WHERE id=$1 AND state='HELD'")
             .bind(session_id)
             .execute(&mut *tx)
             .await?;
-            sqlx::query("UPDATE capacity_reservations SET state='EXPIRED' WHERE holder_id=$1 AND state='HELD'")
-                .bind(session_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query(
-                "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason) VALUES ($1,$2,$3,'LATE_CAPTURE_UNAVAILABLE')",
-            )
-            .bind(format!("refund:{payment}:full"))
-            .bind(payment)
-            .bind(amount)
-            .execute(&mut *tx)
-            .await?;
-            post_ledger_tx(
-                &mut tx,
-                &format!("capture-refund:{payment}"),
-                &[
-                    ("GATEWAY_CLEARING", 0, amount),
-                    ("CUSTOMER_REFUND_PAYABLE", amount, 0),
-                ],
-            )
-            .await?;
-            sqlx::query("INSERT INTO money_balances (scope_type,scope_id,funded_paise,reserved_paise) VALUES ('PAYMENT',$1,$2,$2)")
-                .bind(payment)
-                .bind(amount)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("UPDATE provider_events SET processed_at=now() WHERE event_id=$1")
-                .bind(payload["event_id"].as_str().unwrap_or_default())
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            return Ok("FULL_REFUND".into());
-        }
-    } else {
-        availability::confirm_hold(pool, session_id)
+        let mut sp = tx.begin().await?;
+        match availability::hold_resources_tx(&mut sp, &unit_holds, &slot_holds, session_id, 60)
             .await
-            .map_err(db_map)?;
+        {
+            Ok(()) => {
+                availability::confirm_hold_tx(&mut sp, session_id)
+                    .await
+                    .map_err(db_err)?;
+                sp.commit().await?;
+            }
+            Err(
+                availability::AvailabilityError::UnitConflict
+                | availability::AvailabilityError::CapacityExceeded,
+            ) => {
+                // Roll back ONLY the partial acquisition, then record the full
+                // refund obligation and its durable provider command.
+                sp.rollback().await?;
+                return full_refund_disposition(tx, session_id, payment, amount).await;
+            }
+            Err(e) => return Err(db_err(e)),
+        }
     }
-    // Order creation.
+
+    // Order, per-item allocations, ledger — same transaction as the holds.
     let order_ref = format!("DR-{}", &session_id.to_string()[..8]);
     let order: Uuid = sqlx::query_scalar(
         "INSERT INTO orders (order_ref,user_id,checkout_session_id) VALUES ($1,$2,$3) RETURNING id",
@@ -434,8 +481,10 @@ pub async fn process_capture(
     let mut rent_total = 0i64;
     let mut deposit_total = 0i64;
     for (i, item) in items.iter().enumerate() {
-        let unit: Uuid = item["unit_id"].as_str().unwrap().parse().unwrap();
-        // Visit rows group by slot+address (O-04 PROPOSED).
+        let unit: Uuid = item["unit_id"]
+            .as_str()
+            .and_then(|s| s.parse().ok())
+            .ok_or(CheckoutError::InvalidState)?;
         let delivery = visit_for(
             &mut tx,
             item,
@@ -452,6 +501,8 @@ pub async fn process_capture(
             "PICKUP",
         )
         .await?;
+        let rent = item["rent_paise"].as_i64().unwrap_or(0);
+        let deposit = item["deposit_paise"].as_i64().unwrap_or(0);
         let item_id: Uuid = sqlx::query_scalar(
             "INSERT INTO order_items (order_id,unit_id,delivery_visit_id,pickup_visit_id,rental_range,occupied_range,rent_paise,deposit_paise) VALUES ($1,$2,$3,$4,$5::tstzrange,$5::tstzrange,$6,$7) RETURNING id",
         )
@@ -460,22 +511,27 @@ pub async fn process_capture(
         .bind(delivery)
         .bind(pickup)
         .bind(item_range(item))
-        .bind(item["rent_paise"].as_i64().unwrap_or(0))
-        .bind(item["deposit_paise"].as_i64().unwrap_or(0))
+        .bind(rent)
+        .bind(deposit)
         .fetch_one(&mut *tx)
         .await?;
-        rent_total += item["rent_paise"].as_i64().unwrap_or(0);
-        deposit_total += item["deposit_paise"].as_i64().unwrap_or(0);
-        for (component, paise) in [
-            ("RENT", item["rent_paise"].as_i64().unwrap_or(0)),
-            ("DEPOSIT", item["deposit_paise"].as_i64().unwrap_or(0)),
-        ] {
+        rent_total += rent;
+        deposit_total += deposit;
+        for (component, paise) in [("RENT", rent), ("DEPOSIT", deposit)] {
             sqlx::query("INSERT INTO payment_allocations (payment_id,order_item_id,component,allocated_paise,item_index) VALUES ($1,$2,$3,$4,$5)")
-                .bind(payment).bind(item_id).bind(component).bind(paise).bind(i as i32)
-                .execute(&mut *tx).await?;
+                .bind(payment)
+                .bind(item_id)
+                .bind(component)
+                .bind(paise)
+                .bind(i as i32)
+                .execute(&mut *tx)
+                .await?;
         }
     }
-    sqlx::query("UPDATE payments SET order_id=$2 WHERE id=$1")
+    if rent_total + deposit_total != amount {
+        return Err(CheckoutError::PaymentMismatch); // rolls everything back
+    }
+    sqlx::query("UPDATE payments SET order_id=$2,disposition='CONFIRMED' WHERE id=$1")
         .bind(payment)
         .bind(order)
         .execute(&mut *tx)
@@ -488,7 +544,7 @@ pub async fn process_capture(
         &mut tx,
         &format!("capture:{payment}"),
         &[
-            ("GATEWAY_CLEARING", rent_total + deposit_total, 0),
+            ("GATEWAY_CLEARING", amount, 0),
             ("DEFERRED_RENTAL", 0, rent_total),
             ("CUSTOMER_DEPOSIT_LIABILITY", 0, deposit_total),
         ],
@@ -498,15 +554,68 @@ pub async fn process_capture(
         "INSERT INTO money_balances (scope_type,scope_id,funded_paise) VALUES ('PAYMENT',$1,$2)",
     )
     .bind(payment)
-    .bind(rent_total + deposit_total)
+    .bind(amount)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("INSERT INTO outbox_events (event_type,payload) VALUES ('order.confirmed',$1)")
+        .bind(serde_json::json!({"order_id": order, "payment_id": payment}))
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("UPDATE provider_events SET processed_at=now() WHERE event_id=$1")
-        .bind(payload["event_id"].as_str().unwrap_or_default())
+        .bind(&evidence.provider_event_id)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
     Ok("CONFIRMED".into())
+}
+
+/// Full-refund disposition (late capture, any resource unavailable): the
+/// captured funds are owed back. Ledger: DR gateway clearing (cash in),
+/// CR customer refund payable (obligation). The refund request carries a
+/// durable provider command that only the worker dispatches.
+async fn full_refund_disposition(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    session_id: Uuid,
+    payment: Uuid,
+    amount: i64,
+) -> Result<String, CheckoutError> {
+    sqlx::query("UPDATE checkout_sessions SET state='REFUND_PENDING' WHERE id=$1")
+        .bind(session_id)
+        .execute(&mut *tx)
+        .await?;
+    let business_ref = format!("refund:{payment}:full");
+    let refund: Uuid = sqlx::query_scalar(
+        "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason) VALUES ($1,$2,$3,'LATE_CAPTURE_UNAVAILABLE') ON CONFLICT (business_ref) DO UPDATE SET reason=refund_requests.reason RETURNING id",
+    )
+    .bind(&business_ref)
+    .bind(payment)
+    .bind(amount)
+    .fetch_one(&mut *tx)
+    .await?;
+    post_ledger_tx(
+        &mut tx,
+        &format!("capture-refund:{payment}"),
+        &[
+            ("GATEWAY_CLEARING", amount, 0),
+            ("CUSTOMER_REFUND_PAYABLE", 0, amount),
+        ],
+    )
+    .await?;
+    sqlx::query("INSERT INTO money_balances (scope_type,scope_id,funded_paise,reserved_paise) VALUES ('PAYMENT',$1,$2,$2) ON CONFLICT (scope_type,scope_id,component) DO NOTHING")
+        .bind(payment)
+        .bind(amount)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE payments SET disposition='FULL_REFUND_PENDING' WHERE id=$1")
+        .bind(payment)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO outbox_events (event_type,payload) VALUES ('refund.requested',$1)")
+        .bind(serde_json::json!({"refund_id": refund, "payment_id": payment}))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok("FULL_REFUND".into())
 }
 
 async fn visit_for(

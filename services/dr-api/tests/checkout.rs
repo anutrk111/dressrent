@@ -234,7 +234,7 @@ async fn at_11_capture_confirms(pool: PgPool) {
     // Mock webhook: signed capture.
     let (status, result) = send_webhook(
         &app,
-        &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"provider_payment_id":"pay-1"}).to_string(),
+        &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-1"}).to_string(),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -316,7 +316,7 @@ async fn at_12_duplicate_event(pool: PgPool) {
     for _ in 0..2 {
         send_webhook(
             &app,
-            &json!({"event_id":event_id,"event_type":"payment.captured","checkout_session_id":session,"provider_payment_id":"pay-1"}).to_string(),
+            &json!({"event_id":event_id,"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-1"}).to_string(),
         )
         .await;
     }
@@ -391,7 +391,7 @@ async fn at_13_late_capture(pool: PgPool) {
         .unwrap();
     let (_, result) = send_webhook(
         &app,
-        &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"provider_payment_id":"pay-a"}).to_string(),
+        &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-a"}).to_string(),
     )
     .await;
     assert_eq!(result["outcome"], "CONFIRMED");
@@ -446,7 +446,7 @@ async fn at_13_late_capture(pool: PgPool) {
         .unwrap();
     let (_, result) = send_webhook(
         &app,
-        &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session2,"provider_payment_id":"pay-b"}).to_string(),
+        &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session2,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-b"}).to_string(),
     )
     .await;
     assert_eq!(result["outcome"], "FULL_REFUND");
@@ -457,9 +457,9 @@ async fn at_13_late_capture(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(refunds, 1);
-    // Refund payable entry is balanced.
+    // Obligation to the customer is a CREDIT balance on refund payable.
     let payable: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(debit_paise-credit_paise),0)::bigint FROM ledger_entries WHERE account_key='CUSTOMER_REFUND_PAYABLE'",
+        "SELECT COALESCE(SUM(credit_paise-debit_paise),0)::bigint FROM ledger_entries WHERE account_key='CUSTOMER_REFUND_PAYABLE'",
     )
     .fetch_one(&pool)
     .await
@@ -501,7 +501,7 @@ async fn p4_refund_cap(pool: PgPool) {
     .await;
     send_webhook(
         &app,
-        &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"provider_payment_id":"pay-1"}).to_string(),
+        &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-1"}).to_string(),
     )
     .await;
     let payment = po["payment_id"].as_str().unwrap();
