@@ -1,6 +1,5 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 #[derive(Debug, thiserror::Error)]
 #[error("PROVIDER_UNAVAILABLE")]
@@ -39,7 +38,6 @@ pub trait PaymentGateway: Send + Sync {
     async fn create_order(&self, key: &str, paise: i64) -> Result<Receipt, ProviderError>;
     async fn lookup(&self, reference: &str) -> Result<Receipt, ProviderError>;
     async fn refund(&self, key: &str, paise: i64) -> Result<Receipt, ProviderError>;
-    fn verify_signature(&self, raw: &[u8], signature: &[u8]) -> bool;
 }
 #[async_trait]
 pub trait PayoutProvider: Send + Sync {
@@ -62,6 +60,8 @@ pub trait TryOnProvider: Send + Sync {
 pub struct MockProvider {
     objects: std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>,
     commands: std::sync::Mutex<std::collections::BTreeMap<String, (i64, Receipt)>>,
+    lose: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    calls: std::sync::Mutex<std::collections::BTreeMap<String, u32>>,
 }
 impl MockProvider {
     fn command(&self, operation: &str, key: &str, amount: i64) -> Result<Receipt, ProviderError> {
@@ -69,6 +69,12 @@ impl MockProvider {
             return Err(ProviderError);
         }
         let key = format!("{operation}:{key}");
+        *self
+            .calls
+            .lock()
+            .map_err(|_| ProviderError)?
+            .entry(key.clone())
+            .or_default() += 1;
         let mut commands = self.commands.lock().map_err(|_| ProviderError)?;
         if let Some((previous, receipt)) = commands.get(&key) {
             return if *previous == amount {
@@ -77,12 +83,46 @@ impl MockProvider {
                 Err(ProviderError)
             };
         }
-        let receipt = Receipt {
+        let mut receipt = Receipt {
             reference: key.clone(),
             outcome: Outcome::Pending,
         };
+        // Test injection: the provider EXECUTES the command but the response
+        // is lost (timeout after provider-side success).
+        if self.lose.lock().map_err(|_| ProviderError)?.remove(&key) {
+            receipt.outcome = Outcome::Succeeded;
+            commands.insert(key, (amount, receipt));
+            return Err(ProviderError);
+        }
         commands.insert(key, (amount, receipt.clone()));
         Ok(receipt)
+    }
+    /// Make the next `operation:key` command succeed provider-side while its
+    /// response is lost to the caller.
+    pub fn lose_response_for(&self, operation: &str, key: &str) {
+        if let Ok(mut lose) = self.lose.lock() {
+            lose.insert(format!("{operation}:{key}"));
+        }
+    }
+    /// How many times the provider was asked to run `operation:key` (tests
+    /// assert a retry never creates a second provider-side effect).
+    pub fn call_count(&self, operation: &str, key: &str) -> u32 {
+        self.calls
+            .lock()
+            .ok()
+            .and_then(|c| c.get(&format!("{operation}:{key}")).copied())
+            .unwrap_or(0)
+    }
+    /// Provider-side distinct commands created for an operation.
+    pub fn command_count(&self, operation: &str) -> usize {
+        self.commands
+            .lock()
+            .map(|c| {
+                c.keys()
+                    .filter(|k| k.starts_with(&format!("{operation}:")))
+                    .count()
+            })
+            .unwrap_or(0)
     }
     pub fn set_outcome(&self, reference: &str, outcome: Outcome) -> Result<(), ProviderError> {
         let mut commands = self.commands.lock().map_err(|_| ProviderError)?;
@@ -148,10 +188,6 @@ impl PaymentGateway for MockProvider {
     }
     async fn lookup(&self, reference: &str) -> Result<Receipt, ProviderError> {
         self.fetch(reference)
-    }
-    // Mock signature is a digest fixture, never a production gateway signature verifier.
-    fn verify_signature(&self, raw: &[u8], signature: &[u8]) -> bool {
-        Sha256::digest(raw).as_slice() == signature
     }
 }
 #[async_trait]

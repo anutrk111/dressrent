@@ -293,7 +293,8 @@ pub async fn post_webhook(
 /// Run the worker dispatcher until idle (deterministic stand-in for dr-worker).
 pub async fn drain_outbox(pool: &PgPool) -> Vec<(String, bool)> {
     let mut done = Vec::new();
-    while let Some(item) = dr_persistence::run_outbox_once(pool).await.unwrap() {
+    let gw = dr_integrations::MockProvider::default();
+    while let Some(item) = dr_persistence::run_outbox_once(pool, &gw).await.unwrap() {
         done.push(item);
         if done.len() > 50 {
             break;
@@ -328,4 +329,102 @@ pub async fn deliver_webhook(
         };
     }
     (status, body)
+}
+
+/// Admin user with the ADMIN role and a completed second factor.
+pub async fn admin_token(pool: &PgPool, app: &axum::Router, mobile: &str) -> String {
+    async fn call(app: &axum::Router, uri: &str, body: serde_json::Value) -> serde_json::Value {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap_or_default()
+    }
+    let pin = dr_persistence::crypto::hmac_sha256(
+        b"test-signing-key-32-bytes-padded!!",
+        b"admin-pin:4321",
+    );
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO users (mobile,is_admin,admin_pin_hash) VALUES ($1,true,$2) RETURNING id",
+    )
+    .bind(mobile)
+    .bind(&pin[..])
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO role_bindings (user_id,role_key) VALUES ($1,'ADMIN')")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let ch = call(
+        app,
+        "/api/v1/auth/otp/request",
+        serde_json::json!({"mobile": mobile}),
+    )
+    .await;
+    let v = call(
+        app,
+        "/api/v1/auth/otp/verify",
+        serde_json::json!({"challenge_id": ch["challenge_id"], "code": "123456"}),
+    )
+    .await;
+    let t = call(
+        app,
+        "/api/v1/auth/admin-factor",
+        serde_json::json!({"factor_token": v["factor_token"], "pin": "4321"}),
+    )
+    .await;
+    t["access_token"].as_str().unwrap().to_owned()
+}
+
+/// Captured N-item order; returns (payment, item ids by index, amount).
+pub async fn captured_order(pool: &PgPool, n: usize) -> (Uuid, Vec<Uuid>, i64) {
+    let who = user(pool).await;
+    let mut items = Vec::new();
+    for i in 0..n {
+        let u = unit(pool).await;
+        items.push(item(
+            u,
+            &format!("2026-11-{:02}", 10 + i * 4),
+            &format!("2026-11-{:02}", 12 + i * 4),
+            None,
+            None,
+        ));
+    }
+    let (session, payment, amount) = paid_session(pool, who, &items).await;
+    checkout::process_capture(pool, &evidence(session, amount))
+        .await
+        .unwrap();
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT oi.id FROM order_items oi JOIN payment_allocations pa ON pa.order_item_id=oi.id AND pa.component='RENT' WHERE pa.payment_id=$1 ORDER BY pa.item_index")
+        .bind(payment)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    (payment, ids, amount)
+}
+
+pub async fn drain_outbox_with(
+    pool: &PgPool,
+    gw: &dr_integrations::MockProvider,
+) -> Vec<(String, bool)> {
+    let mut done = Vec::new();
+    while let Some(item) = dr_persistence::run_outbox_once(pool, gw).await.unwrap() {
+        done.push(item);
+        if done.len() > 50 {
+            break;
+        }
+    }
+    done
 }

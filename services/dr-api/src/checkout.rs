@@ -33,6 +33,7 @@ fn map(e: CheckoutError, id: RequestId) -> Response {
         CheckoutError::PaymentMismatch => err("PAYMENT_MISMATCH", StatusCode::CONFLICT, id),
         CheckoutError::InvalidEvent => err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id),
         CheckoutError::EventConflict => err("EVENT_CONFLICT", StatusCode::CONFLICT, id),
+        CheckoutError::IdempotencyConflict => err("IDEMPOTENCY_CONFLICT", StatusCode::CONFLICT, id),
         CheckoutError::Database(_) => {
             err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
         }
@@ -68,6 +69,24 @@ pub struct CheckoutRequest {
 pub struct RefundRequest {
     pub amount_paise: i64,
     pub business_ref: String,
+    pub order_item_id: Uuid,
+    /// RENT or DEPOSIT - refunds are limited per item component.
+    pub component: String,
+}
+#[derive(Serialize, ToSchema)]
+pub struct ReconciliationRow {
+    pub kind: String,
+    pub id: Uuid,
+    pub reference: String,
+    pub state: String,
+    pub attempts: i32,
+    pub last_error: Option<String>,
+    pub amount_paise: Option<i64>,
+}
+#[derive(Serialize, ToSchema)]
+pub struct ReconciliationResponse {
+    pub items: Vec<ReconciliationRow>,
+    pub request_id: Uuid,
 }
 #[derive(Serialize, ToSchema)]
 pub struct QuoteResponse {
@@ -322,13 +341,70 @@ pub async fn request_refund(
     if let Err(r) = require_permission(&state, user, "refund.execute", None, None, id).await {
         return r;
     }
-    match checkout::reserve_refund(&state.pool, payment, body.amount_paise, &body.business_ref)
-        .await
+    match checkout::reserve_refund(
+        &state.pool,
+        payment,
+        body.amount_paise,
+        &body.business_ref,
+        (body.order_item_id, &body.component),
+    )
+    .await
     {
-        Ok(refund) => ok(
-            serde_json::json!({"refund_id":refund,"state":"RESERVED"}),
+        Ok((refund, replayed)) => ok(
+            serde_json::json!({"refund_id":refund,"state":"RESERVED","replayed":replayed}),
             id,
         ),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Finance reconciliation queue: every unknown/pending/failed money command,
+/// quarantined or dead payment event and capture lacking a disposition.
+#[utoipa::path(get, path = "/api/v1/finance/reconciliation", responses((status = 200, body = ReconciliationResponse)))]
+pub async fn reconciliation(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "refund.execute", None, None, id).await {
+        return r;
+    }
+    match checkout::reconciliation_queue(&state.pool).await {
+        Ok(rows) => Json(ReconciliationResponse {
+            items: rows
+                .into_iter()
+                .map(
+                    |(kind, rid, reference, st, attempts, last_error, amount)| ReconciliationRow {
+                        kind,
+                        id: rid,
+                        reference,
+                        state: st,
+                        attempts,
+                        last_error,
+                        amount_paise: amount,
+                    },
+                )
+                .collect(),
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Authorized intervention: queue a provider reconciliation pass.
+#[utoipa::path(post, path = "/api/v1/refunds/{id}/reconcile")]
+pub async fn reconcile_refund(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(refund): Path<Uuid>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "refund.execute", None, None, id).await {
+        return r;
+    }
+    match checkout::request_refund_reconcile(&state.pool, refund).await {
+        Ok(()) => ok(serde_json::json!({"refund_id":refund,"queued":true}), id),
         Err(e) => map(e, id),
     }
 }

@@ -308,6 +308,27 @@
         "responses": {}
       }
     },
+    "/api/v1/finance/reconciliation": {
+      "get": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Finance reconciliation queue: every unknown/pending/failed money command,\nquarantined or dead payment event and capture lacking a disposition.",
+        "operationId": "reconciliation",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/identity-submissions/{id}/decisions": {
       "post": {
         "tags": [
@@ -815,6 +836,16 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/refunds/{id}/reconcile": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Authorized intervention: queue a provider reconciliation pass.",
+        "operationId": "reconcile_refund",
+        "responses": {}
       }
     },
     "/api/v1/settlements/{id}/payouts": {
@@ -1804,6 +1835,67 @@
           }
         }
       },
+      "ReconciliationResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "request_id"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ReconciliationRow": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "reference",
+          "state",
+          "attempts"
+        ],
+        "properties": {
+          "amount_paise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
       "RefreshRequest": {
         "type": "object",
         "required": [
@@ -1819,7 +1911,9 @@
         "type": "object",
         "required": [
           "amount_paise",
-          "business_ref"
+          "business_ref",
+          "order_item_id",
+          "component"
         ],
         "properties": {
           "amount_paise": {
@@ -1828,6 +1922,14 @@
           },
           "business_ref": {
             "type": "string"
+          },
+          "component": {
+            "type": "string",
+            "description": "RENT or DEPOSIT - refunds are limited per item component."
+          },
+          "order_item_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

@@ -31,6 +31,8 @@ pub enum CheckoutError {
     InvalidEvent,
     #[error("EVENT_CONFLICT")]
     EventConflict,
+    #[error("IDEMPOTENCY_CONFLICT")]
+    IdempotencyConflict,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -605,12 +607,19 @@ pub async fn process_capture(
         rent_total += rent;
         deposit_total += deposit;
         for (component, paise) in [("RENT", rent), ("DEPOSIT", deposit)] {
-            sqlx::query("INSERT INTO payment_allocations (payment_id,order_item_id,component,allocated_paise,item_index) VALUES ($1,$2,$3,$4,$5)")
+            let alloc: Uuid = sqlx::query_scalar("INSERT INTO payment_allocations (payment_id,order_item_id,component,allocated_paise,item_index) VALUES ($1,$2,$3,$4,$5) RETURNING id")
                 .bind(payment)
                 .bind(item_id)
                 .bind(component)
                 .bind(paise)
                 .bind(i as i32)
+                .fetch_one(&mut *tx)
+                .await?;
+            // Per-item/component funding limit (one item never funds another).
+            sqlx::query("INSERT INTO money_balances (scope_type,scope_id,component,funded_paise) VALUES ('ALLOCATION',$1,$2,$3)")
+                .bind(alloc)
+                .bind(component)
+                .bind(paise)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -671,12 +680,14 @@ async fn full_refund_disposition(
         .execute(&mut *tx)
         .await?;
     let business_ref = format!("refund:{payment}:full");
+    let hash = refund_hash(payment, amount, None);
     let refund: Uuid = sqlx::query_scalar(
-        "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason) VALUES ($1,$2,$3,'LATE_CAPTURE_UNAVAILABLE') ON CONFLICT (business_ref) DO UPDATE SET reason=refund_requests.reason RETURNING id",
+        "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason,request_hash) VALUES ($1,$2,$3,'LATE_CAPTURE_UNAVAILABLE',$4) RETURNING id",
     )
     .bind(&business_ref)
     .bind(payment)
     .bind(amount)
+    .bind(&hash)
     .fetch_one(&mut *tx)
     .await?;
     post_ledger_tx(
@@ -697,10 +708,7 @@ async fn full_refund_disposition(
         .bind(payment)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO outbox_events (event_type,payload) VALUES ('refund.requested',$1)")
-        .bind(serde_json::json!({"refund_id": refund, "payment_id": payment}))
-        .execute(&mut *tx)
-        .await?;
+    refund_command_tx(&mut tx, refund, payment, amount, &business_ref, &hash).await?;
     tx.commit().await?;
     Ok("FULL_REFUND".into())
 }
@@ -769,93 +777,238 @@ async fn post_ledger_tx(
     Ok(())
 }
 
-/// Concurrency-safe refund reservation (docs/10 9.4): lock the payment balance
-/// row and reserve only up to funded - completed - reserved.
+type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
+
+fn refund_hash(payment: Uuid, amount: i64, item: Option<(Uuid, &str)>) -> Vec<u8> {
+    let tag = format!(
+        "{payment}|{amount}|{}",
+        item.map(|(i, c)| format!("{i}:{c}")).unwrap_or_default()
+    );
+    sha256(tag.as_bytes()).to_vec()
+}
+
+/// Reserve funds under the canonical lock order (docs/10 9.4): payment balance
+/// first, then allocation balances sorted by id. Each limit is a conditional
+/// UPDATE, so reserved+completed can never exceed funded even under races.
+/// `parts` = (allocation id, paise). Returns false when any limit would break.
+async fn reserve_balances_tx(
+    tx: &mut Tx<'_>,
+    payment: Uuid,
+    total: i64,
+    parts: &[(Uuid, i64)],
+) -> Result<bool, sqlx::Error> {
+    let ok = sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise+$2,revision=revision+1 WHERE scope_type='PAYMENT' AND scope_id=$1 AND reserved_paise+completed_paise+$2<=funded_paise")
+        .bind(payment)
+        .bind(total)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    if ok != 1 {
+        return Ok(false);
+    }
+    let mut sorted = parts.to_vec();
+    sorted.sort_by_key(|(id, _)| *id);
+    for (alloc, paise) in sorted {
+        let ok = sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise+$2,revision=revision+1 WHERE scope_type='ALLOCATION' AND scope_id=$1 AND reserved_paise+completed_paise+$2<=funded_paise")
+            .bind(alloc)
+            .bind(paise)
+            .execute(&mut **tx)
+            .await?
+            .rows_affected();
+        if ok != 1 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Durable provider command + worker work item for a refund, created in the
+/// SAME transaction as the reservation. Only the worker talks to the gateway.
+async fn refund_command_tx(
+    tx: &mut Tx<'_>,
+    refund: Uuid,
+    payment: Uuid,
+    amount: i64,
+    business_ref: &str,
+    hash: &[u8],
+) -> Result<(), sqlx::Error> {
+    let command: Uuid = sqlx::query_scalar(
+        "INSERT INTO provider_commands (provider,operation,business_ref,payload,request_hash) VALUES ('gateway','refund',$1,$2,$3) RETURNING id",
+    )
+    .bind(business_ref)
+    .bind(serde_json::json!({"payment_id": payment, "amount_paise": amount}))
+    .bind(hash)
+    .fetch_one(&mut **tx)
+    .await?;
+    sqlx::query("UPDATE refund_requests SET provider_command_id=$2 WHERE id=$1")
+        .bind(refund)
+        .bind(command)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("INSERT INTO outbox_events (event_type,payload) VALUES ('refund.requested',$1)")
+        .bind(serde_json::json!({"refund_id": refund}))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Staff refund of ONE order item component (RENT or DEPOSIT). `RESERVED` is an
+/// internal accounting commitment only - never a bank refund. Idempotent on
+/// business_ref: same body replays, a changed body is a conflict.
+/// The obligation is posted when reserved: DR the item's liability, CR refund
+/// payable; completion later does DR payable / CR gateway clearing.
 pub async fn reserve_refund(
     pool: &PgPool,
     payment: Uuid,
     amount: i64,
     business_ref: &str,
-) -> Result<Uuid, CheckoutError> {
-    let mut tx = pool.begin().await?;
-    let row = sqlx::query(
-        "SELECT funded_paise,reserved_paise,completed_paise FROM money_balances WHERE scope_type='PAYMENT' AND scope_id=$1 FOR UPDATE",
-    )
-    .bind(payment)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(CheckoutError::NotFound)?;
-    let available = row.get::<i64, _>("funded_paise")
-        - row.get::<i64, _>("reserved_paise")
-        - row.get::<i64, _>("completed_paise");
-    if amount > available {
-        return Err(CheckoutError::RefundCap);
+    item: (Uuid, &str),
+) -> Result<(Uuid, bool), CheckoutError> {
+    if amount <= 0 || !matches!(item.1, "RENT" | "DEPOSIT") {
+        return Err(CheckoutError::InvalidState);
     }
-    sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise+$2 WHERE scope_type='PAYMENT' AND scope_id=$1 AND reserved_paise+completed_paise+$2<=funded_paise")
-        .bind(payment)
-        .bind(amount)
-        .execute(&mut *tx)
-        .await?;
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason) VALUES ($1,$2,$3,'REQUESTED') RETURNING id",
+    let hash = refund_hash(payment, amount, Some(item));
+    let mut tx = pool.begin().await?;
+    let created: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason,request_hash) VALUES ($1,$2,$3,'REQUESTED',$4) ON CONFLICT (business_ref) DO NOTHING RETURNING id",
     )
     .bind(business_ref)
     .bind(payment)
     .bind(amount)
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(id)
-}
-
-/// Refund command data for the caller's provider call. The provider call uses
-/// business_ref as its idempotency key (Razorpay X-Refund-Idempotency; mock
-/// dedupes by key). UNKNOWN outcomes keep the reservation (9.4).
-pub async fn refund_command(pool: &PgPool, refund: Uuid) -> Result<(String, i64), CheckoutError> {
-    let row = sqlx::query(
-        "SELECT business_ref,amount_paise FROM refund_requests WHERE id=$1 AND state IN ('RESERVED','UNKNOWN') FOR UPDATE",
-    )
-    .bind(refund)
-    .fetch_optional(pool)
-    .await?
-    .ok_or(CheckoutError::NotFound)?;
-    Ok((row.get("business_ref"), row.get("amount_paise")))
-}
-
-/// Mark a refund UNKNOWN after an ambiguous provider outcome — the reservation
-/// stays until reconciliation resolves it.
-pub async fn mark_refund_unknown(pool: &PgPool, refund: Uuid) -> Result<(), CheckoutError> {
-    sqlx::query("UPDATE refund_requests SET state='UNKNOWN' WHERE id=$1 AND state='RESERVED'")
-        .bind(refund)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// Complete a refund after a confirmed provider call: balances and ledger move
-/// in the same transaction.
-pub async fn complete_refund(pool: &PgPool, refund: Uuid) -> Result<(), CheckoutError> {
-    let mut tx = pool.begin().await?;
-    let row = sqlx::query(
-        "SELECT payment_id,amount_paise FROM refund_requests WHERE id=$1 AND state IN ('RESERVED','UNKNOWN') FOR UPDATE",
-    )
-    .bind(refund)
+    .bind(&hash)
     .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(CheckoutError::NotFound)?;
-    let payment: Uuid = row.get("payment_id");
-    let amount: i64 = row.get("amount_paise");
-    sqlx::query("UPDATE refund_requests SET state='COMPLETED' WHERE id=$1")
+    .await?;
+    let Some(refund) = created else {
+        let (id, stored): (Uuid, Option<Vec<u8>>) =
+            sqlx::query_as("SELECT id,request_hash FROM refund_requests WHERE business_ref=$1")
+                .bind(business_ref)
+                .fetch_one(&mut *tx)
+                .await?;
+        return if stored.as_deref() == Some(&hash[..]) {
+            Ok((id, true))
+        } else {
+            Err(CheckoutError::IdempotencyConflict)
+        };
+    };
+    let alloc: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payment_allocations WHERE payment_id=$1 AND order_item_id=$2 AND component=$3",
+    )
+    .bind(payment)
+    .bind(item.0)
+    .bind(item.1)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let alloc = alloc.ok_or(CheckoutError::NotFound)?;
+    if !reserve_balances_tx(&mut tx, payment, amount, &[(alloc, amount)]).await? {
+        return Err(CheckoutError::RefundCap); // rolls the whole request back
+    }
+    sqlx::query("INSERT INTO refund_allocations (refund_request_id,order_item_id,component,paise) VALUES ($1,$2,$3,$4)")
         .bind(refund)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise-$2,completed_paise=completed_paise+$2 WHERE scope_type='PAYMENT' AND scope_id=$1")
-        .bind(payment)
+        .bind(item.0)
+        .bind(item.1)
         .bind(amount)
         .execute(&mut *tx)
         .await?;
+    let liability = if item.1 == "DEPOSIT" {
+        "CUSTOMER_DEPOSIT_LIABILITY"
+    } else {
+        "DEFERRED_RENTAL"
+    };
     post_ledger_tx(
         &mut tx,
+        &format!("refund-obligation:{refund}"),
+        &[
+            (liability, amount, 0),
+            ("CUSTOMER_REFUND_PAYABLE", 0, amount),
+        ],
+    )
+    .await?;
+    refund_command_tx(&mut tx, refund, payment, amount, business_ref, &hash).await?;
+    tx.commit().await?;
+    Ok((refund, false))
+}
+
+/// Cancellation refund of one item (BR-27/50/55): reserves exactly this item's
+/// rent and deposit against ITS OWN allocations, so no other item's funds are
+/// touched. Called inside the cancellation transaction.
+pub async fn reserve_cancellation_refund_tx(
+    tx: &mut Tx<'_>,
+    payment: Uuid,
+    item: Uuid,
+    business_ref: &str,
+) -> Result<Uuid, CheckoutError> {
+    let allocs: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT id,component,allocated_paise FROM payment_allocations WHERE payment_id=$1 AND order_item_id=$2 ORDER BY id",
+    )
+    .bind(payment)
+    .bind(item)
+    .fetch_all(&mut **tx)
+    .await?;
+    let total: i64 = allocs.iter().map(|(_, _, p)| *p).sum();
+    let hash = refund_hash(payment, total, Some((item, "CANCEL")));
+    let refund: Uuid = sqlx::query_scalar(
+        "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason,request_hash) VALUES ($1,$2,$3,'CUSTOMER_CANCELLATION',$4) RETURNING id",
+    )
+    .bind(business_ref)
+    .bind(payment)
+    .bind(total)
+    .bind(&hash)
+    .fetch_one(&mut **tx)
+    .await?;
+    let parts: Vec<(Uuid, i64)> = allocs.iter().map(|(id, _, p)| (*id, *p)).collect();
+    if !reserve_balances_tx(tx, payment, total, &parts).await? {
+        return Err(CheckoutError::RefundCap);
+    }
+    for (_, component, paise) in &allocs {
+        sqlx::query("INSERT INTO refund_allocations (refund_request_id,order_item_id,component,paise) VALUES ($1,$2,$3,$4)")
+            .bind(refund)
+            .bind(item)
+            .bind(component)
+            .bind(paise)
+            .execute(&mut **tx)
+            .await?;
+    }
+    refund_command_tx(tx, refund, payment, total, business_ref, &hash).await?;
+    Ok(refund)
+}
+
+/// Terminal success: reserved -> completed exactly once (state-guarded), on the
+/// payment and every allocation, with the payable cleared against gateway cash.
+async fn complete_refund_tx(tx: &mut Tx<'_>, refund: Uuid) -> Result<bool, CheckoutError> {
+    let row: Option<(Uuid, i64)> = sqlx::query_as(
+        "UPDATE refund_requests SET state='COMPLETED',updated_at=now() WHERE id=$1 AND state IN ('RESERVED','EXECUTING','UNKNOWN') RETURNING payment_id,amount_paise",
+    )
+    .bind(refund)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((payment, amount)) = row else {
+        return Ok(false); // already terminal: no second effect
+    };
+    sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise-$2,completed_paise=completed_paise+$2,revision=revision+1 WHERE scope_type='PAYMENT' AND scope_id=$1")
+        .bind(payment)
+        .bind(amount)
+        .execute(&mut **tx)
+        .await?;
+    let parts: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT pa.id,ra.paise FROM refund_allocations ra JOIN payment_allocations pa ON pa.payment_id=$2 AND pa.order_item_id=ra.order_item_id AND pa.component=ra.component WHERE ra.refund_request_id=$1 ORDER BY pa.id",
+    )
+    .bind(refund)
+    .bind(payment)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (alloc, paise) in parts {
+        sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise-$2,completed_paise=completed_paise+$2,revision=revision+1 WHERE scope_type='ALLOCATION' AND scope_id=$1")
+            .bind(alloc)
+            .bind(paise)
+            .execute(&mut **tx)
+            .await?;
+    }
+    sqlx::query("UPDATE provider_commands SET state='SUCCEEDED',updated_at=now() WHERE id=(SELECT provider_command_id FROM refund_requests WHERE id=$1)")
+        .bind(refund)
+        .execute(&mut **tx)
+        .await?;
+    post_ledger_tx(
+        tx,
         &format!("refund:{refund}"),
         &[
             ("CUSTOMER_REFUND_PAYABLE", amount, 0),
@@ -863,6 +1016,195 @@ pub async fn complete_refund(pool: &PgPool, refund: Uuid) -> Result<(), Checkout
         ],
     )
     .await?;
-    tx.commit().await?;
+    sqlx::query("UPDATE payments SET state='REFUNDED' WHERE id=$1 AND state='CAPTURED' AND EXISTS(SELECT 1 FROM money_balances WHERE scope_type='PAYMENT' AND scope_id=$1 AND completed_paise=funded_paise)")
+        .bind(payment)
+        .execute(&mut **tx)
+        .await?;
+    Ok(true)
+}
+
+/// Verified DEFINITIVE provider failure: release the reservation exactly once.
+/// The customer's entitlement (ledger obligation) is unchanged; finance
+/// re-requests under a NEW business reference via reconciliation.
+async fn fail_refund_tx(tx: &mut Tx<'_>, refund: Uuid, code: &str) -> Result<bool, CheckoutError> {
+    let row: Option<(Uuid, i64)> = sqlx::query_as(
+        "UPDATE refund_requests SET state='FAILED',last_error=$2,updated_at=now() WHERE id=$1 AND state IN ('RESERVED','EXECUTING','UNKNOWN') RETURNING payment_id,amount_paise",
+    )
+    .bind(refund)
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((payment, amount)) = row else {
+        return Ok(false);
+    };
+    sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise-$2,revision=revision+1 WHERE scope_type='PAYMENT' AND scope_id=$1")
+        .bind(payment)
+        .bind(amount)
+        .execute(&mut **tx)
+        .await?;
+    let parts: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT pa.id,ra.paise FROM refund_allocations ra JOIN payment_allocations pa ON pa.payment_id=$2 AND pa.order_item_id=ra.order_item_id AND pa.component=ra.component WHERE ra.refund_request_id=$1 ORDER BY pa.id",
+    )
+    .bind(refund)
+    .bind(payment)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (alloc, paise) in parts {
+        sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise-$2,revision=revision+1 WHERE scope_type='ALLOCATION' AND scope_id=$1")
+            .bind(alloc)
+            .bind(paise)
+            .execute(&mut **tx)
+            .await?;
+    }
+    sqlx::query("UPDATE provider_commands SET state='FAILED',last_error=$2,updated_at=now() WHERE id=(SELECT provider_command_id FROM refund_requests WHERE id=$1)")
+        .bind(refund)
+        .bind(code)
+        .execute(&mut **tx)
+        .await?;
+    Ok(true)
+}
+
+async fn reschedule_refund(pool: &PgPool, refund: Uuid, secs: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO outbox_events (event_type,payload,next_attempt_at) VALUES ('refund.requested',$1,now()+make_interval(secs=>$2))")
+        .bind(serde_json::json!({"refund_id": refund}))
+        .bind(secs as f64)
+        .execute(pool)
+        .await?;
     Ok(())
+}
+
+async fn mark_refund(
+    pool: &PgPool,
+    refund: Uuid,
+    state: &str,
+    cmd: &str,
+    err: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE refund_requests SET state=$2,attempts=attempts+1,last_error=$3,updated_at=now() WHERE id=$1 AND state NOT IN ('COMPLETED','FAILED')")
+        .bind(refund)
+        .bind(state)
+        .bind(err)
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE provider_commands SET state=$2,attempts=attempts+1,last_error=$3,updated_at=now() WHERE id=(SELECT provider_command_id FROM refund_requests WHERE id=$1) AND state NOT IN ('SUCCEEDED','FAILED')")
+        .bind(refund)
+        .bind(cmd)
+        .bind(err)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Worker-side refund dispatch with provider-outcome safety.
+/// - RESERVED: submit with business_ref as the provider idempotency key.
+/// - A transport error / unknown outcome is AMBIGUOUS: state UNKNOWN, the
+///   reservation stays, nothing is retried blindly.
+/// - EXECUTING/UNKNOWN: reconcile by authoritative lookup first. Only when the
+///   provider has no record AND advertises idempotency+lookup is a same-key
+///   resend safe; otherwise it stays UNKNOWN on the reconciliation queue.
+/// - Pending is accepted-not-complete: re-checked later, never resent.
+pub async fn dispatch_refund(
+    pool: &PgPool,
+    gateway: &dyn dr_integrations::PaymentGateway,
+    refund: Uuid,
+) -> Result<(), CheckoutError> {
+    use dr_integrations::Outcome;
+    let Some((state, business_ref, amount)): Option<(String, String, i64)> =
+        sqlx::query_as("SELECT state,business_ref,amount_paise FROM refund_requests WHERE id=$1")
+            .bind(refund)
+            .fetch_optional(pool)
+            .await?
+    else {
+        return Err(CheckoutError::NotFound);
+    };
+    let reference = format!("refund:{business_ref}");
+    let outcome = match state.as_str() {
+        "COMPLETED" | "FAILED" => return Ok(()),
+        "RESERVED" => {
+            mark_refund(pool, refund, "EXECUTING", "SUBMITTING", None).await?;
+            gateway
+                .refund(&business_ref, amount)
+                .await
+                .map(|r| r.outcome)
+        }
+        _ => match gateway.lookup(&reference).await {
+            Ok(r) => Ok(r.outcome),
+            Err(_) if gateway.capabilities().idempotency && gateway.capabilities().lookup => {
+                // Provider has no record we can read: a same-key resend is
+                // provider-deduplicated, so it cannot create a second refund.
+                gateway
+                    .refund(&business_ref, amount)
+                    .await
+                    .map(|r| r.outcome)
+            }
+            Err(e) => Err(e),
+        },
+    };
+    match outcome {
+        Ok(Outcome::Succeeded) => {
+            let mut tx = pool.begin().await?;
+            complete_refund_tx(&mut tx, refund).await?;
+            tx.commit().await?;
+        }
+        Ok(Outcome::Failed) => {
+            let mut tx = pool.begin().await?;
+            fail_refund_tx(&mut tx, refund, "PROVIDER_FAILED").await?;
+            tx.commit().await?;
+        }
+        Ok(Outcome::Pending) => {
+            mark_refund(pool, refund, "EXECUTING", "SUBMITTING", None).await?;
+            reschedule_refund(pool, refund, 60).await?;
+        }
+        Ok(Outcome::Unknown) | Err(_) => {
+            mark_refund(
+                pool,
+                refund,
+                "UNKNOWN",
+                "UNKNOWN",
+                Some("PROVIDER_OUTCOME_UNKNOWN"),
+            )
+            .await?;
+            reschedule_refund(pool, refund, 120).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Authorized finance intervention: queue a reconciliation pass for a refund
+/// that is UNKNOWN/EXECUTING. Never changes money state by itself.
+pub async fn request_refund_reconcile(pool: &PgPool, refund: Uuid) -> Result<(), CheckoutError> {
+    let ok: bool = sqlx::query_scalar(
+        "SELECT state IN ('UNKNOWN','EXECUTING') FROM refund_requests WHERE id=$1",
+    )
+    .bind(refund)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(CheckoutError::NotFound)?;
+    if !ok {
+        return Err(CheckoutError::InvalidState);
+    }
+    reschedule_refund(pool, refund, 0).await?;
+    Ok(())
+}
+
+/// Reconciliation queue rows (kind, id, reference, state, attempts, error, amount).
+pub async fn reconciliation_queue(
+    pool: &PgPool,
+) -> Result<
+    Vec<(
+        String,
+        Uuid,
+        String,
+        String,
+        i32,
+        Option<String>,
+        Option<i64>,
+    )>,
+    CheckoutError,
+> {
+    Ok(sqlx::query_as(
+        "SELECT kind,id,reference,state,attempts,last_error,amount_paise FROM finance_reconciliation_queue ORDER BY updated_at",
+    )
+    .fetch_all(pool)
+    .await?)
 }

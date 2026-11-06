@@ -238,6 +238,14 @@ pub fn router(state: AppState) -> Router {
             post(checkout::request_refund),
         )
         .route(
+            "/api/v1/finance/reconciliation",
+            get(checkout::reconciliation),
+        )
+        .route(
+            "/api/v1/refunds/{id}/reconcile",
+            post(checkout::reconcile_refund),
+        )
+        .route(
             "/api/v1/order-items/{id}/reschedule",
             post(checkout::reschedule_item),
         )
@@ -358,6 +366,8 @@ async fn echo(
         checkout::payment_webhook,
         checkout::get_order,
         checkout::request_refund,
+        checkout::reconciliation,
+        checkout::reconcile_refund,
         checkout::reschedule_item,
         checkout::cancel_item,
         ops::assign_task,
@@ -404,6 +414,8 @@ async fn echo(
         checkout::QuoteRequest,
         checkout::CheckoutRequest,
         checkout::RefundRequest,
+        checkout::ReconciliationRow,
+        checkout::ReconciliationResponse,
         checkout::QuoteResponse,
         checkout::CheckoutResponse,
         checkout::PaymentOrderResponse,
