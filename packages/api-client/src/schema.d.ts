@@ -4,6 +4,129 @@
  */
 
 export interface paths {
+    "/api/v1/admin/booking-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current booking policy revision and values. */
+        get: operations["get_booking_policy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Revisioned booking-policy update (provisional flag clears only with a
+         *     CONFIRMED decision record — O-01..O-13 stay PROPOSED otherwise).
+         */
+        patch: operations["update_booking_policy"];
+        trace?: never;
+    };
+    "/api/v1/admin/ops-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operational review queue (policy/serviceability-affected commitments). */
+        get: operations["list_ops_reviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ops-reviews/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resolve_ops_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/pincodes/{pincode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Activate/deactivate a serviceable pincode (AT-45: future commitments are
+         *     flagged for review, never silently cancelled).
+         */
+        put: operations["set_pincode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/slot-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_slot_template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/slot-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update_slot_template"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/slots/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Resize a slot's shared capacity — never below the held+confirmed load. */
+        patch: operations["set_slot_capacity"];
+        trace?: never;
+    };
     "/api/v1/auth/admin-factor": {
         parameters: {
             query?: never;
@@ -996,6 +1119,26 @@ export interface components {
             amount_paise: number;
             business_ref: string;
         };
+        PincodeRequest: {
+            active: boolean;
+            /** Format: uuid */
+            city_id?: string | null;
+        };
+        PolicyRequest: {
+            /** @description CONFIRMED decision_records id required to clear `provisional`. */
+            confirm_decision_id?: string | null;
+            /** Format: int32 */
+            hold_secs?: number | null;
+            /** Format: int32 */
+            horizon_days?: number | null;
+            /**
+             * Format: int32
+             * @description Present + null clears the maximum; absent leaves it unchanged.
+             */
+            max_rental_days?: number | null;
+            /** Format: int32 */
+            min_lead_minutes?: number | null;
+        };
         PublicationDecision: {
             approve: boolean;
         };
@@ -1064,6 +1207,20 @@ export interface components {
             request_id: string;
             /** Format: uuid */
             settlement_id: string;
+        };
+        SlotCapacityRequest: {
+            /** Format: int32 */
+            capacity: number;
+        };
+        SlotTemplateRequest: {
+            /** Format: uuid */
+            city_id: string;
+            end_time: string;
+            kind: string;
+            start_time: string;
+        };
+        SlotTemplateUpdate: {
+            active: boolean;
         };
         TaskCompleteRequest: {
             to_custody: string;
@@ -1137,6 +1294,106 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_booking_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: never;
+    };
+    update_booking_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyRequest"];
+            };
+        };
+        responses: never;
+    };
+    list_ops_reviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: never;
+    };
+    resolve_ops_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: never;
+    };
+    set_pincode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PincodeRequest"];
+            };
+        };
+        responses: never;
+    };
+    create_slot_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotTemplateRequest"];
+            };
+        };
+        responses: never;
+    };
+    update_slot_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotTemplateUpdate"];
+            };
+        };
+        responses: never;
+    };
+    set_slot_capacity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotCapacityRequest"];
+            };
+        };
+        responses: never;
+    };
     admin_factor: {
         parameters: {
             query?: never;

@@ -1,4 +1,5 @@
 pub mod access;
+pub mod admin;
 pub mod auth;
 pub mod availability;
 pub mod boutiques;
@@ -16,7 +17,7 @@ use axum::{
     http::{HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{get, patch, post, put},
 };
 use dr_integrations::{ObjectStore, OtpSender};
 use serde::Serialize;
@@ -281,6 +282,25 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/settlements/{id}/payouts",
             post(settlement::reserve_payout),
+        )
+        .route(
+            "/api/v1/admin/booking-policy",
+            get(admin::get_booking_policy).patch(admin::update_booking_policy),
+        )
+        .route("/api/v1/admin/pincodes/{pincode}", put(admin::set_pincode))
+        .route(
+            "/api/v1/admin/slot-templates",
+            post(admin::create_slot_template),
+        )
+        .route(
+            "/api/v1/admin/slot-templates/{id}",
+            put(admin::update_slot_template),
+        )
+        .route("/api/v1/admin/slots/{id}", patch(admin::set_slot_capacity))
+        .route("/api/v1/admin/ops-reviews", get(admin::list_ops_reviews))
+        .route(
+            "/api/v1/admin/ops-reviews/{id}/resolve",
+            post(admin::resolve_ops_review),
         );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
@@ -380,7 +400,15 @@ async fn echo(
         notifications::get_tryon,
         settlement::record_inspection,
         settlement::create_settlement,
-        settlement::reserve_payout
+        settlement::reserve_payout,
+        admin::get_booking_policy,
+        admin::update_booking_policy,
+        admin::set_pincode,
+        admin::create_slot_template,
+        admin::update_slot_template,
+        admin::set_slot_capacity,
+        admin::list_ops_reviews,
+        admin::resolve_ops_review
     ),
     components(schemas(
         Health,
@@ -396,6 +424,11 @@ async fn echo(
         media::UploadIntent,
         media::UrlResponse,
         media::FinalizeResponse,
+        admin::PolicyRequest,
+        admin::PincodeRequest,
+        admin::SlotTemplateRequest,
+        admin::SlotTemplateUpdate,
+        admin::SlotCapacityRequest,
         boutiques::MemberGrant,
         boutiques::MemberResponse,
         catalog::RegistrationRequest,
