@@ -99,3 +99,31 @@ export const currentAgreement = (b: string, t: string, kind: 'CUSTOMER' | 'SUPPL
   req<{ agreement_id: string; version: string }>(b, 'GET', `/api/v1/agreements/${kind}/current`, t);
 export const cancelItem = (b: string, t: string, item: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/order-items/${item}/cancel`, t, {});
+
+export interface BookingPolicy { revision: number; hold_secs: number; horizon_days: number; min_lead_minutes: number; max_rental_days: number | null; provisional: boolean }
+export interface OpsReview { id: string; kind: string; subject_id: string; reason: string; state: string; created_at: string }
+export interface ReconRow { kind: string; id: string; reference: string; state: string; attempts: number; last_error: string | null; amount_paise: number | null }
+
+export const getBookingPolicy = (b: string, t: string) => req<{ policy: BookingPolicy }>(b, 'GET', '/api/v1/admin/booking-policy', t);
+export const updateBookingPolicy = (b: string, t: string, body: Partial<BookingPolicy> & { confirm_decision_id?: string }) =>
+  req<{ policy: BookingPolicy }>(b, 'PATCH', '/api/v1/admin/booking-policy', t, body);
+export const setPincode = (b: string, t: string, pincode: string, active: boolean, cityId?: string) =>
+  req<{ flagged_commitments: number }>(b, 'PUT', `/api/v1/admin/pincodes/${pincode}`, t, { active, city_id: cityId });
+export const setSlotCapacity = (b: string, t: string, slot: string, capacity: number) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/slots/${slot}`, t, { capacity });
+export const createSlotTemplate = (b: string, t: string, body: { city_id: string; kind: string; start_time: string; end_time: string }) =>
+  req<{ slot_template_id: string }>(b, 'POST', '/api/v1/admin/slot-templates', t, body);
+export const setSlotTemplateActive = (b: string, t: string, id: string, active: boolean) =>
+  req<Record<string, unknown>>(b, 'PUT', `/api/v1/admin/slot-templates/${id}`, t, { active });
+export const listOpsReviews = (b: string, t: string, all = false) =>
+  req<{ reviews: OpsReview[] }>(b, 'GET', `/api/v1/admin/ops-reviews${all ? '?all=true' : ''}`, t);
+export const resolveOpsReview = (b: string, t: string, id: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/admin/ops-reviews/${id}/resolve`, t, {});
+export const financeReconciliation = (b: string, t: string) =>
+  req<{ items: ReconRow[] }>(b, 'GET', '/api/v1/finance/reconciliation', t);
+export const reconcileRefund = (b: string, t: string, refund: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/refunds/${refund}/reconcile`, t, {});
+export const reservePayout = (b: string, t: string, settlement: string, amountPaise: number, businessRef: string) =>
+  req<{ payout_id: string }>(b, 'POST', `/api/v1/settlements/${settlement}/payouts`, t, { amount_paise: amountPaise, business_ref: businessRef });
+export const assignTask = (b: string, t: string, body: { kind: string; order_item_id?: string; unit_id?: string; visit_id?: string; assigned_to: string }) =>
+  req<{ task_id: string }>(b, 'POST', '/api/v1/staff-tasks', t, body);
