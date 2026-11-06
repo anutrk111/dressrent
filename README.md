@@ -20,6 +20,7 @@ This repository contains the agreed product requirements, engineering design and
 10. [Executable implementation plan](docs/10-implementation-plan.md)
 11. [External dependency register](docs/11-dependency-register.md)
 12. [P0 execution evidence](docs/12-p0-completion.md)
+13. [Corrective implementation plan CR-1](docs/13-corrective-plan.md)
 
 ## Product boundaries
 

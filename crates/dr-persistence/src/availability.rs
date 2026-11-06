@@ -15,153 +15,290 @@ pub enum AvailabilityError {
     Forbidden,
     #[error("EXCEPTION_RECORDED")]
     BlockException,
+    #[error("INVALID_STATE")]
+    InvalidState,
 }
 
-/// Lazy expiry inside a transaction: marks stale HELD occupancy/capacity as
-/// EXPIRED and frees their slot counters. Called before every reservation.
-pub async fn expire_stale(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE capacity_reservations SET state='EXPIRED' WHERE state='HELD' AND expires_at<=now()",
+fn conflict(e: sqlx::Error) -> AvailabilityError {
+    match &e {
+        sqlx::Error::Database(db)
+            if db.is_unique_violation() || db.code().as_deref() == Some("23P01") =>
+        {
+            AvailabilityError::UnitConflict
+        }
+        _ => AvailabilityError::Database(e),
+    }
+}
+
+/// Lazy expiry of stale holds inside the caller's transaction (docs/10 9.2).
+/// Expires the whole checkout session — unit rows, visit refs and counters —
+/// so a stale HELD never counts as unexpired (INV-01).
+pub async fn expire_stale(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<(), AvailabilityError> {
+    let stale: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT holder_id FROM unit_occupancy WHERE state='HELD' AND expires_at<=now() AND holder_id IS NOT NULL
+         UNION SELECT DISTINCT holder_id FROM capacity_reservation_refs WHERE state='HELD' AND holder_id IS NOT NULL AND (SELECT expires_at FROM capacity_reservations r WHERE r.id=reservation_id)<=now()",
     )
-    .execute(&mut **tx)
+    .fetch_all(&mut **tx)
     .await?;
-    sqlx::query(
-        "UPDATE unit_occupancy SET state='EXPIRED' WHERE state='HELD' AND expires_at<=now()",
-    )
-    .execute(&mut **tx)
-    .await?;
+    for holder in stale {
+        expire_checkout_tx(tx, holder).await?;
+    }
     Ok(())
 }
 
-/// Atomic hold (docs/10 9.1): lock slots ascending, insert HELD occupancy per
-/// unit (exclusion constraint protects), conditional capacity increment.
+/// Whole-hold expiry (CR-P0-01): lock the session row; if HELD and due, mark
+/// EXPIRED, release every unit row and this checkout's visit refs, decrement
+/// slot counters only when the last active reference leaves (shared visits
+/// keep capacity for other sessions, INV-03).
+pub async fn expire_checkout_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    holder: Uuid,
+) -> Result<(), AvailabilityError> {
+    let session: Option<(String, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+        "SELECT state,hold_expires_at FROM checkout_sessions WHERE id=$1 FOR UPDATE",
+    )
+    .bind(holder)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((state, due)) = session {
+        let terminal = matches!(state.as_str(), "CONFIRMED" | "EXPIRED" | "RELEASED" | "REFUNDED");
+        if terminal {
+            return Ok(());
+        }
+        if state == "HELD" && due.is_some_and(|d| d > chrono::Utc::now()) {
+            return Ok(()); // live hold — not due
+        }
+        sqlx::query("UPDATE checkout_sessions SET state='EXPIRED' WHERE id=$1 AND state='HELD'")
+            .bind(holder)
+            .execute(&mut **tx)
+            .await?;
+    }
+    sqlx::query("UPDATE unit_occupancy SET state='EXPIRED' WHERE holder_id=$1 AND state='HELD'")
+        .bind(holder)
+        .execute(&mut **tx)
+        .await?;
+    // Release this checkout's refs; a reservation dies only with its last ref.
+    let released: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE capacity_reservation_refs SET state='RELEASED' WHERE holder_id=$1 AND state='HELD' RETURNING reservation_id",
+    )
+    .bind(holder)
+    .fetch_all(&mut **tx)
+    .await?;
+    for reservation in released {
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM capacity_reservation_refs WHERE reservation_id=$1 AND state<>'RELEASED'",
+        )
+        .bind(reservation)
+        .fetch_one(&mut **tx)
+        .await?;
+        if remaining == 0 {
+            let slot: Uuid = sqlx::query_scalar(
+                "UPDATE capacity_reservations SET state='EXPIRED' WHERE id=$1 AND state='HELD' RETURNING slot_id",
+            )
+            .bind(reservation)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or(AvailabilityError::InvalidState)?;
+            sqlx::query("UPDATE slot_instances SET reserved_count=reserved_count-1 WHERE id=$1 AND reserved_count>0")
+                .bind(slot)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Atomic hold inside the caller's transaction (CR-P0-01/TX-01): lock slots
+/// ascending, insert HELD occupancy per unit (exclusion protects), join or
+/// create visit reservations via refs — one counter per active visit.
+pub async fn hold_resources_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    units: &[(Uuid, String)], // (unit_id, occupied_range literal)
+    slots: &[(Uuid, String)], // (slot_id, visit_key)
+    holder: Uuid,
+    hold_secs: i64,
+) -> Result<(), AvailabilityError> {
+    let mut slot_ids: Vec<Uuid> = slots.iter().map(|(id, _)| *id).collect();
+    slot_ids.sort();
+    slot_ids.dedup();
+    for slot_id in &slot_ids {
+        sqlx::query("SELECT id FROM slot_instances WHERE id=$1 FOR UPDATE")
+            .bind(slot_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|_| AvailabilityError::NotFound)?;
+    }
+    // Duplicate unit IDs rejected — one unit appears once per hold.
+    let mut sorted: Vec<&(Uuid, String)> = units.iter().collect();
+    sorted.sort_by_key(|(u, _)| *u);
+    for (unit, range) in &sorted {
+        sqlx::query(
+            "INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id,expires_at) VALUES ($1,$2::tstzrange,$2::tstzrange,'HELD','CHECKOUT',$3,now()+make_interval(secs=>$4))",
+        )
+        .bind(unit)
+        .bind(range)
+        .bind(holder)
+        .bind(hold_secs)
+        .execute(&mut **tx)
+        .await
+        .map_err(conflict)?;
+    }
+    for (slot_id, visit_key) in slots {
+        // Join the live reservation for this physical visit, else create one.
+        let reservation: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM capacity_reservations WHERE slot_id=$1 AND visit_key=$2 AND state IN ('HELD','CONFIRMED')",
+        )
+        .bind(slot_id)
+        .bind(visit_key)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let reservation = match reservation {
+            Some(id) => id,
+            None => {
+                let bumped = sqlx::query(
+                    "UPDATE slot_instances SET reserved_count=reserved_count+1 WHERE id=$1 AND reserved_count+confirmed_count<capacity",
+                )
+                .bind(slot_id)
+                .execute(&mut **tx)
+                .await?
+                .rows_affected();
+                if bumped == 0 {
+                    return Err(AvailabilityError::CapacityExceeded);
+                }
+                sqlx::query_scalar(
+                    "INSERT INTO capacity_reservations (slot_id,visit_key,holder_id,expires_at) VALUES ($1,$2,$3,now()+make_interval(secs=>$4)) RETURNING id",
+                )
+                .bind(slot_id)
+                .bind(visit_key)
+                .bind(holder)
+                .bind(hold_secs)
+                .fetch_one(&mut **tx)
+                .await?
+            }
+        };
+        // Record this checkout's reference — idempotent for the same holder.
+        sqlx::query(
+            "INSERT INTO capacity_reservation_refs (reservation_id,holder_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+        )
+        .bind(reservation)
+        .bind(holder)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Convenience wrapper: a hold as its own transaction (used outside capture).
 pub async fn hold_resources(
     pool: &PgPool,
     units: &[Uuid],
-    slots: &[(Uuid, String)], // (slot_id, visit_key)
-    occupied: &str,           // tstzrange literal, e.g. '[2026-11-10,2026-11-12)'
-    rental: &str,
+    slots: &[(Uuid, String)],
+    occupied: &str,
+    _rental: &str,
     holder: Uuid,
     hold_secs: i64,
 ) -> Result<(), AvailabilityError> {
     let mut tx = pool.begin().await?;
     expire_stale(&mut tx).await?;
-    // Deterministic lock order: slot_instances ascending.
-    let mut slot_ids: Vec<Uuid> = slots.iter().map(|(id, _)| *id).collect();
-    slot_ids.sort();
-    for slot_id in &slot_ids {
-        sqlx::query("SELECT id FROM slot_instances WHERE id=$1 FOR UPDATE")
-            .bind(slot_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| AvailabilityError::NotFound)?;
-    }
-    // Insert unit occupancy first (exclusion violation aborts the whole hold).
-    for unit in units {
-        sqlx::query(
-            "INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id,expires_at) VALUES ($1,$2::tstzrange,$3::tstzrange,'HELD','CHECKOUT',$4,now()+make_interval(secs=>$5))",
-        )
-        .bind(unit)
-        .bind(occupied)
-        .bind(rental)
-        .bind(holder)
-        .bind(hold_secs)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| match &e {
-            sqlx::Error::Database(db)
-                if db.is_unique_violation()
-                    || db.code().as_deref() == Some("23P01") =>
-            {
-                AvailabilityError::UnitConflict
-            }
-            _ => AvailabilityError::Database(e),
-        })?;
-    }
-    // Visit-keyed capacity: join an existing reservation or create one.
-    for (slot_id, visit_key) in slots {
-        let existing: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM capacity_reservations WHERE slot_id=$1 AND visit_key=$2 AND state IN ('HELD','CONFIRMED')",
-        )
-        .bind(slot_id)
-        .bind(visit_key)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if existing.is_none() {
-            sqlx::query(
-                "INSERT INTO capacity_reservations (slot_id,visit_key,holder_id,expires_at) VALUES ($1,$2,$3,now()+make_interval(secs=>$4))",
-            )
-            .bind(slot_id)
-            .bind(visit_key)
-            .bind(holder)
-            .bind(hold_secs)
-            .execute(&mut *tx)
-            .await?;
-            let bumped = sqlx::query(
-                "UPDATE slot_instances SET reserved_count=reserved_count+1 WHERE id=$1 AND reserved_count+confirmed_count<capacity",
-            )
-            .bind(slot_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-            if bumped == 0 {
-                return Err(AvailabilityError::CapacityExceeded);
-            }
-        }
-    }
+    let units: Vec<(Uuid, String)> = units.iter().map(|u| (*u, occupied.to_owned())).collect();
+    hold_resources_tx(&mut tx, &units, slots, holder, hold_secs).await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Release all resources of one hold exactly once (docs/10 9.2).
-pub async fn release_hold(pool: &PgPool, holder: Uuid) -> Result<u64, AvailabilityError> {
-    let mut tx = pool.begin().await?;
-    let units = sqlx::query("UPDATE unit_occupancy SET state='RELEASED' WHERE holder_id=$1 AND state='HELD' RETURNING id")
+/// Confirm inside the caller's tx (TX-02 fix): unit rows → CONFIRMED; refs →
+/// CONFIRMED; slot counters move reserved→confirmed per confirmed reservation.
+pub async fn confirm_hold_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    holder: Uuid,
+) -> Result<(), AvailabilityError> {
+    sqlx::query("UPDATE unit_occupancy SET state='CONFIRMED' WHERE holder_id=$1 AND state='HELD' AND (expires_at IS NULL OR expires_at>now())")
         .bind(holder)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    // Free capacity only for reservations this hold owns.
-    let freed = sqlx::query(
-        "UPDATE capacity_reservations SET state='RELEASED' WHERE holder_id=$1 AND state='HELD' RETURNING slot_id",
+    let confirmed: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE capacity_reservation_refs SET state='CONFIRMED' WHERE holder_id=$1 AND state='HELD' RETURNING reservation_id",
     )
     .bind(holder)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
-    for row in &freed {
-        sqlx::query("UPDATE slot_instances SET reserved_count=reserved_count-1 WHERE id=$1 AND reserved_count>0")
-            .bind(row.get::<Uuid, _>("slot_id"))
-            .execute(&mut *tx)
-            .await?;
+    for reservation in confirmed {
+        let slot: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE capacity_reservations SET state='CONFIRMED' WHERE id=$1 AND state='HELD' RETURNING slot_id",
+        )
+        .bind(reservation)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(slot) = slot {
+            sqlx::query("UPDATE slot_instances SET reserved_count=reserved_count-1,confirmed_count=confirmed_count+1 WHERE id=$1")
+                .bind(slot)
+                .execute(&mut **tx)
+                .await?;
+        }
     }
-    tx.commit().await?;
+    Ok(())
+}
+
+/// Release every resource of a hold exactly once (caller-owned tx).
+pub async fn release_hold_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    holder: Uuid,
+) -> Result<u64, AvailabilityError> {
+    let units = sqlx::query("UPDATE unit_occupancy SET state='RELEASED' WHERE holder_id=$1 AND state='HELD' RETURNING id")
+        .bind(holder)
+        .execute(&mut **tx)
+        .await?;
+    let released: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE capacity_reservation_refs SET state='RELEASED' WHERE holder_id=$1 AND state='HELD' RETURNING reservation_id",
+    )
+    .bind(holder)
+    .fetch_all(&mut **tx)
+    .await?;
+    for reservation in released {
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM capacity_reservation_refs WHERE reservation_id=$1 AND state<>'RELEASED'",
+        )
+        .bind(reservation)
+        .fetch_one(&mut **tx)
+        .await?;
+        if remaining == 0 {
+            let slot: Uuid = sqlx::query_scalar(
+                "UPDATE capacity_reservations SET state='RELEASED' WHERE id=$1 AND state='HELD' RETURNING slot_id",
+            )
+            .bind(reservation)
+            .fetch_one(&mut **tx)
+            .await?;
+            sqlx::query("UPDATE slot_instances SET reserved_count=reserved_count-1 WHERE id=$1 AND reserved_count>0")
+                .bind(slot)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
     Ok(units.rows_affected())
 }
 
-/// Convert a live hold to CONFIRMED (capture path, P4 reuses this).
+/// Standalone release wrapper for compatibility.
+pub async fn release_hold(pool: &PgPool, holder: Uuid) -> Result<u64, AvailabilityError> {
+    let mut tx = pool.begin().await?;
+    let n = release_hold_tx(&mut tx, holder).await?;
+    tx.commit().await?;
+    Ok(n)
+}
+
+/// Standalone confirm wrapper (P4 capture must instead call confirm_hold_tx
+/// inside its own transaction — TX-02).
 pub async fn confirm_hold(pool: &PgPool, holder: Uuid) -> Result<(), AvailabilityError> {
     let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE unit_occupancy SET state='CONFIRMED' WHERE holder_id=$1 AND state='HELD' AND (expires_at IS NULL OR expires_at>now())")
-        .bind(holder)
-        .execute(&mut *tx)
-        .await?;
-    let slots = sqlx::query(
-        "UPDATE capacity_reservations SET state='CONFIRMED' WHERE holder_id=$1 AND state='HELD' AND expires_at>now() RETURNING slot_id",
-    )
-    .bind(holder)
-    .fetch_all(&mut *tx)
-    .await?;
-    for row in &slots {
-        sqlx::query("UPDATE slot_instances SET reserved_count=reserved_count-1,confirmed_count=confirmed_count+1 WHERE id=$1")
-            .bind(row.get::<Uuid, _>("slot_id"))
-            .execute(&mut *tx)
-            .await?;
-    }
+    expire_stale(&mut tx).await?;
+    confirm_hold_tx(&mut tx, holder).await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// O-12 PROPOSED: a block that overlaps a confirmed booking keeps the booking
-/// and records an operational exception instead of failing silently.
+/// O-12 PROPOSED: a block overlapping a confirmed booking keeps the booking
+/// and records an operational exception.
 pub async fn create_block(
     pool: &PgPool,
     unit: Uuid,
@@ -195,20 +332,13 @@ pub async fn create_block(
     .bind(creator)
     .execute(&mut *tx)
     .await
-    .map_err(|e| match &e {
-        sqlx::Error::Database(db)
-            if db.is_unique_violation() || db.code().as_deref() == Some("23P01") =>
-        {
-            AvailabilityError::UnitConflict
-        }
-        _ => AvailabilityError::Database(e),
-    })?;
+    .map_err(conflict)?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Eligibility (O-01/O-03 PROPOSED): unit must exist, listing commitment must
-/// cover the full rental interval, no conflicting active occupancy.
+/// Eligibility (O-01/O-03 PROPOSED): unit exists, listing commitment covers
+/// the full rental interval, no conflicting active occupancy.
 pub async fn bookable(
     pool: &PgPool,
     unit: Uuid,
@@ -244,4 +374,26 @@ pub async fn serviceable(pool: &PgPool, pincode: &str) -> Result<bool, sqlx::Err
     .bind(pincode)
     .fetch_one(pool)
     .await
+}
+
+/// Counter invariant (CR-P0-01): each slot's counters equal distinct active
+/// visits in each state; 0 <= reserved+confirmed <= capacity.
+pub async fn counter_invariant(pool: &PgPool) -> Result<Vec<(Uuid, i64, i64, i64)>, sqlx::Error> {
+    sqlx::query(
+        "SELECT id,reserved_count,confirmed_count,capacity FROM slot_instances WHERE (SELECT count(*) FROM capacity_reservations r WHERE r.slot_id=slot_instances.id AND r.state='HELD')<>reserved_count OR (SELECT count(*) FROM capacity_reservations r WHERE r.slot_id=slot_instances.id AND r.state='CONFIRMED')<>confirmed_count OR reserved_count+confirmed_count>capacity",
+    )
+    .fetch_all(pool)
+    .await
+    .map(|rows| {
+        rows.iter()
+            .map(|r| {
+                (
+                    r.get::<Uuid, _>("id"),
+                    r.get::<i32, _>("reserved_count") as i64,
+                    r.get::<i32, _>("confirmed_count") as i64,
+                    r.get::<i32, _>("capacity") as i64,
+                )
+            })
+            .collect()
+    })
 }
