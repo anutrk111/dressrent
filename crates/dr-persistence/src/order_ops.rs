@@ -354,3 +354,32 @@ pub async fn cancel_item(pool: &PgPool, item: Uuid, actor: Uuid) -> Result<(), O
     tx.commit().await?;
     Ok(())
 }
+
+/// Customer's own order list for the account page (docs/06 order tracking).
+#[derive(Debug, serde::Serialize)]
+pub struct MyOrder {
+    pub order_id: Uuid,
+    pub order_ref: String,
+    pub state: String,
+    pub item_count: i64,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn my_orders(pool: &PgPool, user: Uuid) -> Result<Vec<MyOrder>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT o.id,o.order_ref,o.state,o.created_at,(SELECT count(*) FROM order_items i WHERE i.order_id=o.id) AS item_count FROM orders o WHERE o.user_id=$1 ORDER BY o.created_at DESC LIMIT 100",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| MyOrder {
+            order_id: r.get("id"),
+            order_ref: r.get("order_ref"),
+            state: r.get("state"),
+            item_count: r.get("item_count"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}

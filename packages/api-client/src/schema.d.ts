@@ -127,6 +127,23 @@ export interface paths {
         patch: operations["set_slot_capacity"];
         trace?: never;
     };
+    "/api/v1/agreements/{kind}/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest agreement version of a kind — the text a checkout acceptance binds. */
+        get: operations["current_agreement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/admin-factor": {
         parameters: {
             query?: never;
@@ -442,6 +459,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/listings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public listing detail (customer site): terms, units and commitment end. */
+        get: operations["get_listing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/listings/{id}/renewal-acceptances": {
         parameters: {
             query?: never;
@@ -484,6 +518,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["submit_identity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer's own orders (account page). */
+        get: operations["my_orders"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -759,6 +810,23 @@ export interface paths {
          *     the X-Payout-Idempotency key (docs/10 9.4).
          */
         post: operations["reserve_payout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bookable delivery/pickup slots with remaining capacity (customer site). */
+        get: operations["list_slots"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1084,7 +1152,19 @@ export interface components {
             /** Format: int64 */
             ttl_secs: number;
         };
+        OrderItemView: {
+            /** Format: int64 */
+            deposit_paise: number;
+            /** Format: uuid */
+            order_item_id: string;
+            /** Format: int64 */
+            rent_paise: number;
+            rental_end: string;
+            rental_start: string;
+            state: string;
+        };
         OrderResponse: {
+            item_details: components["schemas"]["OrderItemView"][];
             items: number;
             /** Format: uuid */
             order_id: string;
@@ -1392,6 +1472,16 @@ export interface operations {
                 "application/json": components["schemas"]["SlotCapacityRequest"];
             };
         };
+        responses: never;
+    };
+    current_agreement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: never;
     };
     admin_factor: {
@@ -1761,6 +1851,16 @@ export interface operations {
         };
         responses: never;
     };
+    get_listing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: never;
+    };
     renew_commitment: {
         parameters: {
             query?: never;
@@ -1810,6 +1910,16 @@ export interface operations {
                 "application/json": components["schemas"]["IdentitySubmissionRequest"];
             };
         };
+        responses: never;
+    };
+    my_orders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: never;
     };
     upload_intent: {
@@ -2085,6 +2195,16 @@ export interface operations {
                 "application/json": components["schemas"]["PayoutRequest"];
             };
         };
+        responses: never;
+    };
+    list_slots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: never;
     };
     assign_task: {

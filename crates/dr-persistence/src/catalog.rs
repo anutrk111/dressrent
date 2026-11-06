@@ -653,3 +653,56 @@ pub async fn catalog(pool: &PgPool) -> Result<Vec<(Uuid, String, i64, i64)>, Cat
     })
     .map_err(CatalogError::Database)
 }
+
+/// Public listing detail for the customer site (docs/06): the ACTIVE
+/// listing's latest accepted terms, its variants/units and the commitment
+/// horizon that bounds bookable dates.
+#[derive(Debug, serde::Serialize)]
+pub struct ListingDetail {
+    pub category: String,
+    pub rent_paise: i64,
+    pub deposit_paise: i64,
+    pub term_revision: i32,
+    pub commitment_end: Option<chrono::DateTime<chrono::Utc>>,
+    pub units: Vec<ListingUnit>,
+}
+#[derive(Debug, serde::Serialize)]
+pub struct ListingUnit {
+    pub unit_id: Uuid,
+    pub size_label: String,
+}
+
+pub async fn listing_detail(
+    pool: &PgPool,
+    listing: Uuid,
+) -> Result<Option<ListingDetail>, CatalogError> {
+    let row = sqlx::query(
+        "SELECT c.name AS category,t.rent_paise,t.deposit_paise,t.revision,(SELECT max(lc.end_at) FROM listing_commitments lc WHERE lc.listing_id=l.id AND lc.state='ACTIVE' AND lc.end_at>now()) AS commitment_end FROM listings l JOIN categories c ON c.id=l.category_id JOIN listing_terms t ON t.listing_id=l.id WHERE l.id=$1 AND l.publication_state='ACTIVE' ORDER BY t.revision DESC LIMIT 1",
+    )
+    .bind(listing)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let units = sqlx::query(
+        "SELECT u.id,v.size_label FROM garment_units u JOIN variants v ON v.id=u.variant_id WHERE v.listing_id=$1 ORDER BY v.size_label,u.serial",
+    )
+    .bind(listing)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(ListingDetail {
+        category: row.get("category"),
+        rent_paise: row.get("rent_paise"),
+        deposit_paise: row.get("deposit_paise"),
+        term_revision: row.get("revision"),
+        commitment_end: row.get("commitment_end"),
+        units: units
+            .iter()
+            .map(|u| ListingUnit {
+                unit_id: u.get("id"),
+                size_label: u.get("size_label"),
+            })
+            .collect(),
+    }))
+}

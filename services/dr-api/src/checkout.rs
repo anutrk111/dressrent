@@ -115,11 +115,21 @@ pub struct PaymentOrderResponse {
     pub request_id: Uuid,
 }
 #[derive(Serialize, ToSchema)]
+pub struct OrderItemView {
+    pub order_item_id: Uuid,
+    pub state: String,
+    pub rent_paise: i64,
+    pub deposit_paise: i64,
+    pub rental_start: String,
+    pub rental_end: String,
+}
+#[derive(Serialize, ToSchema)]
 pub struct OrderResponse {
     pub order_id: Uuid,
     pub order_ref: String,
     pub state: String,
     pub items: usize,
+    pub item_details: Vec<OrderItemView>,
     pub request_id: Uuid,
 }
 
@@ -165,12 +175,20 @@ pub async fn create_checkout(
         return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
     match checkout::create_checkout(&state.pool, user.0, body.quote_id, body.agreement_id).await {
-        Ok(session) => Json(CheckoutResponse {
-            checkout_session_id: session,
-            hold_expires_at: "per booking policy".into(),
-            request_id: id.0,
-        })
-        .into_response(),
+        Ok(session) => {
+            let expiry: Option<chrono::DateTime<chrono::Utc>> =
+                sqlx::query_scalar("SELECT hold_expires_at FROM checkout_sessions WHERE id=$1")
+                    .bind(session)
+                    .fetch_optional(&state.pool)
+                    .await
+                    .unwrap_or_default();
+            Json(CheckoutResponse {
+                checkout_session_id: session,
+                hold_expires_at: expiry.map(|e| e.to_rfc3339()).unwrap_or_default(),
+                request_id: id.0,
+            })
+            .into_response()
+        }
         Err(e) => map(e, id),
     }
 }
@@ -259,16 +277,29 @@ pub async fn get_order(
     {
         return r;
     }
-    let items: i64 = sqlx::query_scalar("SELECT count(*) FROM order_items WHERE order_id=$1")
-        .bind(order)
-        .fetch_one(&state.pool)
-        .await
-        .unwrap_or(0);
+    let detail: Vec<OrderItemView> = sqlx::query(
+        "SELECT id,state,rent_paise,deposit_paise,lower(rental_range) AS rs,upper(rental_range) AS re FROM order_items WHERE order_id=$1 ORDER BY id",
+    )
+    .bind(order)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default()
+    .iter()
+    .map(|r| OrderItemView {
+        order_item_id: r.get("id"),
+        state: r.get("state"),
+        rent_paise: r.get("rent_paise"),
+        deposit_paise: r.get("deposit_paise"),
+        rental_start: r.get::<chrono::DateTime<chrono::Utc>, _>("rs").to_rfc3339(),
+        rental_end: r.get::<chrono::DateTime<chrono::Utc>, _>("re").to_rfc3339(),
+    })
+    .collect();
     Json(OrderResponse {
         order_id: order,
         order_ref: row.get("order_ref"),
         state: row.get("state"),
-        items: items as usize,
+        items: detail.len(),
+        item_details: detail,
         request_id: id.0,
     })
     .into_response()
@@ -416,5 +447,39 @@ pub async fn reconcile_refund(
     match checkout::request_refund_reconcile(&state.pool, refund).await {
         Ok(()) => ok(serde_json::json!({"refund_id":refund,"queued":true}), id),
         Err(e) => map(e, id),
+    }
+}
+
+/// Customer's own orders (account page).
+#[utoipa::path(get, path = "/api/v1/me/orders")]
+pub async fn my_orders(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    match dr_persistence::order_ops::my_orders(&state.pool, user.0).await {
+        Ok(orders) => Json(serde_json::json!({"orders":orders,"request_id":id.0})).into_response(),
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+/// Latest agreement version of a kind — the text a checkout acceptance binds.
+#[utoipa::path(get, path = "/api/v1/agreements/{kind}/current")]
+pub async fn current_agreement(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    _user: AuthUser,
+    Path(kind): Path<String>,
+) -> Response {
+    if !matches!(kind.as_str(), "CUSTOMER" | "SUPPLIER") {
+        return err("NOT_FOUND", StatusCode::NOT_FOUND, id);
+    }
+    match checkout::current_agreement(&state.pool, &kind).await {
+        Ok(Some((agreement, version))) => {
+            Json(serde_json::json!({"agreement_id":agreement,"version":version,"request_id":id.0}))
+                .into_response()
+        }
+        Ok(None) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }

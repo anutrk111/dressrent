@@ -426,3 +426,38 @@ pub async fn counter_invariant(pool: &PgPool) -> Result<Vec<(Uuid, i64, i64, i64
             .collect()
     })
 }
+
+/// Bookable slots for the customer site: instances with remaining capacity
+/// inside the booking horizon for the (single live) serviceable city.
+#[derive(Debug, serde::Serialize)]
+pub struct OpenSlot {
+    pub slot_id: Uuid,
+    pub kind: String,
+    pub starts_at: chrono::DateTime<chrono::Utc>,
+    pub ends_at: chrono::DateTime<chrono::Utc>,
+    pub remaining: i64,
+}
+
+pub async fn open_slots(
+    pool: &PgPool,
+    kind: &str,
+    days: i64,
+) -> Result<Vec<OpenSlot>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id,kind,lower(slot_range) AS starts_at,upper(slot_range) AS ends_at,(capacity-reserved_count-confirmed_count)::bigint AS remaining FROM slot_instances WHERE kind=$1 AND upper(slot_range)>now() AND lower(slot_range)<now()+make_interval(days=>$2) AND capacity>reserved_count+confirmed_count ORDER BY lower(slot_range) LIMIT 100",
+    )
+    .bind(kind)
+    .bind(days.clamp(1, 90) as i32)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| OpenSlot {
+            slot_id: r.get("id"),
+            kind: r.get("kind"),
+            starts_at: r.get("starts_at"),
+            ends_at: r.get("ends_at"),
+            remaining: r.get("remaining"),
+        })
+        .collect())
+}

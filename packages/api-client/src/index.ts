@@ -59,3 +59,43 @@ export async function getHealth(baseUrl: string): Promise<Health> {
   }
   return { status: value.status };
 }
+
+export interface CatalogEntry { listing_id: string; category: string; rent_paise: number; deposit_paise: number }
+export interface ListingUnit { unit_id: string; size_label: string }
+export interface ListingDetail { category: string; rent_paise: number; deposit_paise: number; term_revision: number; commitment_end: string | null; units: ListingUnit[] }
+export interface OpenSlot { slot_id: string; kind: string; starts_at: string; ends_at: string; remaining: number }
+export interface QuoteItem { unit_id: string; rental_start: string; rental_end: string; delivery_slot_id?: string; delivery_visit_key?: string; pickup_slot_id?: string; pickup_visit_key?: string; delivery_pincode?: string }
+export interface OrderItemView { order_item_id: string; state: string; rent_paise: number; deposit_paise: number; rental_start: string; rental_end: string }
+export interface OrderView { order_id: string; order_ref: string; state: string; items: number; item_details: OrderItemView[] }
+export interface MyOrder { order_id: string; order_ref: string; state: string; item_count: number; created_at: string }
+
+async function req<T>(baseUrl: string, method: string, path: string, token?: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+    cache: 'no-store'
+  });
+  const value: unknown = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const code = value && typeof value === 'object' && 'code' in value ? String(value.code) : 'REQUEST_FAILED';
+    throw new Error(code);
+  }
+  return value as T;
+}
+
+export const getCatalog = (b: string) => req<{ items: CatalogEntry[] }>(b, 'GET', '/api/v1/catalog');
+export const getListing = (b: string, id: string) => req<{ detail: ListingDetail }>(b, 'GET', `/api/v1/listings/${id}`);
+export const listSlots = (b: string, t: string, kind: 'DELIVERY' | 'PICKUP', days = 14) => req<{ slots: OpenSlot[] }>(b, 'GET', `/api/v1/slots?kind=${kind}&days=${days}`, t);
+export const createQuote = (b: string, t: string, items: QuoteItem[]) => req<{ quote_id: string }>(b, 'POST', '/api/v1/quotes', t, { items });
+export const createCheckout = (b: string, t: string, quoteId: string, agreementId: string) =>
+  req<{ checkout_session_id: string; hold_expires_at: string }>(b, 'POST', '/api/v1/checkout-sessions', t, { quote_id: quoteId, agreement_id: agreementId, agreement_accepted: true });
+export const createPaymentOrder = (b: string, t: string, session: string) =>
+  req<{ payment_id: string; amount_paise: number }>(b, 'POST', `/api/v1/checkout-sessions/${session}/payment-orders`, t, {});
+export const getOrder = (b: string, t: string, id: string) => req<OrderView>(b, 'GET', `/api/v1/orders/${id}`, t);
+export const myOrders = (b: string, t: string) => req<{ orders: MyOrder[] }>(b, 'GET', '/api/v1/me/orders', t);
+export const currentAgreement = (b: string, t: string, kind: 'CUSTOMER' | 'SUPPLIER') =>
+  req<{ agreement_id: string; version: string }>(b, 'GET', `/api/v1/agreements/${kind}/current`, t);
+export const cancelItem = (b: string, t: string, item: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/order-items/${item}/cancel`, t, {});

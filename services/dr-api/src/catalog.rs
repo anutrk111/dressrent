@@ -435,3 +435,20 @@ pub async fn get_catalog(
         Err(e) => map(e, id),
     }
 }
+
+/// Public listing detail (customer site): terms, units and commitment end.
+#[utoipa::path(get, path = "/api/v1/listings/{id}")]
+pub async fn get_listing(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    Path(listing): Path<Uuid>,
+) -> Response {
+    match catalog::listing_detail(&state.pool, listing).await {
+        Ok(Some(detail)) => {
+            Json(serde_json::json!({"listing_id":listing,"detail":detail,"request_id":id.0}))
+                .into_response()
+        }
+        Ok(None) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(e) => map(e, id),
+    }
+}

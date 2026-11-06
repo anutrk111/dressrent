@@ -4,7 +4,7 @@ use crate::{
 };
 use axum::{
     Extension, Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -68,6 +68,29 @@ pub async fn check_availability(
             request_id: id.0,
         })
         .into_response(),
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SlotQuery {
+    pub kind: String,
+    pub days: Option<i64>,
+}
+
+/// Bookable delivery/pickup slots with remaining capacity (customer site).
+#[utoipa::path(get, path = "/api/v1/slots")]
+pub async fn list_slots(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    _user: AuthUser,
+    Query(q): Query<SlotQuery>,
+) -> Response {
+    if !matches!(q.kind.as_str(), "DELIVERY" | "PICKUP") {
+        return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match availability::open_slots(&state.pool, &q.kind, q.days.unwrap_or(14)).await {
+        Ok(slots) => Json(serde_json::json!({"slots":slots,"request_id":id.0})).into_response(),
         Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }
