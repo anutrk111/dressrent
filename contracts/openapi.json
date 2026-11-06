@@ -599,6 +599,25 @@
         }
       }
     },
+    "/api/v1/notifications": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "queue_notification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
     "/api/v1/offers/{id}/acceptances": {
       "post": {
         "tags": [
@@ -865,6 +884,56 @@
           "required": true
         },
         "responses": {}
+      }
+    },
+    "/api/v1/tryon": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "request_tryon",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryonResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tryon/{id}": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "get_tryon",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryonResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/units/{id}/availability": {
@@ -1473,6 +1542,24 @@
           }
         }
       },
+      "NotifyRequest": {
+        "type": "object",
+        "required": [
+          "template_key",
+          "recipient_user_id",
+          "payload"
+        ],
+        "properties": {
+          "payload": {},
+          "recipient_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_key": {
+            "type": "string"
+          }
+        }
+      },
       "OfferRequest": {
         "type": "object",
         "required": [
@@ -1898,6 +1985,46 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "TryonRequest": {
+        "type": "object",
+        "required": [
+          "source_media_id"
+        ],
+        "properties": {
+          "listing_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TryonResponse": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "state",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
           }
         }
       },

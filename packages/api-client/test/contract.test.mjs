@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const schema = JSON.parse(readFileSync(new URL('../../../contracts/openapi.json', import.meta.url)));
 const paths = Object.keys(schema.paths).sort();
-test('contract exposes the P7 surface only', () => {
+test('contract exposes the P8 surface only', () => {
   assert.deepEqual(paths, [
     '/api/v1/auth/admin-factor',
     '/api/v1/auth/otp/request',
@@ -29,6 +29,7 @@ test('contract exposes the P7 surface only', () => {
     '/api/v1/media/upload-intents',
     '/api/v1/media/{id}/download-intent',
     '/api/v1/media/{id}/finalize',
+    '/api/v1/notifications',
     '/api/v1/offers/{id}/acceptances',
     '/api/v1/order-items/{id}/cancel',
     '/api/v1/order-items/{id}/inspections',
@@ -42,6 +43,8 @@ test('contract exposes the P7 surface only', () => {
     '/api/v1/settlements/{id}/payouts',
     '/api/v1/staff-tasks',
     '/api/v1/staff-tasks/{id}/complete',
+    '/api/v1/tryon',
+    '/api/v1/tryon/{id}',
     '/api/v1/units/{id}/availability',
     '/api/v1/units/{id}/blocks',
     '/api/v1/units/{id}/custody',

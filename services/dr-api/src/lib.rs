@@ -5,6 +5,7 @@ pub mod boutiques;
 pub mod catalog;
 pub mod checkout;
 pub mod media;
+pub mod notifications;
 pub mod ops;
 pub mod settlement;
 pub mod token;
@@ -249,6 +250,12 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/units/{id}/custody", get(ops::custody_chain))
         .route(
+            "/api/v1/notifications",
+            post(notifications::queue_notification),
+        )
+        .route("/api/v1/tryon", post(notifications::request_tryon))
+        .route("/api/v1/tryon/{id}", get(notifications::get_tryon))
+        .route(
             "/api/v1/order-items/{id}/inspections",
             post(settlement::record_inspection),
         )
@@ -351,6 +358,9 @@ async fn echo(
         ops::dispatch_cleaning,
         ops::return_cleaning,
         ops::custody_chain,
+        notifications::queue_notification,
+        notifications::request_tryon,
+        notifications::get_tryon,
         settlement::record_inspection,
         settlement::create_settlement,
         settlement::reserve_payout
@@ -402,7 +412,10 @@ async fn echo(
         settlement::InspectionRequest,
         settlement::PayoutRequest,
         settlement::InspectionResponse,
-        settlement::SettlementResponse
+        settlement::SettlementResponse,
+        notifications::NotifyRequest,
+        notifications::TryonRequest,
+        notifications::TryonResponse
     ))
 )]
 pub struct ApiDoc;
