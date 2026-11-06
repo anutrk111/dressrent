@@ -289,34 +289,25 @@ pub async fn cancel_item(pool: &PgPool, item: Uuid, actor: Uuid) -> Result<(), O
         }
     }
     let amount: i64 = row.get::<i64, _>("rent_paise") + row.get::<i64, _>("deposit_paise");
-    let refund_ref = format!("refund-cancel:{item}");
-    // Reserve within the payment balance (locked row, conditional update).
-    let available: Option<i64> = sqlx::query_scalar(
-        "SELECT funded_paise-reserved_paise-completed_paise FROM money_balances WHERE scope_type='PAYMENT' AND scope_id=(SELECT id FROM payments WHERE order_id=$1) FOR UPDATE",
-    )
-    .bind(row.get::<Uuid, _>("oid"))
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(available) = available else {
-        return Err(OrderOpsError::NotFound);
-    };
-    if amount > available {
-        return Err(OrderOpsError::RefundCap);
-    }
-    let refund: Uuid = sqlx::query_scalar(
-        "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason) VALUES ($1,(SELECT id FROM payments WHERE order_id=$2),$3,'CUSTOMER_CANCELLATION') ON CONFLICT (business_ref) DO NOTHING RETURNING id",
-    )
-    .bind(&refund_ref)
-    .bind(row.get::<Uuid, _>("oid"))
-    .bind(amount)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(OrderOpsError::InvalidState)?;
-    sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise+$2 WHERE scope_type='PAYMENT' AND scope_id=(SELECT id FROM payments WHERE order_id=$1)")
+    let payment: Uuid = sqlx::query_scalar("SELECT id FROM payments WHERE order_id=$1")
         .bind(row.get::<Uuid, _>("oid"))
-        .bind(amount)
-        .execute(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(OrderOpsError::NotFound)?;
+    // Reserve THIS item's rent and deposit against ITS OWN allocations (locked,
+    // conditional); create the durable provider command in the same tx.
+    let refund = crate::checkout::reserve_cancellation_refund_tx(
+        &mut tx,
+        payment,
+        item,
+        &format!("refund-cancel:{item}"),
+    )
+    .await
+    .map_err(|e| match e {
+        crate::checkout::CheckoutError::RefundCap => OrderOpsError::RefundCap,
+        crate::checkout::CheckoutError::Database(e) => OrderOpsError::Database(e),
+        _ => OrderOpsError::InvalidState,
+    })?;
     // Reversal: release deferred rent + deposit liability into refund payable.
     let txn: Uuid = sqlx::query_scalar(
         "INSERT INTO ledger_transactions (business_ref) VALUES ($1) RETURNING id",

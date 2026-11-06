@@ -122,7 +122,10 @@ pub async fn fail(pool: &PgPool, event: &Event) -> Result<(), sqlx::Error> {
 /// Claim and run ONE outbox item through its registered handler (shared by
 /// the worker loop and deterministic tests). Returns the kind handled, or None
 /// when idle. Unregistered kinds fail visibly and dead-letter after retries.
-pub async fn run_outbox_once(pool: &PgPool) -> Result<Option<(String, bool)>, sqlx::Error> {
+pub async fn run_outbox_once(
+    pool: &PgPool,
+    gateway: &dyn dr_integrations::PaymentGateway,
+) -> Result<Option<(String, bool)>, sqlx::Error> {
     let Some(event) = claim(pool).await? else {
         return Ok(None);
     };
@@ -133,6 +136,13 @@ pub async fn run_outbox_once(pool: &PgPool) -> Result<Option<(String, bool)>, sq
             .and_then(|s| s.parse::<Uuid>().ok())
         {
             Some(row) => checkout::handle_payment_event(pool, row).await.is_ok(),
+            None => false,
+        },
+        "refund.requested" => match event.payload["refund_id"]
+            .as_str()
+            .and_then(|s| s.parse::<Uuid>().ok())
+        {
+            Some(id) => checkout::dispatch_refund(pool, gateway, id).await.is_ok(),
             None => false,
         },
         // Downstream notification fan-out is wired in a later phase; the

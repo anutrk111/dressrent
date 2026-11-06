@@ -164,6 +164,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finance reconciliation queue: every unknown/pending/failed money command,
+         *     quarantined or dead payment event and capture lacking a disposition.
+         */
+        get: operations["reconciliation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/identity-submissions/{id}/decisions": {
         parameters: {
             query?: never;
@@ -585,6 +605,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/refunds/{id}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Authorized intervention: queue a provider reconciliation pass. */
+        post: operations["reconcile_refund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settlements/{id}/payouts": {
         parameters: {
             query?: never;
@@ -983,6 +1020,23 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        ReconciliationResponse: {
+            items: components["schemas"]["ReconciliationRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
+        ReconciliationRow: {
+            /** Format: int64 */
+            amount_paise?: number | null;
+            /** Format: int32 */
+            attempts: number;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            last_error?: string | null;
+            reference: string;
+            state: string;
+        };
         RefreshRequest: {
             refresh_token: string;
         };
@@ -990,6 +1044,10 @@ export interface components {
             /** Format: int64 */
             amount_paise: number;
             business_ref: string;
+            /** @description RENT or DEPOSIT - refunds are limited per item component. */
+            component: string;
+            /** Format: uuid */
+            order_item_id: string;
         };
         RegistrationRequest: {
             boutique_name?: string | null;
@@ -1317,6 +1375,25 @@ export interface operations {
         };
         requestBody?: never;
         responses: never;
+    };
+    reconciliation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationResponse"];
+                };
+            };
+        };
     };
     decide_identity: {
         parameters: {
@@ -1727,6 +1804,16 @@ export interface operations {
                 };
             };
         };
+    };
+    reconcile_refund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: never;
     };
     reserve_payout: {
         parameters: {

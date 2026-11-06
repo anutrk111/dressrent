@@ -359,6 +359,7 @@ name = "dr-persistence"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "dr-integrations",
  "serde",
  "serde_json",
  "sha2",

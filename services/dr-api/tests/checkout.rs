@@ -530,27 +530,33 @@ async fn p4_refund_cap(pool: PgPool) {
     )
     .await;
     let staff_token = t["access_token"].as_str().unwrap().to_owned();
-    // First refund: full amount → RESERVED.
+    let item: Uuid = sqlx::query_scalar("SELECT id FROM order_items LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    // Refunds are limited per item component: RENT funded 20000 (2 days x 10000).
     let (status, _) = call(
         &app,
         "POST",
         &format!("/api/v1/payments/{payment}/refunds"),
         Some(&staff_token),
-        &json!({"amount_paise":amount,"business_ref":"refund-1"}).to_string(),
+        &json!({"amount_paise":20000,"business_ref":"refund-1","order_item_id":item,"component":"RENT"}).to_string(),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    // Second refund beyond funded → 409 REFUND_CAP_EXCEEDED.
+    // One paise beyond the funded RENT allocation -> 409 even though the
+    // payment still holds the deposit.
     let (status, body) = call(
         &app,
         "POST",
         &format!("/api/v1/payments/{payment}/refunds"),
         Some(&staff_token),
-        &json!({"amount_paise":1,"business_ref":"refund-2"}).to_string(),
+        &json!({"amount_paise":1,"business_ref":"refund-2","order_item_id":item,"component":"RENT"}).to_string(),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "REFUND_CAP_EXCEEDED");
+    let _ = amount;
 }
 
 /// p4: whole-hold expiry releases units and capacity exactly once.
