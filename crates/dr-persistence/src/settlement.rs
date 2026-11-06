@@ -13,6 +13,8 @@ pub enum SettlementError {
     DeductionCap,
     #[error("PAYOUT_CAP_EXCEEDED")]
     PayoutCap,
+    #[error("PROVIDER_ERROR")]
+    Provider,
 }
 
 /// Record a return inspection with deductions (BR-51). The item must be
@@ -187,16 +189,40 @@ pub async fn reserve_payout(
     .bind(amount)
     .fetch_one(&mut *tx)
     .await?;
+    // Durable provider command + worker work item, same transaction as the
+    // reservation: only the worker talks to the payout provider (AT-36).
+    let command: Uuid = sqlx::query_scalar(
+        "INSERT INTO provider_commands (provider,operation,business_ref,payload) VALUES ('payoutx','payout',$1,$2) RETURNING id",
+    )
+    .bind(business_ref)
+    .bind(serde_json::json!({"payout_id": id, "amount_paise": amount}))
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE payouts SET provider_command_id=$2 WHERE id=$1")
+        .bind(id)
+        .bind(command)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO outbox_events (event_type,payload) VALUES ('payout.requested',$1)")
+        .bind(serde_json::json!({"payout_id": id}))
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(id)
 }
 
-/// Complete a payout after a confirmed provider call (RazorpayX uses
-/// X-Payout-Idempotency = business_ref; UNKNOWN keeps the reservation).
-pub async fn complete_payout(pool: &PgPool, payout: Uuid) -> Result<(), SettlementError> {
+/// Complete a payout after a confirmed provider outcome. Only the worker
+/// calls this (via dispatch_payout) — a SUCCEEDED receipt or an authoritative
+/// lookup result. Records the provider reference, moves reserved→completed
+/// on the payable balance and posts the payout ledger transaction once.
+pub async fn complete_payout(
+    pool: &PgPool,
+    payout: Uuid,
+    provider_reference: &str,
+) -> Result<(), SettlementError> {
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
-        "SELECT settlement_id,amount_paise FROM payouts WHERE id=$1 AND state IN ('RESERVED','UNKNOWN') FOR UPDATE",
+        "SELECT settlement_id,amount_paise FROM payouts WHERE id=$1 AND state IN ('RESERVED','EXECUTING','UNKNOWN') FOR UPDATE",
     )
     .bind(payout)
     .fetch_optional(&mut *tx)
@@ -204,8 +230,16 @@ pub async fn complete_payout(pool: &PgPool, payout: Uuid) -> Result<(), Settleme
     .ok_or(SettlementError::NotFound)?;
     let settlement: Uuid = row.get("settlement_id");
     let amount: i64 = row.get("amount_paise");
-    sqlx::query("UPDATE payouts SET state='COMPLETED' WHERE id=$1")
+    sqlx::query(
+        "UPDATE payouts SET state='COMPLETED',provider_payout_id=$2,updated_at=now() WHERE id=$1",
+    )
+    .bind(payout)
+    .bind(provider_reference)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE provider_commands SET state='SUCCEEDED',provider_reference=$2,updated_at=now() WHERE id=(SELECT provider_command_id FROM payouts WHERE id=$1) AND state NOT IN ('SUCCEEDED','FAILED')")
         .bind(payout)
+        .bind(provider_reference)
         .execute(&mut *tx)
         .await?;
     sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise-$2,completed_paise=completed_paise+$2 WHERE scope_type='OWNER_PAYABLE' AND scope_id=$1")
@@ -238,10 +272,175 @@ pub async fn complete_payout(pool: &PgPool, payout: Uuid) -> Result<(), Settleme
 }
 
 /// Provider outcome unknown: keep the reservation pending reconciliation.
+/// The payout stays UNKNOWN until an authoritative lookup decides; nothing
+/// is resent blindly (AT-36).
 pub async fn mark_payout_unknown(pool: &PgPool, payout: Uuid) -> Result<(), SettlementError> {
-    sqlx::query("UPDATE payouts SET state='UNKNOWN' WHERE id=$1 AND state='RESERVED'")
+    sqlx::query("UPDATE payouts SET state='UNKNOWN',attempts=attempts+1,last_error='PROVIDER_OUTCOME_UNKNOWN',updated_at=now() WHERE id=$1 AND state IN ('RESERVED','EXECUTING','UNKNOWN')")
         .bind(payout)
         .execute(pool)
         .await?;
+    sqlx::query("UPDATE provider_commands SET state='UNKNOWN',attempts=attempts+1,last_error='PROVIDER_OUTCOME_UNKNOWN',updated_at=now() WHERE id=(SELECT provider_command_id FROM payouts WHERE id=$1) AND state NOT IN ('SUCCEEDED','FAILED')")
+        .bind(payout)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+async fn mark_payout(
+    pool: &PgPool,
+    payout: Uuid,
+    state: &str,
+    cmd: &str,
+    err: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE payouts SET state=$2,attempts=attempts+1,last_error=$3,updated_at=now() WHERE id=$1 AND state NOT IN ('COMPLETED','FAILED')")
+        .bind(payout)
+        .bind(state)
+        .bind(err)
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE provider_commands SET state=$2,attempts=attempts+1,last_error=$3,updated_at=now() WHERE id=(SELECT provider_command_id FROM payouts WHERE id=$1) AND state NOT IN ('SUCCEEDED','FAILED')")
+        .bind(payout)
+        .bind(cmd)
+        .bind(err)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Verified DEFINITIVE provider failure: release the payable reservation
+/// exactly once. The settlement's funded payable is unchanged; finance can
+/// reserve a NEW payout under a new business reference after review.
+async fn fail_payout_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    payout: Uuid,
+    code: &str,
+) -> Result<bool, SettlementError> {
+    let row: Option<(Option<Uuid>, i64)> = sqlx::query_as(
+        "UPDATE payouts SET state='FAILED',last_error=$2,updated_at=now() WHERE id=$1 AND state IN ('RESERVED','EXECUTING','UNKNOWN') RETURNING settlement_id,amount_paise",
+    )
+    .bind(payout)
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((Some(settlement), amount)) = row else {
+        return Ok(false);
+    };
+    sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise-$2,revision=revision+1 WHERE scope_type='OWNER_PAYABLE' AND scope_id=$1")
+        .bind(settlement)
+        .bind(amount)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE provider_commands SET state='FAILED',last_error=$2,updated_at=now() WHERE id=(SELECT provider_command_id FROM payouts WHERE id=$1)")
+        .bind(payout)
+        .bind(code)
+        .execute(&mut **tx)
+        .await?;
+    Ok(true)
+}
+
+async fn reschedule_payout(pool: &PgPool, payout: Uuid, secs: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO outbox_events (event_type,payload,next_attempt_at) VALUES ('payout.requested',$1,now()+make_interval(secs=>$2))")
+        .bind(serde_json::json!({"payout_id": payout}))
+        .bind(secs as f64)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Worker-side payout dispatch with provider-outcome safety — mirrors the
+/// refund dispatcher (docs/13 CR-P0-04 pattern, AT-36):
+/// - RESERVED: submit with business_ref as the provider idempotency key.
+/// - A transport error / unknown outcome is AMBIGUOUS: state UNKNOWN, the
+///   payable reservation stays, nothing is retried blindly.
+/// - EXECUTING/UNKNOWN: reconcile by authoritative lookup first. Only when
+///   the provider has no record AND advertises idempotency+lookup is a
+///   same-key resend safe; otherwise it stays UNKNOWN on the queue.
+/// - Pending is accepted-not-complete: re-checked later, never resent.
+pub async fn dispatch_payout(
+    pool: &PgPool,
+    provider: &dyn dr_integrations::PayoutProvider,
+    payout: Uuid,
+) -> Result<(), SettlementError> {
+    use dr_integrations::Outcome;
+    let Some((state, business_ref, amount)): Option<(String, String, i64)> =
+        sqlx::query_as("SELECT state,business_ref,amount_paise FROM payouts WHERE id=$1")
+            .bind(payout)
+            .fetch_optional(pool)
+            .await?
+    else {
+        return Err(SettlementError::NotFound);
+    };
+    let reference = format!("payout:{business_ref}");
+    let receipt = match state.as_str() {
+        "COMPLETED" | "FAILED" => return Ok(()),
+        "RESERVED" => {
+            mark_payout(pool, payout, "EXECUTING", "SUBMITTING", None).await?;
+            provider.pay(&business_ref, amount).await
+        }
+        _ => match provider.lookup(&reference).await {
+            Ok(r) => Ok(r),
+            Err(_) if provider.capabilities().idempotency && provider.capabilities().lookup => {
+                // Provider has no record we can read: a same-key resend is
+                // provider-deduplicated, so it cannot pay the owner twice.
+                provider.pay(&business_ref, amount).await
+            }
+            Err(e) => Err(e),
+        },
+    };
+    let receipt = match receipt {
+        Ok(r) => r,
+        Err(_) => {
+            mark_payout(
+                pool,
+                payout,
+                "UNKNOWN",
+                "UNKNOWN",
+                Some("PROVIDER_OUTCOME_UNKNOWN"),
+            )
+            .await?;
+            reschedule_payout(pool, payout, 120).await?;
+            return Ok(());
+        }
+    };
+    match receipt.outcome {
+        Outcome::Succeeded => complete_payout(pool, payout, &receipt.reference).await?,
+        Outcome::Failed => {
+            let mut tx = pool.begin().await?;
+            fail_payout_tx(&mut tx, payout, "PROVIDER_FAILED").await?;
+            tx.commit().await?;
+        }
+        Outcome::Pending => {
+            mark_payout(pool, payout, "EXECUTING", "SUBMITTING", None).await?;
+            reschedule_payout(pool, payout, 60).await?;
+        }
+        Outcome::Unknown => {
+            mark_payout(
+                pool,
+                payout,
+                "UNKNOWN",
+                "UNKNOWN",
+                Some("PROVIDER_OUTCOME_UNKNOWN"),
+            )
+            .await?;
+            reschedule_payout(pool, payout, 120).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Authorized finance intervention: queue a reconciliation pass for a payout
+/// that is UNKNOWN/EXECUTING. Never changes money state by itself.
+pub async fn request_payout_reconcile(pool: &PgPool, payout: Uuid) -> Result<(), SettlementError> {
+    let ok: bool =
+        sqlx::query_scalar("SELECT state IN ('UNKNOWN','EXECUTING') FROM payouts WHERE id=$1")
+            .bind(payout)
+            .fetch_optional(pool)
+            .await?
+            .ok_or(SettlementError::NotFound)?;
+    if !ok {
+        return Err(SettlementError::InvalidState);
+    }
+    reschedule_payout(pool, payout, 0).await?;
     Ok(())
 }

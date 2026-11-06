@@ -396,19 +396,22 @@ async fn crp0_concurrent_expiry_new_checkout(pool: PgPool) {
                 return true;
             }
             let who = user(&pool).await;
-            checkout_for(
-                &pool,
-                who,
-                &[item(
-                    u,
-                    &dt("2026-11-10"),
-                    &dt("2026-11-12"),
-                    Some((d, &format!("k{i}"))),
-                    None,
-                )],
-            )
-            .await
-            .is_ok()
+            let it = item(
+                u,
+                &dt("2026-11-10"),
+                &dt("2026-11-12"),
+                Some((d, &format!("k{i}"))),
+                None,
+            );
+            // A stale HELD row legitimately blocks until the sweep commits —
+            // retry past it instead of racing the sweeper.
+            for _ in 0..20 {
+                match checkout_for(&pool, who, std::slice::from_ref(&it)).await {
+                    Ok(_) => return true,
+                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                }
+            }
+            false
         }));
     }
     let mut wins = 0;

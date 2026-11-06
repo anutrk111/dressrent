@@ -22,6 +22,7 @@ fn map(e: SettlementError, id: RequestId) -> Response {
         SettlementError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
         SettlementError::DeductionCap => err("DEDUCTION_EXCEEDS_DEPOSIT", StatusCode::CONFLICT, id),
         SettlementError::PayoutCap => err("PAYOUT_CAP_EXCEEDED", StatusCode::CONFLICT, id),
+        SettlementError::Provider => err("PROVIDER_ERROR", StatusCode::BAD_GATEWAY, id),
         SettlementError::Database(_) => {
             err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
         }

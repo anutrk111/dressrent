@@ -27,8 +27,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let pool = dr_persistence::connect(config.required("DATABASE_URL")?).await?;
     // Only mock adapters exist; production start-up is rejected by
-    // validate_registry above until a real gateway adapter is implemented.
-    let gateway = std::sync::Arc::new(dr_integrations::MockProvider::default());
+    // validate_registry above until real adapters are implemented (CR-2-08).
+    let providers = dr_integrations::Providers::mock();
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
     let shutdown = shutdown();
     tokio::pin!(shutdown);
@@ -37,7 +37,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             _ = &mut shutdown=>break,
             _ = tick.tick()=>{
                 if dr_persistence::dispatch_scheduled(&pool).await.is_err(){tracing::warn!("scheduler_failed");}
-                match dr_persistence::run_outbox_once(&pool, gateway.as_ref()).await {
+                match dr_persistence::notifications::expire_tryons(&pool).await {
+                    Ok(0) => {},
+                    Ok(n) => tracing::info!(expired = n, "tryon_retention_sweep"),
+                    Err(_) => tracing::warn!("tryon_sweep_failed"),
+                }
+                match dr_persistence::run_outbox_once(&pool, &providers).await {
                     Ok(Some((kind, false))) => tracing::warn!(kind = %kind, "outbox_item_failed"),
                     Ok(_) => {},
                     Err(_) => tracing::warn!("outbox_claim_failed"),
