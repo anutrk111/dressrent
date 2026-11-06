@@ -4,11 +4,12 @@ use axum::{
     http::{Request, StatusCode},
 };
 use dr_api::{AppState, router};
-use dr_persistence::crypto::{sha256, to_hex};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
+
+mod common;
 
 fn app(pool: &PgPool) -> axum::Router {
     router(AppState::for_tests(pool.clone()))
@@ -223,18 +224,7 @@ async fn seed_confirmed(pool: &PgPool, app: &axum::Router, token: &str) -> (Uuid
     )
     .await;
     let payload = json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-x"});
-    let raw = payload.to_string();
-    app.clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/integrations/payments/webhook")
-                .header("x-provider-signature", to_hex(&sha256(raw.as_bytes())))
-                .body(Body::from(raw))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    common::deliver_webhook(app, pool, &payload.to_string()).await;
     let item: Uuid = sqlx::query_scalar("SELECT id FROM order_items LIMIT 1")
         .fetch_one(pool)
         .await

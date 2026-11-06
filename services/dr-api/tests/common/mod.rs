@@ -248,3 +248,84 @@ pub async fn assert_system_invariants(pool: &PgPool) {
         "captured payment lacking disposition"
     );
 }
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use tower::ServiceExt;
+
+pub fn sign(raw: &[u8]) -> String {
+    dr_persistence::crypto::to_hex(&dr_persistence::crypto::hmac_sha256(
+        dr_api::TEST_WEBHOOK_SECRET,
+        raw,
+    ))
+}
+
+/// POST raw bytes to the webhook with an explicit (possibly wrong/absent) signature.
+pub async fn post_webhook(
+    app: &axum::Router,
+    raw: &str,
+    signature: Option<&str>,
+) -> (StatusCode, serde_json::Value) {
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/integrations/payments/webhook")
+        .header("content-type", "application/octet-stream");
+    if let Some(sig) = signature {
+        req = req.header("x-provider-signature", sig);
+    }
+    let resp = app
+        .clone()
+        .oneshot(req.body(Body::from(raw.to_owned())).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::json!({})),
+    )
+}
+
+/// Run the worker dispatcher until idle (deterministic stand-in for dr-worker).
+pub async fn drain_outbox(pool: &PgPool) -> Vec<(String, bool)> {
+    let mut done = Vec::new();
+    while let Some(item) = dr_persistence::run_outbox_once(pool).await.unwrap() {
+        done.push(item);
+        if done.len() > 50 {
+            break;
+        }
+    }
+    done
+}
+
+/// Signed delivery + worker drain; reports the stored capture disposition.
+pub async fn deliver_webhook(
+    app: &axum::Router,
+    pool: &PgPool,
+    raw: &str,
+) -> (StatusCode, serde_json::Value) {
+    let (status, mut body) = post_webhook(app, raw, Some(&sign(raw.as_bytes()))).await;
+    drain_outbox(pool).await;
+    if let Ok(payload) = serde_json::from_str::<serde_json::Value>(raw)
+        && let Some(session) = payload["checkout_session_id"].as_str()
+    {
+        let d: Option<String> = sqlx::query_scalar(
+            "SELECT disposition FROM payments WHERE checkout_session_id=$1::uuid",
+        )
+        .bind(session)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+        .flatten();
+        body["outcome"] = match d.as_deref() {
+            Some("CONFIRMED") => "CONFIRMED".into(),
+            Some("FULL_REFUND_PENDING") => "FULL_REFUND".into(),
+            _ => serde_json::Value::Null,
+        };
+    }
+    (status, body)
+}

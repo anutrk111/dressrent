@@ -56,6 +56,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         otp: provider.clone(),
         storage: provider,
         otp_fixed_code: config.get("OTP_FIXED_CODE").map(str::to_owned),
+        webhook_secret: config
+            .get("GATEWAY_WEBHOOK_SECRET")
+            .map(|v| v.as_bytes().to_vec().into()),
     });
     let listener =
         tokio::net::TcpListener::bind(config.get("API_ADDR").unwrap_or("127.0.0.1:8787")).await?;

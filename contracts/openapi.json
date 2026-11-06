@@ -332,7 +332,7 @@
         "tags": [
           "checkout"
         ],
-        "summary": "Signed webhook: raw bytes → signature check → store-first dedupe →\ncapture processing (docs/10 9.3).",
+        "summary": "Signed webhook: authenticate the RAW bytes with the keyed gateway secret\n(constant-time), durably store + queue, and acknowledge only then. The\nworker owns the capture transaction and its retries (PAY-01/PAY-02).\nProvider-specific header/algorithm mapping belongs to the adapter once a\nprovider is named; HMAC-SHA256 over the raw body is the baseline scheme.",
         "operationId": "payment_webhook",
         "responses": {}
       }
