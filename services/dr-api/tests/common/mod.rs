@@ -307,8 +307,11 @@ pub async fn post_webhook(
 /// Run the worker dispatcher until idle (deterministic stand-in for dr-worker).
 pub async fn drain_outbox(pool: &PgPool) -> Vec<(String, bool)> {
     let mut done = Vec::new();
-    let gw = dr_integrations::MockProvider::default();
-    while let Some(item) = dr_persistence::run_outbox_once(pool, &gw).await.unwrap() {
+    let providers = dr_integrations::Providers::mock();
+    while let Some(item) = dr_persistence::run_outbox_once(pool, &providers)
+        .await
+        .unwrap()
+    {
         done.push(item);
         if done.len() > 50 {
             break;
@@ -434,7 +437,11 @@ pub async fn drain_outbox_with(
     gw: &dr_integrations::MockProvider,
 ) -> Vec<(String, bool)> {
     let mut done = Vec::new();
-    while let Some(item) = dr_persistence::run_outbox_once(pool, gw).await.unwrap() {
+    let providers = dr_integrations::Providers::of(std::sync::Arc::new(gw.clone()));
+    while let Some(item) = dr_persistence::run_outbox_once(pool, &providers)
+        .await
+        .unwrap()
+    {
         done.push(item);
         if done.len() > 50 {
             break;

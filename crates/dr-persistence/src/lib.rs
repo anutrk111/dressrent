@@ -125,30 +125,59 @@ pub async fn fail(pool: &PgPool, event: &Event) -> Result<(), sqlx::Error> {
 /// when idle. Unregistered kinds fail visibly and dead-letter after retries.
 pub async fn run_outbox_once(
     pool: &PgPool,
-    gateway: &dyn dr_integrations::PaymentGateway,
+    providers: &dr_integrations::Providers,
 ) -> Result<Option<(String, bool)>, sqlx::Error> {
     let Some(event) = claim(pool).await? else {
         return Ok(None);
     };
-    let ok = match event.kind.as_str() {
-        "foundation.noop" => consume_noop(pool, &event).await.is_ok(),
-        "payment.event" => match event.payload["provider_event_row"]
+    let key = |k: &str| {
+        event.payload[k]
             .as_str()
             .and_then(|s| s.parse::<Uuid>().ok())
-        {
+    };
+    let ok = match event.kind.as_str() {
+        "foundation.noop" => consume_noop(pool, &event).await.is_ok(),
+        "payment.event" => match key("provider_event_row") {
             Some(row) => checkout::handle_payment_event(pool, row).await.is_ok(),
             None => false,
         },
-        "refund.requested" => match event.payload["refund_id"]
-            .as_str()
-            .and_then(|s| s.parse::<Uuid>().ok())
-        {
-            Some(id) => checkout::dispatch_refund(pool, gateway, id).await.is_ok(),
+        "refund.requested" => match key("refund_id") {
+            Some(id) => checkout::dispatch_refund(pool, providers.payment.as_ref(), id)
+                .await
+                .is_ok(),
             None => false,
         },
-        // Downstream notification fan-out is wired in a later phase; the
-        // order.confirmed fact is durably recorded by its outbox row.
-        "order.confirmed" => true,
+        "payout.requested" => match key("payout_id") {
+            Some(id) => settlement::dispatch_payout(pool, providers.payout.as_ref(), id)
+                .await
+                .is_ok(),
+            None => false,
+        },
+        "notification.send" => match key("notification_id") {
+            Some(id) => notifications::dispatch_notification(pool, providers.whatsapp.as_ref(), id)
+                .await
+                .is_ok(),
+            None => false,
+        },
+        "tryon.render" => match key("tryon_session_id") {
+            Some(id) => notifications::dispatch_tryon(pool, providers.tryon.as_ref(), id)
+                .await
+                .is_ok(),
+            None => false,
+        },
+        "tryon.delete" => match key("tryon_session_id") {
+            Some(id) => notifications::delete_tryon_render(pool, providers.tryon.as_ref(), id)
+                .await
+                .is_ok(),
+            None => false,
+        },
+        // Confirmed orders fan out to the customer once (deduplicated).
+        "order.confirmed" => match key("order_id") {
+            Some(id) => notifications::fan_out_order_confirmed(pool, id)
+                .await
+                .is_ok(),
+            None => false,
+        },
         _ => false,
     };
     if ok {

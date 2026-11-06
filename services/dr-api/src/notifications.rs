@@ -22,6 +22,7 @@ fn map(e: NotifyError, id: RequestId) -> Response {
         NotifyError::NotFound => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
         NotifyError::QuotaExceeded => err("QUOTA_EXCEEDED", StatusCode::CONFLICT, id),
         NotifyError::TryonDisabled => err("TRYON_DISABLED", StatusCode::FORBIDDEN, id),
+        NotifyError::Channel => err("CHANNEL_ERROR", StatusCode::BAD_GATEWAY, id),
         NotifyError::Database(_) => {
             err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
         }

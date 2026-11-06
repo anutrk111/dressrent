@@ -51,17 +51,25 @@ pub trait WhatsAppSender: Send + Sync {
 }
 #[async_trait]
 pub trait TryOnProvider: Send + Sync {
+    /// `idempotency`: re-submitting the same input creates no second render.
+    /// `lookup`: a previously accepted render can be reconciled by input.
+    fn capabilities(&self) -> Capabilities;
     async fn render(&self, input: &str) -> Result<Receipt, ProviderError>;
+    /// Reconcile a render by its request input (used after a lost response so
+    /// a result accepted provider-side can still be found and later erased).
+    async fn lookup(&self, input: &str) -> Result<Receipt, ProviderError>;
     async fn delete(&self, reference: &str) -> Result<(), ProviderError>;
 }
 
 /// In-memory test adapter. It performs no network IO and never logs recipients or codes.
-#[derive(Default)]
+/// Clone shares the same recorded state, so a test can observe calls made
+/// through a `Providers` registry holding a clone.
+#[derive(Clone, Default)]
 pub struct MockProvider {
-    objects: std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>,
-    commands: std::sync::Mutex<std::collections::BTreeMap<String, (i64, Receipt)>>,
-    lose: std::sync::Mutex<std::collections::BTreeSet<String>>,
-    calls: std::sync::Mutex<std::collections::BTreeMap<String, u32>>,
+    objects: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
+    commands: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, (i64, Receipt)>>>,
+    lose: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+    calls: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, u32>>>,
 }
 impl MockProvider {
     fn command(&self, operation: &str, key: &str, amount: i64) -> Result<Receipt, ProviderError> {
@@ -146,7 +154,18 @@ impl OtpSender for MockProvider {
 }
 #[async_trait]
 impl WhatsAppSender for MockProvider {
-    async fn send_template(&self, _: &str, _: &str) -> Result<(), ProviderError> {
+    async fn send_template(&self, recipient: &str, template: &str) -> Result<(), ProviderError> {
+        let key = format!("whatsapp:{recipient}:{template}");
+        *self
+            .calls
+            .lock()
+            .map_err(|_| ProviderError)?
+            .entry(key.clone())
+            .or_default() += 1;
+        // Test injection: a dropped response simulates a transient channel fault.
+        if self.lose.lock().map_err(|_| ProviderError)?.remove(&key) {
+            return Err(ProviderError);
+        }
         Ok(())
     }
 }
@@ -207,15 +226,55 @@ impl PayoutProvider for MockProvider {
 }
 #[async_trait]
 impl TryOnProvider for MockProvider {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            idempotency: true,
+            lookup: true,
+        }
+    }
     async fn render(&self, input: &str) -> Result<Receipt, ProviderError> {
         self.command("tryon", input, 1)
     }
+    async fn lookup(&self, input: &str) -> Result<Receipt, ProviderError> {
+        self.fetch(&format!("tryon:{input}"))
+    }
     async fn delete(&self, reference: &str) -> Result<(), ProviderError> {
+        *self
+            .calls
+            .lock()
+            .map_err(|_| ProviderError)?
+            .entry(format!("tryon.delete:{reference}"))
+            .or_default() += 1;
         self.commands
             .lock()
             .map_err(|_| ProviderError)?
             .remove(reference);
         Ok(())
+    }
+}
+
+/// The adapters the worker dispatches against. One registry, one place to
+/// select real adapters later; `validate_registry` + the dr-config startup
+/// guard keep mocks out of production.
+pub struct Providers {
+    pub payment: std::sync::Arc<dyn PaymentGateway>,
+    pub payout: std::sync::Arc<dyn PayoutProvider>,
+    pub whatsapp: std::sync::Arc<dyn WhatsAppSender>,
+    pub tryon: std::sync::Arc<dyn TryOnProvider>,
+}
+impl Providers {
+    /// All-mock registry for development and deterministic tests.
+    pub fn mock() -> Self {
+        Self::of(std::sync::Arc::new(MockProvider::default()))
+    }
+    /// Registry whose every adapter is the given mock (tests observe calls).
+    pub fn of(mock: std::sync::Arc<MockProvider>) -> Self {
+        Self {
+            payment: mock.clone(),
+            payout: mock.clone(),
+            whatsapp: mock.clone(),
+            tryon: mock,
+        }
     }
 }
 /// Prevent unimplemented real adapter names from being silently replaced with mocks.
