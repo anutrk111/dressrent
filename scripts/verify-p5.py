@@ -1,5 +1,8 @@
 """P5 post-payment identity/changes/cancellations gates."""
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import evidence
 import re
 import shlex
 import shutil
@@ -64,19 +67,15 @@ if reachable(db_url, 5432):
     ]:
         run(name, ["bash", "scripts/cargo-test-filter.sh", name, "--features", "dr-api/db-tests"])
 else:
-    blocked("p1-db-tests", "Reachable PostgreSQL DATABASE_URL required")
+    blocked("db-tests", "Reachable PostgreSQL DATABASE_URL required")
 
 for name, reason in [
     ("identity-deadline-policy", "O-07/O-08 multi-item identity deadline interpretation is PROPOSED"),
     ("cancellation-policy", "Cancellation fee rules are provisional until business confirmation"),
 ]:
-    env_key = "OTP_CHECK_CREDENTIALS" if name == "provider-check-otp" else "STORAGE_CHECK_CREDENTIALS"
-    if os.environ.get(env_key):
-        run(name, ["scripts/provider-check.sh", name.split("-")[-1]])
-    else:
-        blocked(name, reason)
+    blocked(name, reason)
 
-lines = ["# P5 verification", "", "| Gate | Result | Exit | Evidence |", "| --- | --- | --- | --- |"]
+lines = ["# P5 verification", "", *evidence.header(), "", "| Gate | Result | Exit | Evidence |", "| --- | --- | --- | --- |"]
 for name, status, code, summary in results:
     lines.append(f"| {name} | {status} | {code} | {summary.replace('|','/')} |")
 Path("artifacts/verify-P5.md").write_text("\n".join(lines) + "\n")

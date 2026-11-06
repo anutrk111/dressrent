@@ -26,7 +26,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("CONFIG_VALID");
         return Ok(());
     }
-    if command != "serve" && command != "migrate" {
+    if !matches!(command.as_str(), "serve" | "migrate" | "check-invariants") {
         return Err("UNKNOWN_COMMAND".into());
     }
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -36,6 +36,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if command == "migrate" {
         dr_persistence::migrate(&pool).await?;
         println!("MIGRATIONS_CURRENT");
+        return Ok(());
+    }
+    if command == "check-invariants" {
+        let report = dr_persistence::invariants::check(&pool).await?;
+        println!(
+            "{}",
+            serde_json::json!({
+                "postgres_version": report.postgres_version,
+                "migration_version": report.migration_version,
+                "violations": report.violations.iter().map(|(c, n)| serde_json::json!({"code": c, "count": n})).collect::<Vec<_>>(),
+            })
+        );
+        if !report.violations.is_empty() {
+            return Err("INVARIANT_VIOLATION".into());
+        }
         return Ok(());
     }
     dr_integrations::validate_registry(

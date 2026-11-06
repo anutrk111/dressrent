@@ -1,5 +1,8 @@
 """P10 release verification: production guards + full suite + build artifacts."""
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import evidence
 import re
 import shlex
 import shutil
@@ -63,9 +66,10 @@ if reachable(db_url, 5432):
     ]:
         run(name, ["bash", "scripts/cargo-test-filter.sh", name, "--features", "dr-api/db-tests"])
 else:
-    blocked("p1-db-tests", "Reachable PostgreSQL DATABASE_URL required")
+    blocked("db-tests", "Reachable PostgreSQL DATABASE_URL required")
 
-run("coverage-report", ["python3", "scripts/at-coverage.py"])
+run("coverage-verify", ["python3", "scripts/at-coverage.py", "--verify"])
+run("invariants", ["cargo", "run", "--quiet", "--locked", "-p", "dr-api", "--", "check-invariants"])
 for name, reason in [
     ("native-android-ios", "Android SDK/Xcode/EAS credentials unavailable"),
     ("device-testing", "Device testing requires native binaries"),
@@ -75,7 +79,7 @@ for name, reason in [
 ]:
     blocked(name, reason)
 
-lines = ["# P10 release verification", "", "| Gate | Result | Exit | Evidence |", "| --- | --- | --- | --- |"]
+lines = ["# P10 release verification", "", *evidence.header(), "", "| Gate | Result | Exit | Evidence |", "| --- | --- | --- | --- |"]
 for name, status, code, summary in results:
     lines.append(f"| {name} | {status} | {code} | {summary.replace('|','/')} |")
 Path("artifacts/verify-P10.md").write_text("\n".join(lines) + "\n")
