@@ -1,0 +1,250 @@
+#![allow(dead_code)]
+//! Shared seed/fault helpers for CR-P0 PostgreSQL tests.
+use dr_persistence::availability;
+use dr_persistence::checkout::{self, CheckoutError, QuoteItem};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+pub async fn user(pool: &PgPool) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO users (mobile) VALUES (concat('+9177', floor(random()*1e9)::bigint)) RETURNING id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A bookable unit on its own ACTIVE listing with terms + commitment.
+pub async fn unit(pool: &PgPool) -> Uuid {
+    let owner = user(pool).await;
+    let profile: Uuid = sqlx::query_scalar(
+        "INSERT INTO partner_profiles (type,owner_user_id) VALUES ('COMPANY',$1) RETURNING id",
+    )
+    .bind(owner)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let category: Uuid = sqlx::query_scalar("SELECT id FROM categories LIMIT 1")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let application: Uuid = sqlx::query_scalar(
+        "INSERT INTO listing_applications (partner_profile_id,category_id,submitted_by,state) VALUES ($1,$2,$3,'APPROVED') RETURNING id",
+    )
+    .bind(profile)
+    .bind(category)
+    .bind(owner)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let listing: Uuid = sqlx::query_scalar(
+        "INSERT INTO listings (application_id,partner_profile_id,category_id) VALUES ($1,$2,$3) RETURNING id",
+    )
+    .bind(application)
+    .bind(profile)
+    .bind(category)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let offer: Uuid = sqlx::query_scalar(
+        "INSERT INTO offers (application_id,rent_paise,deposit_paise,owner_share_bps,agreement_id,expires_at,state) VALUES ($1,1,1,6000,(SELECT id FROM agreement_versions LIMIT 1),now()+interval '1 year','ACCEPTED') RETURNING id",
+    )
+    .bind(application)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO listing_terms (listing_id,rent_paise,deposit_paise,owner_share_bps,agreement_id) VALUES ($1,10000,20000,6000,(SELECT id FROM agreement_versions LIMIT 1))")
+        .bind(listing)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO listing_commitments (listing_id,term_no,start_at,end_at,accepted_offer_id) VALUES ($1,1,now()-interval '1 day',now()+interval '1 year',$2)")
+        .bind(listing)
+        .bind(offer)
+        .execute(pool)
+        .await
+        .unwrap();
+    let variant: Uuid = sqlx::query_scalar(
+        "INSERT INTO variants (listing_id,size_label) VALUES ($1,'M') RETURNING id",
+    )
+    .bind(listing)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query_scalar(
+        "INSERT INTO garment_units (variant_id,serial,readiness) VALUES ($1,$2,'READY') RETURNING id",
+    )
+    .bind(variant)
+    .bind(Uuid::new_v4().to_string())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+pub async fn slot(pool: &PgPool, kind: &str, capacity: i32) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO slot_instances (city_id,kind,slot_range,capacity) VALUES ((SELECT id FROM cities LIMIT 1),$1,tstzrange(now(),now()+interval '2 hours','[)'),$2) RETURNING id",
+    )
+    .bind(kind)
+    .bind(capacity)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+pub fn item(
+    unit: Uuid,
+    start: &str,
+    end: &str,
+    d: Option<(Uuid, &str)>,
+    p: Option<(Uuid, &str)>,
+) -> QuoteItem {
+    QuoteItem {
+        unit_id: unit,
+        rental_start: format!("{start}T00:00:00Z"),
+        rental_end: format!("{end}T00:00:00Z"),
+        delivery_slot_id: d.map(|x| x.0),
+        delivery_visit_key: d.map(|x| x.1.to_owned()),
+        pickup_slot_id: p.map(|x| x.0),
+        pickup_visit_key: p.map(|x| x.1.to_owned()),
+    }
+}
+
+pub async fn checkout_for(
+    pool: &PgPool,
+    who: Uuid,
+    items: &[QuoteItem],
+) -> Result<Uuid, CheckoutError> {
+    let quote = checkout::create_quote(pool, who, items).await?;
+    let agreement: Uuid =
+        sqlx::query_scalar("SELECT id FROM agreement_versions WHERE kind='CUSTOMER' LIMIT 1")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    checkout::create_checkout(pool, who, quote, agreement).await
+}
+
+pub async fn assert_counters_ok(pool: &PgPool) {
+    let drift = availability::counter_invariant(pool).await.unwrap();
+    assert!(drift.is_empty(), "counter drift: {drift:?}");
+}
+
+pub async fn slot_counts(pool: &PgPool, slot: Uuid) -> (i32, i32) {
+    sqlx::query_as("SELECT reserved_count,confirmed_count FROM slot_instances WHERE id=$1")
+        .bind(slot)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+pub async fn expire_all(pool: &PgPool, session: Uuid) {
+    sqlx::query("UPDATE checkout_sessions SET hold_expires_at=now()-interval '1s' WHERE id=$1")
+        .bind(session)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE unit_occupancy SET expires_at=now()-interval '1s' WHERE holder_id=$1")
+        .bind(session)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE capacity_reservation_refs SET expires_at=now()-interval '1s' WHERE holder_id=$1",
+    )
+    .bind(session)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+pub async fn sweep(pool: &PgPool) {
+    let mut tx = pool.begin().await.unwrap();
+    availability::expire_stale(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Checkout + payment order; returns (session, payment, amount).
+pub async fn paid_session(pool: &PgPool, who: Uuid, items: &[QuoteItem]) -> (Uuid, Uuid, i64) {
+    let session = checkout_for(pool, who, items).await.unwrap();
+    let (payment, amount) = checkout::create_payment_order(pool, who, session)
+        .await
+        .unwrap();
+    (session, payment, amount)
+}
+
+pub fn evidence(session: Uuid, amount: i64) -> checkout::VerifiedCapture {
+    checkout::VerifiedCapture {
+        session_id: session,
+        provider_event_id: format!("evt-{}", Uuid::new_v4()),
+        provider_payment_id: format!("pay-{}", Uuid::new_v4()),
+        amount_paise: amount,
+        currency: "INR".into(),
+    }
+}
+
+/// Make the hold stale the way time would: session, unit rows and refs.
+pub async fn make_stale(pool: &PgPool, session: Uuid) {
+    expire_all(pool, session).await;
+}
+
+/// Fault injection: raise on the given statement kind for `table`.
+pub async fn inject_fault(pool: &PgPool, name: &str, table: &str, op: &str, when: &str) {
+    sqlx::query(&format!(
+        "CREATE OR REPLACE FUNCTION fault_{name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'INJECTED_FAULT_{name}'; END $$"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(&format!(
+        "CREATE TRIGGER fault_{name} BEFORE {op} ON {table} FOR EACH ROW {when} EXECUTE FUNCTION fault_{name}()"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+pub async fn clear_fault(pool: &PgPool, name: &str, table: &str) {
+    sqlx::query(&format!("DROP TRIGGER IF EXISTS fault_{name} ON {table}"))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+pub async fn count(pool: &PgPool, sql: &str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
+
+/// Whole-system money/inventory invariants asserted after every scenario.
+pub async fn assert_system_invariants(pool: &PgPool) {
+    assert_counters_ok(pool).await;
+    let unbalanced = count(
+        pool,
+        "SELECT count(*) FROM (SELECT transaction_id FROM ledger_entries GROUP BY transaction_id HAVING SUM(debit_paise)<>SUM(credit_paise)) t",
+    )
+    .await;
+    assert_eq!(unbalanced, 0, "unbalanced ledger transactions");
+    let dup_orders = count(
+        pool,
+        "SELECT count(*) FROM (SELECT checkout_session_id FROM orders GROUP BY 1 HAVING count(*)>1) t",
+    )
+    .await;
+    assert_eq!(dup_orders, 0, "duplicate order per session");
+    let confirmed_without_order = count(
+        pool,
+        "SELECT count(*) FROM unit_occupancy o WHERE o.state='CONFIRMED' AND o.holder_type='ORDER' IS NOT TRUE AND o.holder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM orders od WHERE od.checkout_session_id=o.holder_id)",
+    )
+    .await;
+    assert_eq!(
+        confirmed_without_order, 0,
+        "confirmed inventory with no order"
+    );
+    let captured_without_disposition = count(
+        pool,
+        "SELECT count(*) FROM payments WHERE state='CAPTURED' AND disposition IS NULL",
+    )
+    .await;
+    assert_eq!(
+        captured_without_disposition, 0,
+        "captured payment lacking disposition"
+    );
+}
