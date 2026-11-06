@@ -7,6 +7,7 @@ pub mod identity;
 pub mod media;
 pub mod ops;
 pub mod order_ops;
+pub mod settlement;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

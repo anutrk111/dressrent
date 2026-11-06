@@ -428,6 +428,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/order-items/{id}/inspections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return inspection + deductions, capped at the funded deposit (BR-51). */
+        post: operations["record_inspection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/order-items/{id}/reschedule": {
         parameters: {
             query?: never;
@@ -442,6 +459,23 @@ export interface paths {
          *     replacement commits inside one transaction.
          */
         post: operations["reschedule_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/order-items/{id}/settlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Settle an inspected item: owner share + deposit return ledger (BR-51). */
+        post: operations["create_settlement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -526,6 +560,26 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["create_quote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settlements/{id}/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reserve an owner payout — the provider call follows with business_ref as
+         *     the X-Payout-Idempotency key (docs/10 9.4).
+         */
+        post: operations["reserve_payout"];
         delete?: never;
         options?: never;
         head?: never;
@@ -725,6 +779,11 @@ export interface components {
             decision: string;
             reason?: string | null;
         };
+        DeductionInput: {
+            component: string;
+            /** Format: int64 */
+            paise: number;
+        };
         EvidenceRequest: {
             evidence: string[];
         };
@@ -750,6 +809,17 @@ export interface components {
              */
             order_id?: string | null;
             purpose: string;
+        };
+        InspectionRequest: {
+            deductions: components["schemas"]["DeductionInput"][];
+            evidence: string[];
+            outcome: string;
+        };
+        InspectionResponse: {
+            /** Format: uuid */
+            inspection_id: string;
+            /** Format: uuid */
+            request_id: string;
         };
         ListingApplicationRequest: {
             /** Format: uuid */
@@ -827,6 +897,11 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        PayoutRequest: {
+            /** Format: int64 */
+            amount_paise: number;
+            business_ref: string;
+        };
         PublicationDecision: {
             approve: boolean;
         };
@@ -867,6 +942,12 @@ export interface components {
         RescheduleRequest: {
             rental_end: string;
             rental_start: string;
+        };
+        SettlementResponse: {
+            /** Format: uuid */
+            request_id: string;
+            /** Format: uuid */
+            settlement_id: string;
         };
         TaskCompleteRequest: {
             to_custody: string;
@@ -1423,6 +1504,29 @@ export interface operations {
         requestBody?: never;
         responses: never;
     };
+    record_inspection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionResponse"];
+                };
+            };
+        };
+    };
     reschedule_item: {
         parameters: {
             query?: never;
@@ -1436,6 +1540,25 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    create_settlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementResponse"];
+                };
+            };
+        };
     };
     get_order: {
         parameters: {
@@ -1520,6 +1643,20 @@ export interface operations {
                 };
             };
         };
+    };
+    reserve_payout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayoutRequest"];
+            };
+        };
+        responses: never;
     };
     assign_task: {
         parameters: {

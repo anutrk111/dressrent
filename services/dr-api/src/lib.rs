@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod checkout;
 pub mod media;
 pub mod ops;
+pub mod settlement;
 pub mod token;
 
 use axum::{
@@ -246,7 +247,19 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/cleaning-jobs/{id}/return",
             post(ops::return_cleaning),
         )
-        .route("/api/v1/units/{id}/custody", get(ops::custody_chain));
+        .route("/api/v1/units/{id}/custody", get(ops::custody_chain))
+        .route(
+            "/api/v1/order-items/{id}/inspections",
+            post(settlement::record_inspection),
+        )
+        .route(
+            "/api/v1/order-items/{id}/settlement",
+            post(settlement::create_settlement),
+        )
+        .route(
+            "/api/v1/settlements/{id}/payouts",
+            post(settlement::reserve_payout),
+        );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
     router
@@ -337,7 +350,10 @@ async fn echo(
         ops::complete_task,
         ops::dispatch_cleaning,
         ops::return_cleaning,
-        ops::custody_chain
+        ops::custody_chain,
+        settlement::record_inspection,
+        settlement::create_settlement,
+        settlement::reserve_payout
     ),
     components(schemas(
         Health,
@@ -381,7 +397,12 @@ async fn echo(
         ops::CleaningRequest,
         ops::TaskResponse,
         ops::CustodyEventView,
-        ops::CustodyChainResponse
+        ops::CustodyChainResponse,
+        settlement::DeductionInput,
+        settlement::InspectionRequest,
+        settlement::PayoutRequest,
+        settlement::InspectionResponse,
+        settlement::SettlementResponse
     ))
 )]
 pub struct ApiDoc;

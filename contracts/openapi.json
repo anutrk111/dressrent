@@ -618,6 +618,37 @@
         "responses": {}
       }
     },
+    "/api/v1/order-items/{id}/inspections": {
+      "post": {
+        "tags": [
+          "settlement"
+        ],
+        "summary": "Return inspection + deductions, capped at the funded deposit (BR-51).",
+        "operationId": "record_inspection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/order-items/{id}/reschedule": {
       "post": {
         "tags": [
@@ -636,6 +667,27 @@
           "required": true
         },
         "responses": {}
+      }
+    },
+    "/api/v1/order-items/{id}/settlement": {
+      "post": {
+        "tags": [
+          "settlement"
+        ],
+        "summary": "Settle an inspected item: owner share + deposit return ledger (BR-51).",
+        "operationId": "create_settlement",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/orders/{id}": {
@@ -744,6 +796,26 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/settlements/{id}/payouts": {
+      "post": {
+        "tags": [
+          "settlement"
+        ],
+        "summary": "Reserve an owner payout — the provider call follows with business_ref as\nthe X-Payout-Idempotency key (docs/10 9.4).",
+        "operationId": "reserve_payout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
       }
     },
     "/api/v1/staff-tasks": {
@@ -1160,6 +1232,22 @@
           }
         }
       },
+      "DeductionInput": {
+        "type": "object",
+        "required": [
+          "component",
+          "paise"
+        ],
+        "properties": {
+          "component": {
+            "type": "string"
+          },
+          "paise": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "EvidenceRequest": {
         "type": "object",
         "required": [
@@ -1233,6 +1321,49 @@
           },
           "purpose": {
             "type": "string"
+          }
+        }
+      },
+      "InspectionRequest": {
+        "type": "object",
+        "required": [
+          "outcome",
+          "evidence",
+          "deductions"
+        ],
+        "properties": {
+          "deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeductionInput"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "outcome": {
+            "type": "string"
+          }
+        }
+      },
+      "InspectionResponse": {
+        "type": "object",
+        "required": [
+          "inspection_id",
+          "request_id"
+        ],
+        "properties": {
+          "inspection_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -1482,6 +1613,22 @@
           }
         }
       },
+      "PayoutRequest": {
+        "type": "object",
+        "required": [
+          "amount_paise",
+          "business_ref"
+        ],
+        "properties": {
+          "amount_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "business_ref": {
+            "type": "string"
+          }
+        }
+      },
       "PublicationDecision": {
         "type": "object",
         "required": [
@@ -1634,6 +1781,23 @@
           },
           "rental_start": {
             "type": "string"
+          }
+        }
+      },
+      "SettlementResponse": {
+        "type": "object",
+        "required": [
+          "settlement_id",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "settlement_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
