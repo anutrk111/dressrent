@@ -124,10 +124,6 @@ pub async fn create_checkout(
     let items: Vec<serde_json::Value> =
         serde_json::from_value(row.get::<serde_json::Value, _>("items"))
             .map_err(|_| CheckoutError::InvalidState)?;
-    let units: Vec<Uuid> = items
-        .iter()
-        .filter_map(|i| i["unit_id"].as_str().and_then(|s| s.parse().ok()))
-        .collect();
     let mut slots: Vec<(Uuid, String)> = Vec::new();
     for item in &items {
         for (slot_key, visit_key) in [
@@ -143,16 +139,21 @@ pub async fn create_checkout(
         }
     }
     let session = Uuid::new_v4();
-    // occupied = rental + prep buffer (24h, O-05 PROPOSED) — single range.
-    let Some(first) = items.first() else {
-        return Err(CheckoutError::InvalidState);
-    };
-    let occupied = occupancy_range(&items, first);
-    availability::hold_resources(
-        pool, &units, &slots, &occupied, &occupied, session, HOLD_SECS,
-    )
-    .await
-    .map_err(map_availability)?;
+    // TX-01: session + all holds in ONE transaction; per-item ranges (INV-04).
+    let mut tx = pool.begin().await?;
+    availability::expire_stale(&mut tx).await.map_err(db_err)?;
+    let occupied: Vec<(Uuid, String)> = items
+        .iter()
+        .filter_map(|i| {
+            i["unit_id"].as_str().and_then(|s| s.parse().ok()).map(|u: Uuid| (u, item_range(i)))
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    for (u, _) in &occupied {
+        if !seen.insert(u) {
+            return Err(CheckoutError::InvalidState); // duplicate unit in quote
+        }
+    }
     sqlx::query(
         "INSERT INTO checkout_sessions (id,user_id,quote_id,agreement_version_id,state,hold_expires_at) VALUES ($1,$2,$3,$4,'HELD',now()+make_interval(secs=>$5))",
     )
@@ -161,12 +162,31 @@ pub async fn create_checkout(
     .bind(quote)
     .bind(agreement)
     .bind(HOLD_SECS)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    availability::hold_resources_tx(&mut tx, &occupied, &slots, session, HOLD_SECS)
+        .await
+        .map_err(map_availability)?;
+    tx.commit().await?;
     Ok(session)
 }
 
-fn occupancy_range(items: &[serde_json::Value], first: &serde_json::Value) -> String {
+fn db_err(e: AvailabilityError) -> CheckoutError {
+    match e {
+        AvailabilityError::Database(e) => CheckoutError::Database(e),
+        _ => CheckoutError::InvalidState,
+    }
+}
+
+fn item_range(item: &serde_json::Value) -> String {
+    format!(
+        "[{},{})",
+        item["rental_start"].as_str().unwrap_or_default(),
+        item["rental_end"].as_str().unwrap_or_default()
+    )
+}
+
+fn _unused(items: &[serde_json::Value], first: &serde_json::Value) -> String {
     // For multi-date orders the hold covers the union of all item ranges.
     let mut lo = first["rental_start"]
         .as_str()
@@ -289,7 +309,7 @@ pub async fn process_capture(
         .and_then(|s| s.parse().ok())
         .ok_or(CheckoutError::NotFound)?;
     let mut tx = pool.begin().await?;
-    availability::expire_stale(&mut tx).await?;
+    availability::expire_stale(&mut tx).await.map_err(db_err)?;
     let row = sqlx::query(
         "SELECT p.id,p.amount_paise,cs.state,cs.hold_expires_at,cs.user_id,cs.quote_id FROM payments p JOIN checkout_sessions cs ON cs.id=p.checkout_session_id WHERE cs.id=$1 FOR UPDATE OF p,cs",
     )
@@ -343,7 +363,7 @@ pub async fn process_capture(
                 let unit: Uuid = item["unit_id"].as_str().unwrap().parse().unwrap();
                 sqlx::query("INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id) VALUES ($1,$2::tstzrange,$2::tstzrange,'CONFIRMED','ORDER',$3)")
                     .bind(unit)
-                    .bind(occupancy_range(&items, item))
+                    .bind(item_range(item))
                     .bind(session_id)
                     .execute(&mut *tx)
                     .await?;
@@ -436,7 +456,7 @@ pub async fn process_capture(
         .bind(unit)
         .bind(delivery)
         .bind(pickup)
-        .bind(occupancy_range(&items, item))
+        .bind(item_range(item))
         .bind(item["rent_paise"].as_i64().unwrap_or(0))
         .bind(item["deposit_paise"].as_i64().unwrap_or(0))
         .fetch_one(&mut *tx)
