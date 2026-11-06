@@ -4,11 +4,12 @@ use axum::{
     http::{Request, StatusCode},
 };
 use dr_api::{AppState, router};
-use dr_persistence::crypto::{sha256, to_hex};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
+
+mod common;
 
 fn app(pool: &PgPool) -> axum::Router {
     router(AppState::for_tests(pool.clone()))
@@ -172,28 +173,9 @@ async fn agreement(pool: &PgPool) -> Uuid {
         .unwrap()
 }
 
-/// The call() helper uses JSON bodies; webhook needs raw bytes + signature
-/// header, so drive oneshot directly.
-async fn send_webhook(app: &axum::Router, payload: &str) -> (StatusCode, Value) {
-    let signature = to_hex(&sha256(payload.as_bytes()));
-    let resp = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/integrations/payments/webhook")
-                .header("x-provider-signature", signature)
-                .header("content-type", "application/octet-stream")
-                .body(Body::from(payload.to_owned()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let status = resp.status();
-    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap_or(json!({})))
+/// Signed webhook delivery followed by a worker drain (see tests/common).
+async fn send_webhook(app: &axum::Router, pool: &PgPool, payload: &str) -> (StatusCode, Value) {
+    common::deliver_webhook(app, pool, payload).await
 }
 
 /// p4/at_11: quote → checkout → payment order → signed webhook → captured
@@ -232,8 +214,7 @@ async fn at_11_capture_confirms(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
     // Mock webhook: signed capture.
-    let (status, result) = send_webhook(
-        &app,
+    let (status, result) = send_webhook(&app, &pool,
         &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-1"}).to_string(),
     )
     .await;
@@ -314,8 +295,7 @@ async fn at_12_duplicate_event(pool: PgPool) {
     .await;
     let event_id = Uuid::new_v4();
     for _ in 0..2 {
-        send_webhook(
-            &app,
+        send_webhook(&app, &pool,
             &json!({"event_id":event_id,"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-1"}).to_string(),
         )
         .await;
@@ -389,8 +369,7 @@ async fn at_13_late_capture(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let (_, result) = send_webhook(
-        &app,
+    let (_, result) = send_webhook(&app, &pool,
         &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-a"}).to_string(),
     )
     .await;
@@ -444,8 +423,7 @@ async fn at_13_late_capture(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let (_, result) = send_webhook(
-        &app,
+    let (_, result) = send_webhook(&app, &pool,
         &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session2,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-b"}).to_string(),
     )
     .await;
@@ -499,8 +477,7 @@ async fn p4_refund_cap(pool: PgPool) {
         "{}",
     )
     .await;
-    send_webhook(
-        &app,
+    send_webhook(&app, &pool,
         &json!({"event_id":Uuid::new_v4(),"event_type":"payment.captured","checkout_session_id":session,"amount_paise":40000,"currency":"INR","provider_payment_id":"pay-1"}).to_string(),
     )
     .await;

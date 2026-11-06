@@ -119,6 +119,34 @@ pub async fn fail(pool: &PgPool, event: &Event) -> Result<(), sqlx::Error> {
         .bind(event.id).bind(event.token).execute(pool).await?;
     Ok(())
 }
+/// Claim and run ONE outbox item through its registered handler (shared by
+/// the worker loop and deterministic tests). Returns the kind handled, or None
+/// when idle. Unregistered kinds fail visibly and dead-letter after retries.
+pub async fn run_outbox_once(pool: &PgPool) -> Result<Option<(String, bool)>, sqlx::Error> {
+    let Some(event) = claim(pool).await? else {
+        return Ok(None);
+    };
+    let ok = match event.kind.as_str() {
+        "foundation.noop" => consume_noop(pool, &event).await.is_ok(),
+        "payment.event" => match event.payload["provider_event_row"]
+            .as_str()
+            .and_then(|s| s.parse::<Uuid>().ok())
+        {
+            Some(row) => checkout::handle_payment_event(pool, row).await.is_ok(),
+            None => false,
+        },
+        // Downstream notification fan-out is wired in a later phase; the
+        // order.confirmed fact is durably recorded by its outbox row.
+        "order.confirmed" => true,
+        _ => false,
+    };
+    if ok {
+        ack(pool, &event).await?;
+    } else {
+        fail(pool, &event).await?;
+    }
+    Ok(Some((event.kind, ok)))
+}
 pub async fn dispatch_scheduled(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     let rows=sqlx::query("SELECT id,kind,payload FROM scheduled_commands WHERE state='PENDING' AND due_at<=now() ORDER BY due_at FOR UPDATE SKIP LOCKED LIMIT 20")

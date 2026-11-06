@@ -34,17 +34,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             _ = &mut shutdown=>break,
             _ = tick.tick()=>{
                 if dr_persistence::dispatch_scheduled(&pool).await.is_err(){tracing::warn!("scheduler_failed");}
-                match dr_persistence::claim(&pool).await{
-                    Ok(Some(event))=>{
-                        let result=match event.kind.as_str(){
-                            "foundation.noop"=>dr_persistence::consume_noop(&pool,&event).await,
-                            _=>Err(sqlx::Error::RowNotFound),
-                        };
-                        let outcome=if result.is_ok(){dr_persistence::ack(&pool,&event).await}else{dr_persistence::fail(&pool,&event).await};
-                        if outcome.is_err(){tracing::warn!("outbox_update_failed");}
-                    },
-                    Ok(None)=>{},
-                    Err(_)=>tracing::warn!("outbox_claim_failed"),
+                match dr_persistence::run_outbox_once(&pool).await {
+                    Ok(Some((kind, false))) => tracing::warn!(kind = %kind, "outbox_item_failed"),
+                    Ok(_) => {},
+                    Err(_) => tracing::warn!("outbox_claim_failed"),
                 }
             }
         }

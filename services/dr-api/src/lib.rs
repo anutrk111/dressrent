@@ -33,7 +33,13 @@ pub struct AppState {
     pub otp: Arc<dyn OtpSender>,
     pub storage: Arc<dyn ObjectStore>,
     pub otp_fixed_code: Option<String>,
+    /// Gateway webhook signing secret. None => webhook endpoint fails closed.
+    pub webhook_secret: Option<Arc<[u8]>>,
 }
+
+/// Test-only webhook secret; production requires GATEWAY_WEBHOOK_SECRET and
+/// rejects development-shaped values (dr-config).
+pub const TEST_WEBHOOK_SECRET: &[u8] = b"test-webhook-secret-32-bytes-pad!!";
 
 impl AppState {
     /// Test construction: mock providers, dev signing key, fixed OTP code.
@@ -46,6 +52,7 @@ impl AppState {
             otp: provider.clone(),
             storage: provider,
             otp_fixed_code: Some("123456".into()),
+            webhook_secret: Some(TEST_WEBHOOK_SECRET.to_vec().into()),
         }
     }
 }

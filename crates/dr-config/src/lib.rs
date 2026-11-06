@@ -180,6 +180,12 @@ mod tests {
             ("DEV_AUTH_BYPASS", "true", "AUTH_BYPASS"),
             ("ENABLE_TEST_ROUTES", "true", "TEST_ROUTES"),
             ("GATEWAY_KEY", "", "MISSING_SECRET"),
+            ("GATEWAY_WEBHOOK_SECRET", "", "MISSING_SECRET"),
+            (
+                "GATEWAY_WEBHOOK_SECRET",
+                "dev-webhook-secret",
+                "DEVELOPMENT_SECRET",
+            ),
             ("ENABLED_ACTIONS", "checkout", "UNCONFIRMED_ACTION"),
         ] {
             let mut v = valid();

@@ -190,8 +190,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Signed webhook: raw bytes → signature check → store-first dedupe →
-         *     capture processing (docs/10 9.3).
+         * Signed webhook: authenticate the RAW bytes with the keyed gateway secret
+         *     (constant-time), durably store + queue, and acknowledge only then. The
+         *     worker owns the capture transaction and its retries (PAY-01/PAY-02).
+         *     Provider-specific header/algorithm mapping belongs to the adapter once a
+         *     provider is named; HMAC-SHA256 over the raw body is the baseline scheme.
          */
         post: operations["payment_webhook"];
         delete?: never;

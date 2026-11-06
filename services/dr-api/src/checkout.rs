@@ -31,6 +31,8 @@ fn map(e: CheckoutError, id: RequestId) -> Response {
         CheckoutError::RefundCap => err("REFUND_CAP_EXCEEDED", StatusCode::CONFLICT, id),
         CheckoutError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
         CheckoutError::PaymentMismatch => err("PAYMENT_MISMATCH", StatusCode::CONFLICT, id),
+        CheckoutError::InvalidEvent => err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id),
+        CheckoutError::EventConflict => err("EVENT_CONFLICT", StatusCode::CONFLICT, id),
         CheckoutError::Database(_) => {
             err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
         }
@@ -162,8 +164,11 @@ pub async fn create_payment_order(
     }
 }
 
-/// Signed webhook: raw bytes → signature check → store-first dedupe →
-/// capture processing (docs/10 9.3).
+/// Signed webhook: authenticate the RAW bytes with the keyed gateway secret
+/// (constant-time), durably store + queue, and acknowledge only then. The
+/// worker owns the capture transaction and its retries (PAY-01/PAY-02).
+/// Provider-specific header/algorithm mapping belongs to the adapter once a
+/// provider is named; HMAC-SHA256 over the raw body is the baseline scheme.
 #[utoipa::path(post, path = "/api/v1/integrations/payments/webhook")]
 pub async fn payment_webhook(
     State(state): State<AppState>,
@@ -171,24 +176,34 @@ pub async fn payment_webhook(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let signature = headers
+    let Some(secret) = state.webhook_secret.as_ref() else {
+        return err(
+            "WEBHOOK_NOT_CONFIGURED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    if body.len() > 64 * 1024 {
+        return err("PAYLOAD_TOO_LARGE", StatusCode::PAYLOAD_TOO_LARGE, id);
+    }
+    let supplied = headers
         .get("x-provider-signature")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
-    let payload = match checkout::store_event(&state.pool, &body, &signature).await {
-        Ok(Some(p)) => p,
-        Ok(None) => return ok(serde_json::json!({"duplicate":true}), id),
-        Err(e) => return map(e, id),
-    };
-    if payload["event_type"].as_str() != Some("payment.captured") {
-        return ok(serde_json::json!({"ignored":true}), id);
+        .unwrap_or_default();
+    let expected =
+        dr_persistence::crypto::to_hex(&dr_persistence::crypto::hmac_sha256(secret, &body));
+    if supplied.is_empty()
+        || !dr_persistence::crypto::ct_eq(supplied.as_bytes(), expected.as_bytes())
+    {
+        return err("INVALID_SIGNATURE", StatusCode::UNAUTHORIZED, id);
     }
-    let Some(evidence) = checkout::VerifiedCapture::from_event(&payload) else {
-        return err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id);
-    };
-    match checkout::process_capture(&state.pool, &evidence).await {
-        Ok(outcome) => ok(serde_json::json!({"outcome":outcome}), id),
+    match checkout::receive_event(&state.pool, &body).await {
+        Ok(checkout::Receipt::Accepted) => {
+            ok(serde_json::json!({"accepted":true,"duplicate":false}), id)
+        }
+        Ok(checkout::Receipt::Duplicate) => {
+            ok(serde_json::json!({"accepted":true,"duplicate":true}), id)
+        }
         Err(e) => map(e, id),
     }
 }

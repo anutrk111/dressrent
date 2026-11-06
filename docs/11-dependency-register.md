@@ -34,3 +34,10 @@ Actual payment, refund and payout providers are UNVERIFIED. P4/P7 must document 
 A receipt/notes/business reference aids correlation and does not prove deduplication. If no authoritative result is available after timeout/crash, retain UNKNOWN and all money reservations, alert finance and reconcile before any resend. Manual UPI confirmations require a unique network/transaction reference and authorized review.
 
 No onboarding request was submitted and no credentials were created by this P0 change.
+
+## CR-P0-03 payment webhook ingestion (internal contract)
+
+- Baseline scheme: HMAC-SHA256 hex of the RAW request body keyed by `GATEWAY_WEBHOOK_SECRET`, compared in constant time, header `x-provider-signature`, 64 KiB body cap. Missing secret fails closed (503). The earlier unkeyed SHA-256 fixture was removed; production config already rejects a missing or development-shaped secret.
+- Receipt: inbox row (`provider_events`) and outbox work item commit in one transaction; a 2xx is sent only after both are durable. Same event id with different bytes quarantines the stored event and is audited.
+- Processing: the worker (`payment.event` outbox kind) runs the single capture transaction. Permanent faults (amount/currency/reference mismatch, malformed) are `QUARANTINED`; transient faults are `RETRYABLE` with outbox backoff; five failed attempts become `DEAD`. `QUARANTINED`/`DEAD`/stale `PROCESSING` events are the reconciliation queue.
+- BLOCKED (external): the payment provider is not yet named. The provider's actual header name, signature algorithm, replay window, lookup API and idempotency guarantees must be recorded here with sandbox evidence before real capture is enabled. Razorpay is a candidate only; no provider behaviour is assumed by this code.

@@ -1,5 +1,5 @@
 use crate::availability::{self, AvailabilityError};
-use crate::crypto::{sha256, to_hex};
+use crate::crypto::sha256;
 use sqlx::{Acquire, PgPool, Row};
 use uuid::Uuid;
 
@@ -27,6 +27,10 @@ pub enum CheckoutError {
     Expired,
     #[error("PAYMENT_MISMATCH")]
     PaymentMismatch,
+    #[error("INVALID_EVENT")]
+    InvalidEvent,
+    #[error("EVENT_CONFLICT")]
+    EventConflict,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -250,48 +254,131 @@ pub async fn create_payment_order(
     Ok((id, amount))
 }
 
-/// Verify + store + dedupe a provider event (store-first, docs/10 P4).
-/// Returns the event payload when new.
-pub async fn store_event(
-    pool: &PgPool,
-    raw: &[u8],
-    signature: &str,
-) -> Result<Option<serde_json::Value>, CheckoutError> {
-    // Mock provider signature = sha256 hex of payload.
-    if to_hex(&sha256(raw)) != signature {
-        return Err(CheckoutError::InvalidSignature);
-    }
+/// Outcome of durably receiving a provider event.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Receipt {
+    /// New event stored and queued in one transaction.
+    Accepted,
+    /// Same event id and identical bytes already stored.
+    Duplicate,
+}
+
+/// Durably receive an AUTHENTICATED provider event (the caller has already
+/// verified the signature over the raw bytes). Inbox row and outbox work item
+/// commit together, so a 2xx acknowledgement is never sent for an event that
+/// could be lost (PAY-02). The same id with different bytes is a security
+/// inconsistency: the stored event is quarantined and nothing is processed.
+pub async fn receive_event(pool: &PgPool, raw: &[u8]) -> Result<Receipt, CheckoutError> {
     let payload: serde_json::Value =
-        serde_json::from_slice(raw).map_err(|_| CheckoutError::InvalidSignature)?;
+        serde_json::from_slice(raw).map_err(|_| CheckoutError::InvalidEvent)?;
     let event_id = payload["event_id"].as_str().unwrap_or_default().to_owned();
     if event_id.is_empty() {
-        return Err(CheckoutError::InvalidSignature);
+        return Err(CheckoutError::InvalidEvent);
     }
-    let inserted = sqlx::query(
-        "INSERT INTO provider_events (provider,event_id,event_type,payload_hash,payload) VALUES ('mock',$1,$2,$3,$4) ON CONFLICT (provider,event_id) DO NOTHING",
+    let digest = sha256(raw);
+    let mut tx = pool.begin().await?;
+    let inserted: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO provider_events (provider,event_id,event_type,payload_hash,payload) VALUES ('gateway',$1,$2,$3,$4) ON CONFLICT (provider,event_id) DO NOTHING RETURNING id",
     )
     .bind(&event_id)
     .bind(payload["event_type"].as_str().unwrap_or(""))
-    .bind(&sha256(raw)[..])
+    .bind(&digest[..])
     .bind(&payload)
-    .execute(pool)
-    .await?
-    .rows_affected();
-    if inserted == 0 {
-        // Already stored. Only a fully PROCESSED event is a no-op duplicate;
-        // an unprocessed one (first attempt failed) must be reprocessed
-        // (PAY-02). process_capture is idempotent so this is safe.
-        let processed: bool = sqlx::query_scalar(
-            "SELECT processed_at IS NOT NULL FROM provider_events WHERE provider='mock' AND event_id=$1",
-        )
-        .bind(&event_id)
-        .fetch_one(pool)
-        .await?;
-        if processed {
-            return Ok(None);
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(row) = inserted {
+        sqlx::query("INSERT INTO outbox_events (event_type,payload) VALUES ('payment.event',$1)")
+            .bind(serde_json::json!({ "provider_event_row": row }))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Ok(Receipt::Accepted);
+    }
+    let (row, stored): (Uuid, Vec<u8>) = sqlx::query_as(
+        "SELECT id,payload_hash FROM provider_events WHERE provider='gateway' AND event_id=$1 FOR UPDATE",
+    )
+    .bind(&event_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if stored != digest[..] {
+        sqlx::query("UPDATE provider_events SET status='QUARANTINED',last_error='EVENT_ID_REUSED_WITH_DIFFERENT_BODY',updated_at=now() WHERE id=$1")
+            .bind(row)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO audit_events (event_type,aggregate_id,payload) VALUES ('payment.event_conflict',$1,'{}')")
+            .bind(row)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Err(CheckoutError::EventConflict);
+    }
+    tx.commit().await?;
+    Ok(Receipt::Duplicate)
+}
+
+const MAX_EVENT_ATTEMPTS: i32 = 5;
+
+/// Worker handler for one queued provider event. Idempotent: PROCESSED and
+/// QUARANTINED events are no-ops, so a redelivered outbox item (crash after
+/// the effect, before the ack) causes no second business effect.
+/// Permanent faults quarantine; transient faults return Err so the outbox
+/// retries with backoff, and exhausted attempts become DEAD (visible).
+pub async fn handle_payment_event(pool: &PgPool, row: Uuid) -> Result<(), CheckoutError> {
+    let rec = sqlx::query(
+        "UPDATE provider_events SET status='PROCESSING',attempts=attempts+1,updated_at=now() WHERE id=$1 AND status IN ('RECEIVED','RETRYABLE','PROCESSING') RETURNING payload,attempts,event_type",
+    )
+    .bind(row)
+    .fetch_optional(pool)
+    .await?;
+    let Some(rec) = rec else {
+        return Ok(()); // already PROCESSED / QUARANTINED / DEAD
+    };
+    let payload: serde_json::Value = rec.get("payload");
+    let attempts: i32 = rec.get("attempts");
+    if rec.get::<String, _>("event_type") != "payment.captured" {
+        settle_event(pool, row, "PROCESSED", None).await?;
+        return Ok(());
+    }
+    let Some(evidence) = VerifiedCapture::from_event(&payload) else {
+        settle_event(pool, row, "QUARANTINED", Some("INVALID_EVENT")).await?;
+        return Ok(());
+    };
+    match process_capture(pool, &evidence).await {
+        Ok(_) => {
+            settle_event(pool, row, "PROCESSED", None).await?;
+            Ok(())
+        }
+        Err(CheckoutError::PaymentMismatch) => {
+            settle_event(pool, row, "QUARANTINED", Some("PAYMENT_MISMATCH")).await?;
+            Ok(())
+        }
+        Err(e) => {
+            let (status, code) = if attempts >= MAX_EVENT_ATTEMPTS {
+                ("DEAD", "RETRIES_EXHAUSTED")
+            } else {
+                ("RETRYABLE", "TRANSIENT_FAILURE")
+            };
+            settle_event(pool, row, status, Some(code)).await?;
+            Err(e)
         }
     }
-    Ok(Some(payload))
+}
+
+async fn settle_event(
+    pool: &PgPool,
+    row: Uuid,
+    status: &str,
+    error: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE provider_events SET status=$2,last_error=$3,processed_at=CASE WHEN $2='PROCESSED' THEN COALESCE(processed_at,now()) ELSE processed_at END,updated_at=now() WHERE id=$1",
+    )
+    .bind(row)
+    .bind(status)
+    .bind(error)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Provider-authenticated capture evidence. Built only AFTER the caller has
@@ -561,7 +648,7 @@ pub async fn process_capture(
         .bind(serde_json::json!({"order_id": order, "payment_id": payment}))
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE provider_events SET processed_at=now() WHERE event_id=$1")
+    sqlx::query("UPDATE provider_events SET status='PROCESSED',processed_at=now(),updated_at=now() WHERE provider='gateway' AND event_id=$1")
         .bind(&evidence.provider_event_id)
         .execute(&mut *tx)
         .await?;
