@@ -5,6 +5,13 @@ const schema = JSON.parse(readFileSync(new URL('../../../contracts/openapi.json'
 const paths = Object.keys(schema.paths).sort();
 test('contract exposes the current surface only', () => {
   assert.deepEqual(paths, [
+    '/api/v1/admin/booking-policy',
+    '/api/v1/admin/ops-reviews',
+    '/api/v1/admin/ops-reviews/{id}/resolve',
+    '/api/v1/admin/pincodes/{pincode}',
+    '/api/v1/admin/slot-templates',
+    '/api/v1/admin/slot-templates/{id}',
+    '/api/v1/admin/slots/{id}',
     '/api/v1/auth/admin-factor',
     '/api/v1/auth/otp/request',
     '/api/v1/auth/otp/verify',
