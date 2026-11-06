@@ -4,7 +4,7 @@ Prepared by **Helios Micro Systems**.
 
 Architecture and implementation blueprint for a hybrid clothing rental marketplace in Raipur, with future multi-city expansion. The business launch target is **10 November 2026**. Required channels are the mobile website, Android app and iPhone app.
 
-This repository currently contains the agreed product requirements and engineering design. Application code, migrations, provider accounts, builds and deployment remain implementation work. The launch date is a business target, pending the delivery gates in the roadmap.
+This repository contains the agreed product requirements, engineering design and P0 foundation source. P1–P10 application workflows and production integrations remain future implementation work. The launch date is a business target, pending the delivery gates in the roadmap.
 
 ## Read in order
 
@@ -17,6 +17,9 @@ This repository currently contains the agreed product requirements and engineeri
 7. [Implementation phases](docs/07-implementation-roadmap.md)
 8. [Acceptance and failure scenarios](docs/08-acceptance-plan.md)
 9. [Decisions, assumptions and open items](docs/09-decision-register.md)
+10. [Executable implementation plan](docs/10-implementation-plan.md)
+11. [External dependency register](docs/11-dependency-register.md)
+12. [P0 execution evidence](docs/12-p0-completion.md)
 
 ## Product boundaries
 

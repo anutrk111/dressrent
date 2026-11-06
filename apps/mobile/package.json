@@ -1,0 +1,29 @@
+{
+  "name": "@dressrent/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dressrent/api-client": "workspace:*",
+    "expo": "54.0.30",
+    "expo-router": "6.0.21",
+    "expo-status-bar": "3.0.9",
+    "expo-constants": "18.0.12",
+    "expo-linking": "8.0.11",
+    "expo-splash-screen": "31.0.13",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-safe-area-context": "5.6.2",
+    "react-native-screens": "4.16.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/react": "19.1.16",
+    "@types/node": "24.10.1"
+  }
+}

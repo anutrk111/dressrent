@@ -26,9 +26,11 @@ Prepare Apple/Google developer accounts, signing ownership, app identifiers, dom
 
 Exit gate — reproducible foundation builds on each platform and named owners for every external dependency.
 
+Executable phase commands and transaction refinements are in [the implementation plan](10-implementation-plan.md).
+
 ## P1 — Identity, roles and media
 
-Implement OTP sessions, shared customer/supplier identity, boutique memberships, role scopes, private uploads, document correction and reviewer decisions. Mobile role selection is based on server capabilities.
+Create minimum partner/boutique identity tables before role bindings and memberships. Implement OTP sessions, shared customer/supplier identity, boutique memberships, role scopes, private uploads, document correction and reviewer decisions. Mobile role selection is based on server capabilities.
 
 Exit gate — a boutique staff member cannot access another boutique, and field staff cannot read customer identity documents.
 
@@ -45,6 +47,8 @@ Implement multi-size/multi-piece designs, unit serials, occupancy ranges, buffer
 Exit gate — simultaneous operations cannot reserve the same unit or exceed slot capacity. Delisting stops new commitments without deleting existing booking history.
 
 ## P4 — Customer checkout and payment
+
+Start balanced capture ledger entries and refund obligations here. Validate real gateway capture, refund and reconciliation in this phase.
 
 Implement discovery/detail pages, measurements, per-item date/slot selection, multi-supplier cart, 24-hour pricing, accepted quotes, 10-minute holds, one gateway payment, captured-event verification, late-payment recheck and per-item payment allocations.
 
@@ -81,6 +85,8 @@ Run the acceptance plan, concurrency tests, authorization checks, a representati
 Exit gate — real end-to-end booking for all supplier categories and all channels, plus tested cancellation, replacement, lost/damaged clothing and item-level refund.
 
 ## P10 — Store submission and production release
+
+Configure and verify production providers already exercised in P1 (OTP/storage), P4 (gateway/refunds), P7 (UPI payout) and P8 (messaging/try-on).
 
 Build signed Android/iOS releases, complete store listings/privacy declarations, submit for review, and record actual approval/release status. Release the web/admin applications through staged deployment with rollback instructions.
 

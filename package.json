@@ -1,0 +1,16 @@
+{
+  "name": "dressrent",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "openapi:check": "bash scripts/openapi-check.sh",
+    "verify:p0": "bash scripts/verify-phase.sh P0"
+  },
+  "devDependencies": {
+    "eslint": "9.39.1",
+    "typescript-eslint": "8.46.3"
+  }
+}

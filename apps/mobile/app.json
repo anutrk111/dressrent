@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Rental workspace",
+    "slug": "dressrent",
+    "scheme": "dressrent",
+    "version": "0.1.0",
+    "ios": { "bundleIdentifier": "tech.heliosmicrosys.dressrent" },
+    "android": { "package": "tech.heliosmicrosys.dressrent" },
+    "plugins": ["expo-router"]
+  }
+}

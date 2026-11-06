@@ -1,0 +1,237 @@
+use axum::{
+    Extension, Json, Router,
+    extract::{Request, State},
+    http::{HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde::Serialize;
+use sqlx::PgPool;
+use std::time::Duration;
+use utoipa::{OpenApi, ToSchema};
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: PgPool,
+    pub redis: redis::Client,
+}
+#[derive(Clone, Copy)]
+pub struct RequestId(pub Uuid);
+#[derive(Serialize, ToSchema)]
+pub struct Health {
+    pub status: String,
+}
+#[derive(Serialize, ToSchema)]
+pub struct ApiError {
+    pub code: String,
+    pub message: String,
+    pub fields: serde_json::Value,
+    pub request_id: Uuid,
+}
+impl ApiError {
+    pub fn response(code: &str, status: StatusCode, id: RequestId) -> Response {
+        (
+            status,
+            Json(Self {
+                code: code.into(),
+                message: code.into(),
+                fields: serde_json::json!({}),
+                request_id: id.0,
+            }),
+        )
+            .into_response()
+    }
+}
+#[derive(Serialize, ToSchema)]
+pub struct Pagination {
+    pub next_cursor: Option<String>,
+    pub limit: u16,
+}
+async fn request_id(mut request: Request, next: Next) -> Response {
+    let id = RequestId(Uuid::new_v4());
+    request.extensions_mut().insert(id);
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(
+        "x-request-id",
+        HeaderValue::from_str(&id.0.to_string()).expect("UUID header"),
+    );
+    // Explicit allowlist, no headers, bodies, URLs or error-source strings are logged.
+    tracing::info!(request_id=%id.0,status=response.status().as_u16(),"request_completed");
+    response
+}
+#[utoipa::path(get,path="/healthz",responses((status=200,body=Health)))]
+async fn health() -> Json<Health> {
+    Json(Health {
+        status: "ok".into(),
+    })
+}
+#[utoipa::path(get,path="/readyz",responses((status=200,body=Health),(status=503,body=ApiError)))]
+async fn ready(State(state): State<AppState>, Extension(id): Extension<RequestId>) -> Response {
+    let check = async {
+        sqlx::query("SELECT 1")
+            .execute(&state.pool)
+            .await
+            .map_err(|_| ())?;
+        let mut conn = state
+            .redis
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(|_| ())?;
+        let _: String = redis::cmd("PING")
+            .query_async(&mut conn)
+            .await
+            .map_err(|_| ())?;
+        Ok::<(), ()>(())
+    };
+    match tokio::time::timeout(Duration::from_secs(2), check).await {
+        Ok(Ok(())) => Json(Health {
+            status: "ready".into(),
+        })
+        .into_response(),
+        _ => ApiError::response(
+            "DEPENDENCY_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ),
+    }
+}
+async fn not_found(Extension(id): Extension<RequestId>) -> Response {
+    ApiError::response("NOT_FOUND", StatusCode::NOT_FOUND, id)
+}
+async fn method_not_allowed(Extension(id): Extension<RequestId>) -> Response {
+    ApiError::response("METHOD_NOT_ALLOWED", StatusCode::METHOD_NOT_ALLOWED, id)
+}
+pub fn router(state: AppState) -> Router {
+    let router = Router::new()
+        .route("/healthz", get(health))
+        .route("/readyz", get(ready));
+    #[cfg(feature = "dev-routes")]
+    let router = router.route("/__test/echo", axum::routing::post(echo));
+    router
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
+        .with_state(state)
+        .layer(middleware::from_fn(request_id))
+}
+#[cfg(feature = "dev-routes")]
+async fn echo(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    request: Request,
+) -> Response {
+    let Some(key) = request
+        .headers()
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| !v.is_empty() && v.len() <= 128)
+        .map(str::to_owned)
+    else {
+        return ApiError::response(
+            "INVALID_IDEMPOTENCY_KEY",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            id,
+        );
+    };
+    let bytes = match axum::body::to_bytes(request.into_body(), 4096).await {
+        Ok(b) => b,
+        Err(_) => return ApiError::response("BODY_TOO_LARGE", StatusCode::PAYLOAD_TOO_LARGE, id),
+    };
+    let body: serde_json::Value = match serde_json::from_slice(&bytes) {
+        Ok(b) => b,
+        Err(_) => return ApiError::response("INVALID_JSON", StatusCode::BAD_REQUEST, id),
+    };
+    match dr_persistence::echo_once(&state.pool, Uuid::nil(), &key, &body).await {
+        Ok(value) => {
+            Json(serde_json::json!({"id":Uuid::nil(),"revision":1,"request_id":id.0,"value":value}))
+                .into_response()
+        }
+        Err(dr_persistence::StoreError::KeyReused) => {
+            ApiError::response("IDEMPOTENCY_KEY_REUSED", StatusCode::CONFLICT, id)
+        }
+        Err(_) => ApiError::response("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+#[derive(OpenApi)]
+#[openapi(
+    paths(health, ready),
+    components(schemas(Health, ApiError, Pagination))
+)]
+pub struct ApiDoc;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use tower::ServiceExt;
+    fn app() -> Router {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://test:test@127.0.0.1:1/test")
+            .unwrap();
+        router(AppState {
+            pool,
+            redis: redis::Client::open("redis://127.0.0.1:1").unwrap(),
+        })
+    }
+    #[tokio::test]
+    async fn p0_health_and_error_request_id() {
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .uri("/healthz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers().contains_key("x-request-id"));
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .uri("/absent")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let header = response.headers()["x-request-id"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let body = axum::body::to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["request_id"], header);
+    }
+    #[tokio::test]
+    async fn p0_readiness_fails_with_dependencies_down() {
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .uri("/readyz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+    #[cfg(not(feature = "dev-routes"))]
+    #[tokio::test]
+    async fn p0_test_routes_absent() {
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .uri("/__test/echo")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
