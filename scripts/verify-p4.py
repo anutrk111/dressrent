@@ -1,5 +1,8 @@
 """P4 checkout/payment/ledger gates."""
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import evidence
 import re
 import shlex
 import shutil
@@ -62,22 +65,19 @@ if reachable(db_url, 5432):
         "at_13",
         "p4_refund_cap",
         "p4_whole_hold_release",
+        "crp0_",
     ]:
         run(name, ["bash", "scripts/cargo-test-filter.sh", name, "--features", "dr-api/db-tests"])
 else:
-    blocked("p1-db-tests", "Reachable PostgreSQL DATABASE_URL required")
+    blocked("db-tests", "Reachable PostgreSQL DATABASE_URL required")
 
 for name, reason in [
     ("provider-check-payment", "Razorpay test keys required for the sandbox capture check"),
     ("tax-fee-policy", "Tax and fee accounting treatment pending business input"),
 ]:
-    env_key = "OTP_CHECK_CREDENTIALS" if name == "provider-check-otp" else "STORAGE_CHECK_CREDENTIALS"
-    if os.environ.get(env_key):
-        run(name, ["scripts/provider-check.sh", name.split("-")[-1]])
-    else:
-        blocked(name, reason)
+    blocked(name, reason)
 
-lines = ["# P4 verification", "", "| Gate | Result | Exit | Evidence |", "| --- | --- | --- | --- |"]
+lines = ["# P4 verification", "", *evidence.header(), "", "| Gate | Result | Exit | Evidence |", "| --- | --- | --- | --- |"]
 for name, status, code, summary in results:
     lines.append(f"| {name} | {status} | {code} | {summary.replace('|','/')} |")
 Path("artifacts/verify-P4.md").write_text("\n".join(lines) + "\n")

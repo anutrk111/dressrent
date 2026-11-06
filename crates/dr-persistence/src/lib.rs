@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod checkout;
 pub mod crypto;
 pub mod identity;
+pub mod invariants;
 pub mod media;
 pub mod notifications;
 pub mod ops;

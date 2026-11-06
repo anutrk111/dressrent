@@ -54,3 +54,16 @@ Also flagged: `days_between` uses calendar diff vs confirmed 24h policy (BR-22);
 Launch target 10 Nov 2026 remains a goal, not evidence. Any incomplete gate is BLOCKED or FAIL; release stays NO-GO.
 
 Full defect details, pseudocode, required test names and reporting template are in the source CR-1 document (project manager copy, 6 Nov 2026).
+
+## Execution status (updated with each corrective PR)
+
+| Phase | PR | State |
+| --- | --- | --- |
+| CR-P0-01 inventory (+ stabilization of #14) | #14, #15 | merged |
+| CR-P0-02 atomic capture | #16 | merged |
+| CR-P0-03 webhook inbox/worker | #17 | merged |
+| CR-P0-04 refund commands | #18 | merged |
+| CR-P0-05 policy guardrails | #19 | open |
+| CR-P0-06 CI/evidence | this PR | open |
+
+Known remaining defects: no real payment/refund/payout adapter (Gate B BLOCKED); owner payouts have no worker dispatch or provider command yet; `notification.send` and `tryon.render` outbox items have no worker handler (PRODUCT-01); web/admin screens beyond login are placeholders; booking_policy has no admin API; lead time, max rental and rounding values await business confirmation; 30 of 48 AT scenarios are not automated. Release verdict remains NO-GO.

@@ -20,7 +20,7 @@ Use Rust 1.95.0 with rustfmt/clippy, Node 24 and the pinned pnpm version.
 
 ## Checks
 
-Run bash scripts/verify-phase.sh P0 or P1 for an evidence report. It returns 0 only for a complete pass, 1 on failure and 2 on remaining blockers.
+Run bash scripts/verify-phase.sh P0 through P10 for an evidence report (artifacts/verify-P*.md carry source SHA, PostgreSQL and migration versions). It returns 0 only for a complete pass, 1 on failure and 2 on remaining blockers.
 
 Rust checks are cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings and cargo test --workspace. PostgreSQL integration tests require DATABASE_URL and cargo test -p dr-persistence --features db-tests (API HTTP/db tests: cargo test -p dr-api --features db-tests).
 
@@ -33,3 +33,11 @@ Run pnpm install --frozen-lockfile, pnpm -r lint and pnpm -r typecheck. Build ea
 No client-side role control substitutes for authorization. Never print secrets, OTPs, identity data or signed URLs. P0 logs allowlisted request identifiers and status only. Production cannot use fixed OTPs, mocks, development bypasses or dev-routes. A reference in provider notes does not imply idempotency.
 
 Source interfaces in P0 are foundation contracts. Real providers and P1+ workflows remain future work. Do not assert a phase passes when tests are skipped or external dependencies are blocked.
+
+## Corrective plan CR-1 (docs/13)
+
+- `cargo run -p dr-api -- check-invariants` exits nonzero on ledger imbalance, duplicate orders, counter drift, orphan money commands, abandoned payment events and similar. CI runs it after migrating a clean database.
+- `bash scripts/migration-forward-check.sh` validates migrations 0802+ on a database that already holds data (needs psql).
+- `python3 scripts/at-coverage.py --verify` fails if a mapped AT filter or required crp0_* test does not exist. Automated acceptance coverage is 18/48; do not claim more.
+- Test fixtures must use clock-relative dates (`common::dt`); absolute dates silently expire.
+- Payment provider is not named: webhook scheme, refund idempotency and lookup are BLOCKED until sandbox evidence is recorded in docs/11.

@@ -35,11 +35,19 @@ jobs:
           node-version: '24'
       - run: npm install -g pnpm@11.25.0
       - run: cargo fmt --all --check
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
       - run: cargo test --locked --workspace --features dr-api/dev-routes
       - run: cargo test --locked -p dr-persistence --features db-tests
       - run: cargo test --locked -p dr-api --features db-tests,dev-routes
+      - name: Clean-database migration and invariant monitors
+        run: |
+          cargo run --locked -p dr-api -- migrate
+          cargo run --locked -p dr-api -- check-invariants
+      - name: Forward migration on a database that already holds data
+        run: bash scripts/migration-forward-check.sh
+      - name: Acceptance and CR-1 test map must match real tests
+        run: python3 scripts/at-coverage.py --verify
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r lint && pnpm -r typecheck
       - run: pnpm --filter @dressrent/api-client test
@@ -47,6 +55,11 @@ jobs:
       - run: pnpm --filter @dressrent/web build && pnpm --filter @dressrent/admin build
       - run: pnpm --filter @dressrent/mobile exec expo export --platform android --output-dir dist-android
       - run: pnpm --filter @dressrent/mobile exec expo export --platform ios --output-dir dist-ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence
+          path: artifacts/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
