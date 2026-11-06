@@ -1,14 +1,21 @@
+pub mod access;
+pub mod auth;
+pub mod boutiques;
+pub mod media;
+pub mod token;
+
 use axum::{
     Extension, Json, Router,
     extract::{Request, State},
     http::{HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post, put},
 };
+use dr_integrations::{ObjectStore, OtpSender};
 use serde::Serialize;
 use sqlx::PgPool;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
@@ -16,6 +23,25 @@ use uuid::Uuid;
 pub struct AppState {
     pub pool: PgPool,
     pub redis: redis::Client,
+    pub signing_key: Arc<[u8]>,
+    pub otp: Arc<dyn OtpSender>,
+    pub storage: Arc<dyn ObjectStore>,
+    pub otp_fixed_code: Option<String>,
+}
+
+impl AppState {
+    /// Test construction: mock providers, dev signing key, fixed OTP code.
+    pub fn for_tests(pool: PgPool) -> Self {
+        let provider = Arc::new(dr_integrations::MockProvider::default());
+        Self {
+            pool,
+            redis: redis::Client::open("redis://127.0.0.1:1").expect("redis url"),
+            signing_key: b"test-signing-key-32-bytes-padded!!".to_vec().into(),
+            otp: provider.clone(),
+            storage: provider,
+            otp_fixed_code: Some("123456".into()),
+        }
+    }
 }
 #[derive(Clone, Copy)]
 pub struct RequestId(pub Uuid);
@@ -106,7 +132,26 @@ async fn method_not_allowed(Extension(id): Extension<RequestId>) -> Response {
 pub fn router(state: AppState) -> Router {
     let router = Router::new()
         .route("/healthz", get(health))
-        .route("/readyz", get(ready));
+        .route("/readyz", get(ready))
+        .route("/api/v1/auth/otp/request", post(auth::otp_request))
+        .route("/api/v1/auth/otp/verify", post(auth::otp_verify))
+        .route("/api/v1/auth/admin-factor", post(auth::admin_factor))
+        .route("/api/v1/auth/refresh", post(auth::refresh))
+        .route("/api/v1/me", get(auth::me))
+        .route("/api/v1/media/upload-intents", post(media::upload_intent))
+        .route(
+            "/api/v1/media/{id}/content",
+            put(media::upload_content).get(media::download_content),
+        )
+        .route("/api/v1/media/{id}/finalize", post(media::finalize))
+        .route(
+            "/api/v1/media/{id}/download-intent",
+            post(media::download_intent),
+        )
+        .route(
+            "/api/v1/boutiques/{id}/members",
+            post(boutiques::grant_member),
+        );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
     router
@@ -114,6 +159,9 @@ pub fn router(state: AppState) -> Router {
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)
         .layer(middleware::from_fn(request_id))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            dr_persistence::media::MAX_UPLOAD_BYTES + 1024,
+        ))
 }
 #[cfg(feature = "dev-routes")]
 async fn echo(
@@ -155,8 +203,36 @@ async fn echo(
 }
 #[derive(OpenApi)]
 #[openapi(
-    paths(health, ready),
-    components(schemas(Health, ApiError, Pagination))
+    paths(
+        health,
+        ready,
+        auth::otp_request,
+        auth::otp_verify,
+        auth::admin_factor,
+        auth::refresh,
+        auth::me,
+        media::upload_intent,
+        media::finalize,
+        media::download_intent,
+        boutiques::grant_member
+    ),
+    components(schemas(
+        Health,
+        ApiError,
+        Pagination,
+        auth::OtpRequest,
+        auth::OtpVerify,
+        auth::RefreshRequest,
+        auth::AdminFactorRequest,
+        auth::ChallengeResponse,
+        auth::TokenResponse,
+        auth::MeResponse,
+        media::UploadIntent,
+        media::UrlResponse,
+        media::FinalizeResponse,
+        boutiques::MemberGrant,
+        boutiques::MemberResponse
+    ))
 )]
 pub struct ApiDoc;
 
@@ -169,10 +245,7 @@ mod tests {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://test:test@127.0.0.1:1/test")
             .unwrap();
-        router(AppState {
-            pool,
-            redis: redis::Client::open("redis://127.0.0.1:1").unwrap(),
-        })
+        router(AppState::for_tests(pool))
     }
     #[tokio::test]
     async fn p0_health_and_error_request_id() {

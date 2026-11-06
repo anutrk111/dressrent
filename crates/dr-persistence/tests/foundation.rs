@@ -70,13 +70,17 @@ async fn p0_audit_append_only(pool: PgPool) {
 }
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn p0_migrate_idempotent(pool: PgPool) {
-    migrate(&pool).await.unwrap();
-    migrate(&pool).await.unwrap();
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(count, 1);
+    migrate(&pool).await.unwrap();
+    migrate(&pool).await.unwrap();
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
 }
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn p0_decisions_proposed(pool: PgPool) {
