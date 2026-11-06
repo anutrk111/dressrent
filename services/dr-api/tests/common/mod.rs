@@ -441,6 +441,8 @@ pub async fn drain_outbox_with(
         }
     }
     done
+}
+
 /// Enabled serviceable pincode used by delivery fixtures (BR-32).
 pub async fn seed_pincode(pool: &PgPool) {
     sqlx::query("INSERT INTO serviceable_pincodes (city_id,pincode) VALUES ((SELECT id FROM cities LIMIT 1),$1) ON CONFLICT (city_id,pincode) DO NOTHING")
