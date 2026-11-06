@@ -580,6 +580,36 @@
         "responses": {}
       }
     },
+    "/api/v1/order-items/{id}/cancel": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Cancel one order item: releases all its resources and reserves a refund —\nother items in the order are untouched (BR-27).",
+        "operationId": "cancel_item",
+        "responses": {}
+      }
+    },
+    "/api/v1/order-items/{id}/reschedule": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Reschedule (§9.7): the original allocation stays effective until the\nreplacement commits inside one transaction.",
+        "operationId": "reschedule_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
     "/api/v1/orders/{id}": {
       "get": {
         "tags": [
@@ -1038,6 +1068,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for CUSTOMER_BOOKING — the captured-payment order that\ntriggered collection (BR-36)."
+          },
           "purpose": {
             "type": "string"
           }
@@ -1425,6 +1463,21 @@
             }
           },
           "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "RescheduleRequest": {
+        "type": "object",
+        "required": [
+          "rental_start",
+          "rental_end"
+        ],
+        "properties": {
+          "rental_end": {
+            "type": "string"
+          },
+          "rental_start": {
             "type": "string"
           }
         }

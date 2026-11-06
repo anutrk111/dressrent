@@ -226,6 +226,70 @@ pub async fn get_order(
     .into_response()
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct RescheduleRequest {
+    pub rental_start: String,
+    pub rental_end: String,
+}
+
+fn ops_err(e: dr_persistence::order_ops::OrderOpsError, id: RequestId) -> Response {
+    use dr_persistence::order_ops::OrderOpsError::*;
+    match e {
+        NotFound => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Forbidden => err("FORBIDDEN", StatusCode::FORBIDDEN, id),
+        UnitConflict => err("UNIT_UNAVAILABLE", StatusCode::CONFLICT, id),
+        RefundCap => err("REFUND_CAP_EXCEEDED", StatusCode::CONFLICT, id),
+        VerificationRequired => err("VERIFICATION_REQUIRED", StatusCode::CONFLICT, id),
+        InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+        Database(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+/// Reschedule (§9.7): the original allocation stays effective until the
+/// replacement commits inside one transaction.
+#[utoipa::path(post, path = "/api/v1/order-items/{id}/reschedule", request_body = RescheduleRequest)]
+pub async fn reschedule_item(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(item): Path<Uuid>,
+    Json(body): Json<RescheduleRequest>,
+) -> Response {
+    match dr_persistence::order_ops::reschedule_item(
+        &state.pool,
+        item,
+        user.0,
+        &body.rental_start,
+        &body.rental_end,
+    )
+    .await
+    {
+        Ok(()) => ok(
+            serde_json::json!({"order_item_id":item,"rescheduled":true}),
+            id,
+        ),
+        Err(e) => ops_err(e, id),
+    }
+}
+
+/// Cancel one order item: releases all its resources and reserves a refund —
+/// other items in the order are untouched (BR-27).
+#[utoipa::path(post, path = "/api/v1/order-items/{id}/cancel")]
+pub async fn cancel_item(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(item): Path<Uuid>,
+) -> Response {
+    match dr_persistence::order_ops::cancel_item(&state.pool, item, user.0).await {
+        Ok(()) => ok(
+            serde_json::json!({"order_item_id":item,"cancelled":true}),
+            id,
+        ),
+        Err(e) => ops_err(e, id),
+    }
+}
+
 /// Refund initiation (BR-26/59): server reserves funds first; the provider
 /// call happens next with the business_ref as the provider idempotency key.
 #[utoipa::path(post, path = "/api/v1/payments/{id}/refunds", request_body = RefundRequest)]

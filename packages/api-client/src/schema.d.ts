@@ -376,6 +376,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/order-items/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel one order item: releases all its resources and reserves a refund —
+         *     other items in the order are untouched (BR-27).
+         */
+        post: operations["cancel_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/order-items/{id}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reschedule (§9.7): the original allocation stays effective until the
+         *     replacement commits inside one transaction.
+         */
+        post: operations["reschedule_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{id}": {
         parameters: {
             query?: never;
@@ -608,6 +648,12 @@ export interface components {
         IdentitySubmissionRequest: {
             /** Format: uuid */
             media_id: string;
+            /**
+             * Format: uuid
+             * @description Required for CUSTOMER_BOOKING — the captured-payment order that
+             *     triggered collection (BR-36).
+             */
+            order_id?: string | null;
             purpose: string;
         };
         ListingApplicationRequest: {
@@ -722,6 +768,10 @@ export interface components {
             boutique_name?: string | null;
             documents: string[];
             kind: string;
+        };
+        RescheduleRequest: {
+            rental_end: string;
+            rental_start: string;
         };
         TokenResponse: {
             access_token: string;
@@ -1222,6 +1272,30 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: never;
+    };
+    cancel_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: never;
+    };
+    reschedule_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleRequest"];
+            };
+        };
         responses: never;
     };
     get_order: {

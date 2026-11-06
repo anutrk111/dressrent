@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const schema = JSON.parse(readFileSync(new URL('../../../contracts/openapi.json', import.meta.url)));
 const paths = Object.keys(schema.paths).sort();
-test('contract exposes the P4 surface only', () => {
+test('contract exposes the P5 surface only', () => {
   assert.deepEqual(paths, [
     '/api/v1/auth/admin-factor',
     '/api/v1/auth/otp/request',
@@ -28,6 +28,8 @@ test('contract exposes the P4 surface only', () => {
     '/api/v1/media/{id}/download-intent',
     '/api/v1/media/{id}/finalize',
     '/api/v1/offers/{id}/acceptances',
+    '/api/v1/order-items/{id}/cancel',
+    '/api/v1/order-items/{id}/reschedule',
     '/api/v1/orders/{id}',
     '/api/v1/partner-applications',
     '/api/v1/partner-applications/{id}/decisions',
@@ -40,9 +42,4 @@ test('contract exposes the P4 surface only', () => {
   ]);
   assert.ok(schema.components.schemas.Health);
   assert.ok(schema.components.schemas.ApiError);
-});
-
-test('customer identity submissions stay supplier-purpose only', () => {
-  // BR-36: customer ID is collected only after captured payment (P5 endpoint).
-  assert.ok(!paths.some((p) => p.includes('customer-identity')));
 });

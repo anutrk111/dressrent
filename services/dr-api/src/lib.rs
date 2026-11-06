@@ -226,6 +226,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/payments/{id}/refunds",
             post(checkout::request_refund),
+        )
+        .route(
+            "/api/v1/order-items/{id}/reschedule",
+            post(checkout::reschedule_item),
+        )
+        .route(
+            "/api/v1/order-items/{id}/cancel",
+            post(checkout::cancel_item),
         );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
@@ -310,7 +318,9 @@ async fn echo(
         checkout::create_payment_order,
         checkout::payment_webhook,
         checkout::get_order,
-        checkout::request_refund
+        checkout::request_refund,
+        checkout::reschedule_item,
+        checkout::cancel_item
     ),
     components(schemas(
         Health,
@@ -347,7 +357,8 @@ async fn echo(
         checkout::QuoteResponse,
         checkout::CheckoutResponse,
         checkout::PaymentOrderResponse,
-        checkout::OrderResponse
+        checkout::OrderResponse,
+        checkout::RescheduleRequest
     ))
 )]
 pub struct ApiDoc;

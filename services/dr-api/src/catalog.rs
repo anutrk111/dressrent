@@ -51,6 +51,9 @@ pub struct Decision {
 pub struct IdentitySubmissionRequest {
     pub purpose: String,
     pub media_id: Uuid,
+    /// Required for CUSTOMER_BOOKING — the captured-payment order that
+    /// triggered collection (BR-36).
+    pub order_id: Option<Uuid>,
 }
 #[derive(Deserialize, ToSchema)]
 pub struct ListingApplicationRequest {
@@ -159,13 +162,39 @@ pub async fn submit_identity(
     user: AuthUser,
     Json(body): Json<IdentitySubmissionRequest>,
 ) -> Response {
-    if body.purpose != "SUPPLIER_APPLICATION" {
-        // Customer identity is collected only after captured payment (P5, BR-36).
-        return err("PURPOSE_NOT_AVAILABLE", StatusCode::FORBIDDEN, id);
-    }
-    match catalog::submit_supplier_identity(&state.pool, user.0, body.media_id).await {
-        Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
-        Err(e) => map(e, id),
+    match body.purpose.as_str() {
+        "SUPPLIER_APPLICATION" => {
+            match catalog::submit_supplier_identity(&state.pool, user.0, body.media_id).await {
+                Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
+                Err(e) => map(e, id),
+            }
+        }
+        "CUSTOMER_BOOKING" => {
+            let Some(order) = body.order_id else {
+                return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+            };
+            match dr_persistence::order_ops::submit_customer_identity(
+                &state.pool,
+                user.0,
+                order,
+                body.media_id,
+            )
+            .await
+            {
+                Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
+                Err(dr_persistence::order_ops::OrderOpsError::VerificationRequired) => {
+                    err("PAYMENT_NOT_CAPTURED", StatusCode::CONFLICT, id)
+                }
+                Err(dr_persistence::order_ops::OrderOpsError::Forbidden) => {
+                    err("FORBIDDEN", StatusCode::FORBIDDEN, id)
+                }
+                Err(dr_persistence::order_ops::OrderOpsError::InvalidState) => {
+                    err("STATE_CONFLICT", StatusCode::CONFLICT, id)
+                }
+                Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+            }
+        }
+        _ => err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id),
     }
 }
 
@@ -183,17 +212,43 @@ pub async fn decide_identity(
     if let Err(r) = require_permission(&state, user, "identity.review", None, None, id).await {
         return r;
     }
-    match catalog::decide_identity(
-        &state.pool,
-        submission,
-        user.0,
-        &body.decision,
-        body.reason.as_deref(),
-    )
-    .await
-    {
-        Ok(()) => ok(serde_json::json!({"submission_id":submission}), id),
-        Err(e) => map(e, id),
+    // Dispatch on purpose: customer approvals also write the reusable
+    // customer_verification record (P5).
+    let purpose: Option<String> =
+        sqlx::query_scalar("SELECT purpose FROM identity_submissions WHERE id=$1")
+            .bind(submission)
+            .fetch_optional(&state.pool)
+            .await
+            .unwrap_or(None);
+    match purpose.as_deref() {
+        Some("CUSTOMER_BOOKING") => {
+            match dr_persistence::order_ops::decide_customer_identity(
+                &state.pool,
+                submission,
+                user.0,
+                &body.decision,
+            )
+            .await
+            {
+                Ok(()) => ok(serde_json::json!({"submission_id":submission}), id),
+                Err(_) => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+            }
+        }
+        Some("SUPPLIER_APPLICATION") => {
+            match catalog::decide_identity(
+                &state.pool,
+                submission,
+                user.0,
+                &body.decision,
+                body.reason.as_deref(),
+            )
+            .await
+            {
+                Ok(()) => ok(serde_json::json!({"submission_id":submission}), id),
+                Err(e) => map(e, id),
+            }
+        }
+        _ => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
     }
 }
 
