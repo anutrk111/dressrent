@@ -10,6 +10,131 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/admin/booking-policy": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Current booking policy revision and values.",
+        "operationId": "get_booking_policy",
+        "responses": {}
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Revisioned booking-policy update (provisional flag clears only with a\nCONFIRMED decision record — O-01..O-13 stay PROPOSED otherwise).",
+        "operationId": "update_booking_policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/admin/ops-reviews": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Operational review queue (policy/serviceability-affected commitments).",
+        "operationId": "list_ops_reviews",
+        "responses": {}
+      }
+    },
+    "/api/v1/admin/ops-reviews/{id}/resolve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "resolve_ops_review",
+        "responses": {}
+      }
+    },
+    "/api/v1/admin/pincodes/{pincode}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Activate/deactivate a serviceable pincode (AT-45: future commitments are\nflagged for review, never silently cancelled).",
+        "operationId": "set_pincode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PincodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/admin/slot-templates": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "create_slot_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotTemplateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/admin/slot-templates/{id}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_slot_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotTemplateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/admin/slots/{id}": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Resize a slot's shared capacity — never below the held+confirmed load.",
+        "operationId": "set_slot_capacity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotCapacityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
     "/api/v1/auth/admin-factor": {
       "post": {
         "tags": [
@@ -1747,6 +1872,65 @@
           }
         }
       },
+      "PincodeRequest": {
+        "type": "object",
+        "required": [
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "city_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PolicyRequest": {
+        "type": "object",
+        "properties": {
+          "confirm_decision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "CONFIRMED decision_records id required to clear `provisional`."
+          },
+          "hold_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "horizon_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "max_rental_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Present + null clears the maximum; absent leaves it unchanged."
+          },
+          "min_lead_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "PublicationDecision": {
         "type": "object",
         "required": [
@@ -1993,6 +2177,53 @@
           "settlement_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "SlotCapacityRequest": {
+        "type": "object",
+        "required": [
+          "capacity"
+        ],
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SlotTemplateRequest": {
+        "type": "object",
+        "required": [
+          "city_id",
+          "kind",
+          "start_time",
+          "end_time"
+        ],
+        "properties": {
+          "city_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "end_time": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "start_time": {
+            "type": "string"
+          }
+        }
+      },
+      "SlotTemplateUpdate": {
+        "type": "object",
+        "required": [
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
           }
         }
       },

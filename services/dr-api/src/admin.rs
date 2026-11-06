@@ -1,0 +1,228 @@
+use crate::{
+    ApiError, AppState, RequestId,
+    access::{AuthUser, require_permission},
+};
+use axum::{
+    Extension, Json,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use dr_persistence::admin_ops::{self, AdminError, PolicyPatch};
+use serde::Deserialize;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+fn err(code: &str, status: StatusCode, id: RequestId) -> Response {
+    ApiError::response(code, status, id)
+}
+fn map(e: AdminError, id: RequestId) -> Response {
+    match e {
+        AdminError::NotFound => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        AdminError::InvalidState => err("INVALID_STATE", StatusCode::CONFLICT, id),
+        AdminError::DecisionRequired => err("DECISION_REQUIRED", StatusCode::CONFLICT, id),
+        AdminError::CapacityConflict => err("CAPACITY_CONFLICT", StatusCode::CONFLICT, id),
+        AdminError::Database(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct PolicyRequest {
+    pub hold_secs: Option<i32>,
+    pub horizon_days: Option<i32>,
+    pub min_lead_minutes: Option<i32>,
+    /// Present + null clears the maximum; absent leaves it unchanged.
+    pub max_rental_days: Option<Option<i32>>,
+    /// CONFIRMED decision_records id required to clear `provisional`.
+    pub confirm_decision_id: Option<String>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct PincodeRequest {
+    pub active: bool,
+    pub city_id: Option<Uuid>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct SlotTemplateRequest {
+    pub city_id: Uuid,
+    pub kind: String,
+    pub start_time: String,
+    pub end_time: String,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct SlotTemplateUpdate {
+    pub active: bool,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct SlotCapacityRequest {
+    pub capacity: i32,
+}
+#[derive(Deserialize)]
+pub struct ReviewQuery {
+    pub all: Option<bool>,
+}
+
+/// Current booking policy revision and values.
+#[utoipa::path(get, path = "/api/v1/admin/booking-policy")]
+pub async fn get_booking_policy(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "policy.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::get_booking_policy(&state.pool).await {
+        Ok(p) => Json(serde_json::json!({"policy":p,"request_id":id.0})).into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Revisioned booking-policy update (provisional flag clears only with a
+/// CONFIRMED decision record — O-01..O-13 stay PROPOSED otherwise).
+#[utoipa::path(patch, path = "/api/v1/admin/booking-policy", request_body = PolicyRequest)]
+pub async fn update_booking_policy(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<PolicyRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "policy.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::update_booking_policy(
+        &state.pool,
+        user.0,
+        PolicyPatch {
+            hold_secs: body.hold_secs,
+            horizon_days: body.horizon_days,
+            min_lead_minutes: body.min_lead_minutes,
+            max_rental_days: body.max_rental_days,
+            confirm_decision_id: body.confirm_decision_id,
+        },
+    )
+    .await
+    {
+        Ok(p) => Json(serde_json::json!({"policy":p,"request_id":id.0})).into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Activate/deactivate a serviceable pincode (AT-45: future commitments are
+/// flagged for review, never silently cancelled).
+#[utoipa::path(put, path = "/api/v1/admin/pincodes/{pincode}", request_body = PincodeRequest)]
+pub async fn set_pincode(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(pincode): Path<String>,
+    Json(body): Json<PincodeRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "policy.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::set_pincode_active(&state.pool, user.0, &pincode, body.active, body.city_id)
+        .await
+    {
+        Ok(flagged) => Json(
+            serde_json::json!({"pincode":pincode,"flagged_commitments":flagged,"request_id":id.0}),
+        )
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/slot-templates", request_body = SlotTemplateRequest)]
+pub async fn create_slot_template(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<SlotTemplateRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "calendar.manage", None, None, id).await {
+        return r;
+    }
+    let (Ok(start), Ok(end)) = (
+        chrono::NaiveTime::parse_from_str(&body.start_time, "%H:%M"),
+        chrono::NaiveTime::parse_from_str(&body.end_time, "%H:%M"),
+    ) else {
+        return err("INVALID_STATE", StatusCode::CONFLICT, id);
+    };
+    match admin_ops::create_slot_template(&state.pool, user.0, body.city_id, &body.kind, start, end)
+        .await
+    {
+        Ok(template) => {
+            Json(serde_json::json!({"slot_template_id":template,"request_id":id.0})).into_response()
+        }
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/slot-templates/{id}", request_body = SlotTemplateUpdate)]
+pub async fn update_slot_template(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(template): Path<Uuid>,
+    Json(body): Json<SlotTemplateUpdate>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "calendar.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::set_slot_template_active(&state.pool, user.0, template, body.active).await {
+        Ok(()) => Json(serde_json::json!({"updated":true,"request_id":id.0})).into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Resize a slot's shared capacity — never below the held+confirmed load.
+#[utoipa::path(patch, path = "/api/v1/admin/slots/{id}", request_body = SlotCapacityRequest)]
+pub async fn set_slot_capacity(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(slot): Path<Uuid>,
+    Json(body): Json<SlotCapacityRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "calendar.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::set_slot_capacity(&state.pool, user.0, slot, body.capacity).await {
+        Ok(()) => Json(serde_json::json!({"updated":true,"request_id":id.0})).into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Operational review queue (policy/serviceability-affected commitments).
+#[utoipa::path(get, path = "/api/v1/admin/ops-reviews")]
+pub async fn list_ops_reviews(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(q): Query<ReviewQuery>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_ops_reviews(&state.pool, !q.all.unwrap_or(false)).await {
+        Ok(reviews) => {
+            Json(serde_json::json!({"reviews":reviews,"request_id":id.0})).into_response()
+        }
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/ops-reviews/{id}/resolve")]
+pub async fn resolve_ops_review(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(review): Path<Uuid>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::resolve_ops_review(&state.pool, user.0, review).await {
+        Ok(()) => Json(serde_json::json!({"resolved":true,"request_id":id.0})).into_response(),
+        Err(e) => map(e, id),
+    }
+}

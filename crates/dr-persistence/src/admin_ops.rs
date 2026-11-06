@@ -1,0 +1,374 @@
+//! Admin-operated controls: booking policy revisions, serviceability,
+//! slot templates/capacity and the operational review queue (docs/06,
+//! docs/14 CR-2-03). Every write audits actor + change; policy values stay
+//! provisional until a CONFIRMED decision_records entry clears the flag.
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AdminError {
+    #[error("DATABASE_UNAVAILABLE")]
+    Database(#[from] sqlx::Error),
+    #[error("NOT_FOUND")]
+    NotFound,
+    #[error("INVALID_STATE")]
+    InvalidState,
+    #[error("DECISION_REQUIRED")]
+    DecisionRequired,
+    #[error("CAPACITY_CONFLICT")]
+    CapacityConflict,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BookingPolicy {
+    pub revision: i32,
+    pub hold_secs: i32,
+    pub horizon_days: i32,
+    pub min_lead_minutes: i32,
+    pub max_rental_days: Option<i32>,
+    pub provisional: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct PolicyPatch {
+    pub hold_secs: Option<i32>,
+    pub horizon_days: Option<i32>,
+    pub min_lead_minutes: Option<i32>,
+    /// Some(v) writes the column (v may be None = unconstrained); None leaves it.
+    pub max_rental_days: Option<Option<i32>>,
+    /// Clear `provisional` — only honoured with a CONFIRMED decision id.
+    pub confirm_decision_id: Option<String>,
+}
+
+pub async fn get_booking_policy(pool: &PgPool) -> Result<BookingPolicy, AdminError> {
+    let row = sqlx::query(
+        "SELECT revision,hold_secs,horizon_days,min_lead_minutes,max_rental_days,provisional FROM booking_policy",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(BookingPolicy {
+        revision: row.get("revision"),
+        hold_secs: row.get("hold_secs"),
+        horizon_days: row.get("horizon_days"),
+        min_lead_minutes: row.get("min_lead_minutes"),
+        max_rental_days: row.get("max_rental_days"),
+        provisional: row.get("provisional"),
+    })
+}
+
+/// Revisioned policy write (AT-34: past quotes/bookings keep the revision
+/// they snapshotted; only new work sees the new values). Clearing
+/// `provisional` requires a CONFIRMED decision record — the API can never
+/// decide an open business question by itself (O-01..O-13 stay PROPOSED).
+pub async fn update_booking_policy(
+    pool: &PgPool,
+    actor: Uuid,
+    patch: PolicyPatch,
+) -> Result<BookingPolicy, AdminError> {
+    if let Some(secs) = patch.hold_secs
+        && !(60..=3600).contains(&secs)
+    {
+        return Err(AdminError::InvalidState);
+    }
+    if let Some(days) = patch.horizon_days
+        && days <= 0
+    {
+        return Err(AdminError::InvalidState);
+    }
+    if let Some(min) = patch.min_lead_minutes
+        && min < 0
+    {
+        return Err(AdminError::InvalidState);
+    }
+    if let Some(Some(days)) = patch.max_rental_days
+        && days <= 0
+    {
+        return Err(AdminError::InvalidState);
+    }
+    let mut tx = pool.begin().await?;
+    if let Some(decision) = &patch.confirm_decision_id {
+        let confirmed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM decision_records WHERE id=$1 AND status='CONFIRMED')",
+        )
+        .bind(decision)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !confirmed {
+            return Err(AdminError::DecisionRequired);
+        }
+    }
+    let touch_max = patch.max_rental_days.is_some();
+    let row = sqlx::query(
+        "UPDATE booking_policy SET revision=revision+1,updated_at=now(),\
+         hold_secs=COALESCE($1,hold_secs),horizon_days=COALESCE($2,horizon_days),\
+         min_lead_minutes=COALESCE($3,min_lead_minutes),\
+         max_rental_days=CASE WHEN $4 THEN $5 ELSE max_rental_days END,\
+         provisional=CASE WHEN $6 THEN false ELSE provisional END \
+         RETURNING revision,hold_secs,horizon_days,min_lead_minutes,max_rental_days,provisional",
+    )
+    .bind(patch.hold_secs)
+    .bind(patch.horizon_days)
+    .bind(patch.min_lead_minutes)
+    .bind(touch_max)
+    .bind(patch.max_rental_days.flatten())
+    .bind(patch.confirm_decision_id.is_some())
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,payload) VALUES ($1,'policy.booking_update',$2)")
+        .bind(actor)
+        .bind(serde_json::json!({
+            "hold_secs": patch.hold_secs,
+            "horizon_days": patch.horizon_days,
+            "min_lead_minutes": patch.min_lead_minutes,
+            "max_rental_days": patch.max_rental_days,
+            "decision_id": patch.confirm_decision_id,
+            "revision": row.get::<i32, _>("revision"),
+        }))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(BookingPolicy {
+        revision: row.get("revision"),
+        hold_secs: row.get("hold_secs"),
+        horizon_days: row.get("horizon_days"),
+        min_lead_minutes: row.get("min_lead_minutes"),
+        max_rental_days: row.get("max_rental_days"),
+        provisional: row.get("provisional"),
+    })
+}
+
+/// Activate/deactivate a pincode (BR-32). Deactivation returns the number of
+/// future commitments flagged for operational review — new checkouts are
+/// rejected by the existing serviceability check, while booked work gets an
+/// ops_reviews row instead of a silent cancel (AT-45).
+/// `city` upserts a new (city, pincode) row; without it all rows for the
+/// pincode are updated to match the city-agnostic serviceability check.
+pub async fn set_pincode_active(
+    pool: &PgPool,
+    actor: Uuid,
+    pincode: &str,
+    active: bool,
+    city: Option<Uuid>,
+) -> Result<i64, AdminError> {
+    let mut tx = pool.begin().await?;
+    match city {
+        Some(city) => {
+            sqlx::query("INSERT INTO serviceable_pincodes (city_id,pincode,active) VALUES ($1,$2,$3) ON CONFLICT (city_id,pincode) DO UPDATE SET active=$3")
+                .bind(city)
+                .bind(pincode)
+                .bind(active)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+        }
+        None => {
+            let n = sqlx::query("UPDATE serviceable_pincodes SET active=$2 WHERE pincode=$1")
+                .bind(pincode)
+                .bind(active)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            if n == 0 {
+                return Err(AdminError::NotFound);
+            }
+            n
+        }
+    };
+    let mut flagged = 0i64;
+    if !active {
+        // Commitments whose accepted quote carries this delivery pincode and
+        // whose work has not yet reached a terminal state.
+        let items: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT oi.id FROM order_items oi \
+             JOIN orders o ON o.id=oi.order_id \
+             JOIN checkout_sessions cs ON cs.id=o.checkout_session_id \
+             JOIN quotes q ON q.id=cs.quote_id \
+             WHERE oi.state IN ('CONFIRMED','FULFILLING','DELIVERED') \
+               AND EXISTS (SELECT 1 FROM jsonb_array_elements(q.items) it \
+                           WHERE it->>'delivery_pincode'=$1)",
+        )
+        .bind(pincode)
+        .fetch_all(&mut *tx)
+        .await?;
+        for item in &items {
+            sqlx::query("INSERT INTO ops_reviews (kind,subject_id,reason) VALUES ('PINCODE_DISABLED',$1,$2)")
+                .bind(item)
+                .bind(format!("pincode {pincode} deactivated with open commitment"))
+                .execute(&mut *tx)
+                .await?;
+        }
+        flagged = items.len() as i64;
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,payload) VALUES ($1,'serviceability.pincode',$2)")
+        .bind(actor)
+        .bind(serde_json::json!({"pincode": pincode, "active": active, "flagged": flagged}))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(flagged)
+}
+
+pub async fn create_slot_template(
+    pool: &PgPool,
+    actor: Uuid,
+    city: Uuid,
+    kind: &str,
+    start: chrono::NaiveTime,
+    end: chrono::NaiveTime,
+) -> Result<Uuid, AdminError> {
+    if !matches!(kind, "DELIVERY" | "PICKUP") || start >= end {
+        return Err(AdminError::InvalidState);
+    }
+    let mut tx = pool.begin().await?;
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO slot_templates (city_id,kind,start_time,end_time) VALUES ($1,$2,$3,$4) RETURNING id",
+    )
+    .bind(city)
+    .bind(kind)
+    .bind(start)
+    .bind(end)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'serviceability.slot_template',$2,$3)")
+        .bind(actor)
+        .bind(id)
+        .bind(serde_json::json!({"kind": kind, "city_id": city}))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+pub async fn set_slot_template_active(
+    pool: &PgPool,
+    actor: Uuid,
+    template: Uuid,
+    active: bool,
+) -> Result<(), AdminError> {
+    let n = sqlx::query("UPDATE slot_templates SET active=$2 WHERE id=$1")
+        .bind(template)
+        .bind(active)
+        .execute(pool)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(AdminError::NotFound);
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'serviceability.slot_template',$2,$3)")
+        .bind(actor)
+        .bind(template)
+        .bind(serde_json::json!({"active": active}))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Resize a slot's shared capacity. Never below the reserved+confirmed load —
+/// the database CHECK also enforces this, so the pre-check only improves the
+/// error. Reductions touching held work are flagged for review.
+pub async fn set_slot_capacity(
+    pool: &PgPool,
+    actor: Uuid,
+    slot: Uuid,
+    capacity: i32,
+) -> Result<(), AdminError> {
+    let mut tx = pool.begin().await?;
+    let n = sqlx::query(
+        "UPDATE slot_instances SET capacity=$2 WHERE id=$1 AND reserved_count+confirmed_count<=$2",
+    )
+    .bind(slot)
+    .bind(capacity)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM slot_instances WHERE id=$1)")
+                .bind(slot)
+                .fetch_one(&mut *tx)
+                .await?;
+        return Err(if exists {
+            AdminError::CapacityConflict
+        } else {
+            AdminError::NotFound
+        });
+    }
+    let open: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM capacity_reservations WHERE slot_id=$1 AND state IN ('HELD','CONFIRMED')",
+    )
+    .bind(slot)
+    .fetch_one(&mut *tx)
+    .await?;
+    if open > 0 {
+        sqlx::query(
+            "INSERT INTO ops_reviews (kind,subject_id,reason) VALUES ('SLOT_CAPACITY',$1,$2)",
+        )
+        .bind(slot)
+        .bind(format!(
+            "capacity set to {capacity} with {open} open reservations"
+        ))
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'serviceability.slot_capacity',$2,$3)")
+        .bind(actor)
+        .bind(slot)
+        .bind(serde_json::json!({"capacity": capacity, "open_reservations": open}))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct OpsReview {
+    pub id: Uuid,
+    pub kind: String,
+    pub subject_id: Uuid,
+    pub reason: String,
+    pub state: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn list_ops_reviews(
+    pool: &PgPool,
+    only_open: bool,
+) -> Result<Vec<OpsReview>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,kind,subject_id,reason,state,created_at FROM ops_reviews WHERE (NOT $1 OR state='OPEN') ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(only_open)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| OpsReview {
+            id: r.get("id"),
+            kind: r.get("kind"),
+            subject_id: r.get("subject_id"),
+            reason: r.get("reason"),
+            state: r.get("state"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+pub async fn resolve_ops_review(pool: &PgPool, actor: Uuid, id: Uuid) -> Result<(), AdminError> {
+    let n = sqlx::query(
+        "UPDATE ops_reviews SET state='RESOLVED',resolved_at=now(),resolved_by=$2 WHERE id=$1 AND state='OPEN'",
+    )
+    .bind(id)
+    .bind(actor)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AdminError::NotFound);
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id) VALUES ($1,'ops.review_resolved',$2)")
+        .bind(actor)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}

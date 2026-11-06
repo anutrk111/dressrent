@@ -1,4 +1,5 @@
 pub mod access;
+pub mod admin_ops;
 pub mod availability;
 pub mod catalog;
 pub mod checkout;
