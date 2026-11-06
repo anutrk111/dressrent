@@ -82,6 +82,7 @@ pub async fn unit(pool: &PgPool) -> Uuid {
 }
 
 pub async fn slot(pool: &PgPool, kind: &str, capacity: i32) -> Uuid {
+    seed_pincode(pool).await;
     sqlx::query_scalar(
         "INSERT INTO slot_instances (city_id,kind,slot_range,capacity) VALUES ((SELECT id FROM cities LIMIT 1),$1,tstzrange(now(),now()+interval '2 hours','[)'),$2) RETURNING id",
     )
@@ -91,6 +92,18 @@ pub async fn slot(pool: &PgPool, kind: &str, capacity: i32) -> Uuid {
     .await
     .unwrap()
 }
+
+/// Date shifted so the historical literal 2026-11-06 maps to "today" (UTC).
+/// Keeps fixtures valid against the live clock and the booking window.
+pub fn dt(lit: &str) -> String {
+    let anchor = chrono::NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
+    let date = chrono::NaiveDate::parse_from_str(lit, "%Y-%m-%d").unwrap();
+    (chrono::Utc::now().date_naive() + (date - anchor))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+pub const TEST_PINCODE: &str = "492001";
 
 pub fn item(
     unit: Uuid,
@@ -107,6 +120,7 @@ pub fn item(
         delivery_visit_key: d.map(|x| x.1.to_owned()),
         pickup_slot_id: p.map(|x| x.0),
         pickup_visit_key: p.map(|x| x.1.to_owned()),
+        delivery_pincode: d.map(|_| TEST_PINCODE.to_owned()),
     }
 }
 
@@ -427,4 +441,11 @@ pub async fn drain_outbox_with(
         }
     }
     done
+/// Enabled serviceable pincode used by delivery fixtures (BR-32).
+pub async fn seed_pincode(pool: &PgPool) {
+    sqlx::query("INSERT INTO serviceable_pincodes (city_id,pincode) VALUES ((SELECT id FROM cities LIMIT 1),$1) ON CONFLICT (city_id,pincode) DO NOTHING")
+        .bind(TEST_PINCODE)
+        .execute(pool)
+        .await
+        .unwrap();
 }

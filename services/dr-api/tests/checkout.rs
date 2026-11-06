@@ -150,6 +150,7 @@ async fn seed_named(pool: &PgPool, serial: &str) -> (Uuid, Uuid) {
     .fetch_one(pool)
     .await
     .unwrap();
+    common::seed_pincode(pool).await;
     (unit, slot)
 }
 
@@ -159,10 +160,11 @@ const END: &str = "2026-11-12";
 fn quote_item(unit: Uuid, slot: Uuid) -> Value {
     json!({
         "unit_id": unit,
-        "rental_start": format!("{START}T00:00:00Z"),
-        "rental_end": format!("{END}T00:00:00Z"),
+        "rental_start": format!("{}T00:00:00Z", common::dt(START)),
+        "rental_end": format!("{}T00:00:00Z", common::dt(END)),
         "delivery_slot_id": slot,
-        "delivery_visit_key": "addr-1"
+        "delivery_visit_key": "addr-1",
+        "delivery_pincode": common::TEST_PINCODE
     })
 }
 
@@ -417,9 +419,11 @@ async fn at_13_late_capture(pool: PgPool) {
         .await
         .unwrap();
     // Competitor grabs the unit with a confirmed block.
-    sqlx::query("INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id) VALUES ($1,tstzrange('2026-11-09','2026-11-20','[)'),NULL,'CONFIRMED','ORDER',$2)")
+    sqlx::query("INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id) VALUES ($1,tstzrange($3::timestamptz,$4::timestamptz,'[)'),NULL,'CONFIRMED','ORDER',$2)")
         .bind(unit2)
         .bind(Uuid::new_v4())
+        .bind(common::dt("2026-11-09"))
+        .bind(common::dt("2026-11-20"))
         .execute(&pool)
         .await
         .unwrap();

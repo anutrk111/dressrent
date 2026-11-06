@@ -197,12 +197,13 @@ async fn seed_confirmed(pool: &PgPool, app: &axum::Router, token: &str) -> (Uuid
             .fetch_one(pool)
             .await
             .unwrap();
+    common::seed_pincode(pool).await;
     let (_, q) = call(
         app,
         "POST",
         "/api/v1/quotes",
         Some(token),
-        &json!({"items":[{"unit_id":unit,"rental_start":"2026-11-10T00:00:00Z","rental_end":"2026-11-12T00:00:00Z","delivery_slot_id":slot,"delivery_visit_key":"addr-1"}]}).to_string(),
+        &json!({"items":[{"unit_id":unit,"rental_start":format!("{}T00:00:00Z", common::dt("2026-11-10")),"rental_end":format!("{}T00:00:00Z", common::dt("2026-11-12")),"delivery_slot_id":slot,"delivery_visit_key":"addr-1","delivery_pincode":common::TEST_PINCODE}]}).to_string(),
     )
     .await;
     let (_, cs) = call(

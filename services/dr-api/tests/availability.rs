@@ -1,4 +1,5 @@
 #![cfg(feature = "db-tests")]
+mod common;
 use dr_persistence::availability::{self, AvailabilityError};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -111,14 +112,24 @@ async fn at_04_multiple_units(pool: PgPool) {
 async fn at_06_commitment_bound(pool: PgPool) {
     let (u1, _, _) = seed(&pool).await;
     assert!(
-        availability::bookable(&pool, u1, "2026-11-10", "2026-11-12")
-            .await
-            .unwrap()
+        availability::bookable(
+            &pool,
+            u1,
+            &common::dt("2026-11-10"),
+            &common::dt("2026-11-12")
+        )
+        .await
+        .unwrap()
     );
     assert!(
-        !availability::bookable(&pool, u1, "2027-01-01", "2027-02-01")
-            .await
-            .unwrap()
+        !availability::bookable(
+            &pool,
+            u1,
+            &common::dt("2027-01-01"),
+            &common::dt("2027-02-01")
+        )
+        .await
+        .unwrap()
     );
 }
 

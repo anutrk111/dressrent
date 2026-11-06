@@ -1000,6 +1000,7 @@ export interface components {
             approve: boolean;
         };
         QuoteItemBody: {
+            delivery_pincode?: string | null;
             /** Format: uuid */
             delivery_slot_id?: string | null;
             delivery_visit_key?: string | null;
