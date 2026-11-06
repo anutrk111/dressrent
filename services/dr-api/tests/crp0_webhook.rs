@@ -19,7 +19,13 @@ async fn payable(pool: &PgPool) -> (Uuid, i64) {
     let (session, _, amount) = paid_session(
         pool,
         who,
-        &[item(u, "2026-11-10", "2026-11-12", Some((d, "h")), None)],
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "h")),
+            None,
+        )],
     )
     .await;
     (session, amount)
@@ -221,7 +227,13 @@ async fn crp0_duplicate_and_out_of_order_event_once(pool: PgPool) {
     let session = checkout_for(
         &pool,
         who,
-        &[item(u, "2026-11-10", "2026-11-12", Some((d, "h")), None)],
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "h")),
+            None,
+        )],
     )
     .await
     .unwrap();

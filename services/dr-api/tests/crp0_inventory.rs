@@ -34,8 +34,8 @@ async fn crp0_checkout_rollback_after_hold_insert(pool: PgPool) {
         who,
         &[item(
             u,
-            "2026-11-10",
-            "2026-11-12",
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
             Some((d, "a1")),
             Some((p, "a1")),
         )],
@@ -64,8 +64,8 @@ async fn crp0_duplicate_unit_in_quote_rejected(pool: PgPool) {
         &pool,
         who,
         &[
-            item(u, "2026-11-10", "2026-11-12", None, None),
-            item(u, "2026-11-20", "2026-11-22", None, None),
+            item(u, &dt("2026-11-10"), &dt("2026-11-12"), None, None),
+            item(u, &dt("2026-11-20"), &dt("2026-11-22"), None, None),
         ],
     )
     .await;
@@ -86,8 +86,8 @@ async fn crp0_item_specific_occupancy_ranges(pool: PgPool) {
         &pool,
         who,
         &[
-            item(a, "2026-11-10", "2026-11-12", None, None),
-            item(b, "2026-12-20", "2026-12-22", None, None),
+            item(a, &dt("2026-11-10"), &dt("2026-11-12"), None, None),
+            item(b, &dt("2026-11-27"), &dt("2026-11-29"), None, None),
         ],
     )
     .await
@@ -105,11 +105,15 @@ async fn crp0_item_specific_occupancy_ranges(pool: PgPool) {
             .await
             .unwrap();
     assert!(
-        ra.contains("2026-11-10") && ra.contains("2026-11-12") && !ra.contains("2026-12"),
+        ra.contains(&dt("2026-11-10"))
+            && ra.contains(&dt("2026-11-12"))
+            && !ra.contains(&dt("2026-11-27")),
         "{ra}"
     );
     assert!(
-        rb.contains("2026-12-20") && rb.contains("2026-12-22") && !rb.contains("2026-11"),
+        rb.contains(&dt("2026-11-27"))
+            && rb.contains(&dt("2026-11-29"))
+            && !rb.contains(&dt("2026-11-10")),
         "{rb}"
     );
     // Another customer may rent unit A between the two windows' gap.
@@ -117,7 +121,7 @@ async fn crp0_item_specific_occupancy_ranges(pool: PgPool) {
     checkout_for(
         &pool,
         other,
-        &[item(a, "2026-12-01", "2026-12-03", None, None)],
+        &[item(a, &dt("2026-11-24"), &dt("2026-11-26"), None, None)],
     )
     .await
     .unwrap();
@@ -152,8 +156,8 @@ async fn crp0_expiry_releases_both_slots_once(pool: PgPool) {
         who,
         &[item(
             u,
-            "2026-11-10",
-            "2026-11-12",
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
             Some((d, "x")),
             Some((p, "x")),
         )],
@@ -184,7 +188,13 @@ async fn crp0_expired_visit_key_reusable(pool: PgPool) {
     let first = checkout_for(
         &pool,
         who,
-        &[item(u, "2026-11-10", "2026-11-12", Some((d, "home")), None)],
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "home")),
+            None,
+        )],
     )
     .await
     .unwrap();
@@ -193,17 +203,22 @@ async fn crp0_expired_visit_key_reusable(pool: PgPool) {
     checkout_for(
         &pool,
         who,
-        &[item(u, "2026-11-10", "2026-11-12", Some((d, "home")), None)],
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "home")),
+            None,
+        )],
     )
     .await
     .unwrap();
-    let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM capacity_reservations WHERE slot_id=$1 AND visit_key='home'",
-    )
-    .bind(d)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM capacity_reservations WHERE slot_id=$1")
+            .bind(d)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(rows, 2, "history preserved");
     assert_eq!(slot_counts(&pool, d).await, (1, 0));
     assert_counters_ok(&pool).await;
@@ -361,7 +376,13 @@ async fn crp0_concurrent_expiry_new_checkout(pool: PgPool) {
     let stale = checkout_for(
         &pool,
         first_user,
-        &[item(u, "2026-11-10", "2026-11-12", Some((d, "k0")), None)],
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "k0")),
+            None,
+        )],
     )
     .await
     .unwrap();
@@ -380,8 +401,8 @@ async fn crp0_concurrent_expiry_new_checkout(pool: PgPool) {
                 who,
                 &[item(
                     u,
-                    "2026-11-10",
-                    "2026-11-12",
+                    &dt("2026-11-10"),
+                    &dt("2026-11-12"),
                     Some((d, &format!("k{i}"))),
                     None,
                 )],
@@ -416,7 +437,13 @@ async fn crp0_session_state_matches_hold_state(pool: PgPool) {
     let s = checkout_for(
         &pool,
         who,
-        &[item(u, "2026-11-10", "2026-11-12", Some((d, "a")), None)],
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "a")),
+            None,
+        )],
     )
     .await
     .unwrap();

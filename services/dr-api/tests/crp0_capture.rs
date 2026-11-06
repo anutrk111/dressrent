@@ -20,8 +20,8 @@ async fn one_item_session(pool: &PgPool) -> (Uuid, Uuid, i64, Uuid, Uuid, Uuid) 
         who,
         &[item(
             u,
-            "2026-11-10",
-            "2026-11-12",
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
             Some((d, "home")),
             Some((p, "home")),
         )],
@@ -241,7 +241,13 @@ async fn crp0_capture_out_of_order_no_double_effect(pool: PgPool) {
     let session = checkout_for(
         &pool,
         who,
-        &[item(u, "2026-11-10", "2026-11-12", Some((d, "h")), None)],
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "h")),
+            None,
+        )],
     )
     .await
     .unwrap();
@@ -305,8 +311,8 @@ async fn crp0_late_capture_rechecks_pickup_and_delivery(pool: PgPool) {
             who,
             &[item(
                 u,
-                "2026-11-10",
-                "2026-11-12",
+                &dt("2026-11-10"),
+                &dt("2026-11-12"),
                 Some((d, "mine")),
                 Some((p, "mine")),
             )],
@@ -357,8 +363,8 @@ async fn crp0_late_capture_slot_full_refunds_all(pool: PgPool) {
         &pool,
         who,
         &[
-            item(a, "2026-11-10", "2026-11-12", None, None),
-            item(b, "2026-11-20", "2026-11-22", None, None),
+            item(a, &dt("2026-11-10"), &dt("2026-11-12"), None, None),
+            item(b, &dt("2026-11-20"), &dt("2026-11-22"), None, None),
         ],
     )
     .await;
@@ -368,7 +374,7 @@ async fn crp0_late_capture_slot_full_refunds_all(pool: PgPool) {
     checkout_for(
         &pool,
         user(&pool).await,
-        &[item(b, "2026-11-21", "2026-11-23", None, None)],
+        &[item(b, &dt("2026-11-21"), &dt("2026-11-23"), None, None)],
     )
     .await
     .unwrap();
@@ -404,8 +410,8 @@ async fn crp0_multi_owner_multi_date_one_payment(pool: PgPool) {
         &pool,
         who,
         &[
-            item(a, "2026-11-10", "2026-11-12", None, None),
-            item(b, "2026-12-20", "2026-12-23", None, None),
+            item(a, &dt("2026-11-10"), &dt("2026-11-12"), None, None),
+            item(b, &dt("2026-11-27"), &dt("2026-11-30"), None, None),
         ],
     )
     .await;
@@ -436,9 +442,12 @@ async fn crp0_multi_owner_multi_date_one_payment(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(ra.contains("2026-11-10") && !ra.contains("2026-12"), "{ra}");
     assert!(
-        rb.contains("2026-12-20") && rb.contains("2026-12-23"),
+        ra.contains(&dt("2026-11-10")) && !ra.contains(&dt("2026-11-27")),
+        "{ra}"
+    );
+    assert!(
+        rb.contains(&dt("2026-11-27")) && rb.contains(&dt("2026-11-30")),
         "{rb}"
     );
     assert_system_invariants(&pool).await;

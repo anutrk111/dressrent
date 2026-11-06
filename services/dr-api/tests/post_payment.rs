@@ -203,12 +203,13 @@ async fn order_flow(
             .fetch_one(pool)
             .await
             .unwrap();
+    common::seed_pincode(pool).await;
     let (_, q) = call(
         app,
         "POST",
         "/api/v1/quotes",
         Some(token),
-        &json!({"items":[{"unit_id":unit,"rental_start":"2026-11-10T00:00:00Z","rental_end":"2026-11-12T00:00:00Z","delivery_slot_id":slot,"delivery_visit_key":"addr-1"}]}).to_string(),
+        &json!({"items":[{"unit_id":unit,"rental_start":format!("{}T00:00:00Z", common::dt("2026-11-10")),"rental_end":format!("{}T00:00:00Z", common::dt("2026-11-12")),"delivery_slot_id":slot,"delivery_visit_key":"addr-1","delivery_pincode":common::TEST_PINCODE}]}).to_string(),
     )
     .await;
     let (_, cs) = call(
@@ -371,7 +372,7 @@ async fn p5_reschedule(pool: PgPool) {
         "POST",
         &format!("/api/v1/order-items/{item}/reschedule"),
         Some(&token),
-        &json!({"rental_start":"2026-11-15T00:00:00Z","rental_end":"2026-11-17T00:00:00Z"})
+        &json!({"rental_start":format!("{}T00:00:00Z", common::dt("2026-11-15")),"rental_end":format!("{}T00:00:00Z", common::dt("2026-11-17"))})
             .to_string(),
     )
     .await;
@@ -383,13 +384,15 @@ async fn p5_reschedule(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(range.0.contains("2026-11-15"));
+    assert!(range.0.contains(&common::dt("2026-11-15")));
     // Conflicting reschedule → 409, original allocation intact.
     // Competitor holds a disjoint range; rescheduling onto it must fail and
     // leave the original [15,17) allocation intact.
-    sqlx::query("INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id) VALUES ($1,tstzrange('2026-11-20','2026-11-22','[)'),NULL,'CONFIRMED','ORDER',$2)")
+    sqlx::query("INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id) VALUES ($1,tstzrange($3::timestamptz,$4::timestamptz,'[)'),NULL,'CONFIRMED','ORDER',$2)")
         .bind(unit)
         .bind(Uuid::new_v4())
+        .bind(common::dt("2026-11-20"))
+        .bind(common::dt("2026-11-22"))
         .execute(&pool)
         .await
         .unwrap();
@@ -398,15 +401,17 @@ async fn p5_reschedule(pool: PgPool) {
         "POST",
         &format!("/api/v1/order-items/{item}/reschedule"),
         Some(&token),
-        &json!({"rental_start":"2026-11-19T00:00:00Z","rental_end":"2026-11-21T00:00:00Z"})
+        &json!({"rental_start":format!("{}T00:00:00Z", common::dt("2026-11-19")),"rental_end":format!("{}T00:00:00Z", common::dt("2026-11-21"))})
             .to_string(),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
     let still: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM unit_occupancy WHERE unit_id=$1 AND state='CONFIRMED' AND occupied_range=tstzrange('2026-11-15','2026-11-17','[)')",
+        "SELECT count(*) FROM unit_occupancy WHERE unit_id=$1 AND state='CONFIRMED' AND occupied_range=tstzrange($2::timestamptz,$3::timestamptz,'[)')",
     )
     .bind(unit)
+    .bind(common::dt("2026-11-15"))
+    .bind(common::dt("2026-11-17"))
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -513,8 +518,8 @@ async fn p5_reschedule_race(pool: PgPool) {
                     .fetch_one(&pool)
                     .await
                     .unwrap(),
-                "2026-11-20",
-                &format!("2026-11-2{}", i + 2),
+                &common::dt("2026-11-20"),
+                &common::dt(&format!("2026-11-2{}", i + 2)),
             )
             .await
         }));

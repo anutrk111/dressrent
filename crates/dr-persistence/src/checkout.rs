@@ -33,6 +33,8 @@ pub enum CheckoutError {
     EventConflict,
     #[error("IDEMPOTENCY_CONFLICT")]
     IdempotencyConflict,
+    #[error("{0}")]
+    Policy(&'static str),
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -42,14 +44,119 @@ pub struct QuoteItem {
     pub rental_end: String,
     pub delivery_slot_id: Option<Uuid>,
     pub pickup_slot_id: Option<Uuid>,
+    /// Client label used only to group this customer's own items into one
+    /// physical visit; the server scopes it to the customer (O-04 PROPOSED).
     pub delivery_visit_key: Option<String>,
     pub pickup_visit_key: Option<String>,
+    /// Required with a delivery slot; checked against enabled pincodes (BR-32).
+    pub delivery_pincode: Option<String>,
 }
 
-pub const HOLD_SECS: i64 = 600;
+/// Provisional rounding policies (BR-22: admin-determined, not yet confirmed).
+/// Unknown values are refused instead of guessed.
+pub fn charge_periods(
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+    policy: &str,
+) -> Result<i64, CheckoutError> {
+    const DAY: i64 = 86_400;
+    let secs = (end - start).num_seconds();
+    if secs <= 0 {
+        return Err(CheckoutError::Policy("INVALID_RANGE"));
+    }
+    let periods = match policy {
+        "CEIL_DAY" => (secs + DAY - 1) / DAY,
+        "FLOOR_DAY" => secs / DAY,
+        "NEAREST_DAY" => (secs + DAY / 2) / DAY,
+        _ => return Err(CheckoutError::Policy("ROUNDING_POLICY_UNRESOLVED")),
+    };
+    Ok(periods.max(1))
+}
 
-/// Quote: per-unit terms lookup, price computed server-side (BR-23/27).
-/// Blocks while any item is unavailable.
+fn parse_instant(text: &str) -> Result<chrono::DateTime<chrono::Utc>, CheckoutError> {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .map_err(|_| CheckoutError::Policy("INVALID_RANGE"))
+}
+
+/// Server-scoped visit key: the same client label from two customers can never
+/// join one reservation (O-04 stays PROPOSED: one visit per customer address).
+fn server_visit_key(user: Uuid, kind: &str, slot: Uuid, client_key: &str) -> String {
+    let digest =
+        sha256(format!("{user}|{kind}|{slot}|{}", client_key.trim().to_lowercase()).as_bytes());
+    crate::crypto::to_hex(&digest[..16])
+}
+
+struct Policy {
+    revision: i32,
+    hold_secs: i64,
+    horizon_days: i64,
+    min_lead_minutes: i64,
+    max_rental_days: Option<i64>,
+    provisional: bool,
+}
+
+async fn load_policy<'e, E: sqlx::PgExecutor<'e>>(exec: E) -> Result<Policy, sqlx::Error> {
+    let r = sqlx::query(
+        "SELECT revision,hold_secs,horizon_days,min_lead_minutes,max_rental_days,provisional FROM booking_policy",
+    )
+    .fetch_one(exec)
+    .await?;
+    Ok(Policy {
+        revision: r.get("revision"),
+        hold_secs: r.get::<i32, _>("hold_secs") as i64,
+        horizon_days: r.get::<i32, _>("horizon_days") as i64,
+        min_lead_minutes: r.get::<i32, _>("min_lead_minutes") as i64,
+        max_rental_days: r.get::<Option<i32>, _>("max_rental_days").map(i64::from),
+        provisional: r.get("provisional"),
+    })
+}
+
+/// Booking-window and serviceability guards shared by quote and checkout.
+async fn check_window<'e, E: sqlx::PgExecutor<'e>>(
+    exec: E,
+    policy: &Policy,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+    pincode: Option<&str>,
+    needs_delivery: bool,
+) -> Result<(), CheckoutError> {
+    let now = chrono::Utc::now();
+    if end <= start {
+        return Err(CheckoutError::Policy("INVALID_RANGE"));
+    }
+    if start < now + chrono::Duration::minutes(policy.min_lead_minutes) {
+        return Err(CheckoutError::Policy("BELOW_MIN_LEAD_TIME"));
+    }
+    if start > now + chrono::Duration::days(policy.horizon_days) {
+        return Err(CheckoutError::Policy("OUTSIDE_BOOKING_HORIZON"));
+    }
+    if let Some(max) = policy.max_rental_days
+        && (end - start) > chrono::Duration::days(max)
+    {
+        return Err(CheckoutError::Policy("EXCEEDS_MAX_RENTAL"));
+    }
+    if needs_delivery {
+        let ok: bool =
+            match pincode {
+                Some(code) => sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM serviceable_pincodes WHERE pincode=$1 AND active)",
+                )
+                .bind(code)
+                .fetch_one(exec)
+                .await?,
+                None => false,
+            };
+        if !ok {
+            return Err(CheckoutError::Policy("PINCODE_NOT_SERVICEABLE"));
+        }
+    }
+    Ok(())
+}
+
+/// Quote (BR-22..25/32, server-priced): per-item exact elapsed duration under
+/// the listing's rounding policy, window/serviceability guards, and an
+/// immutable snapshot of terms + policy revisions (BR-48/63).
 pub async fn create_quote(
     pool: &PgPool,
     user: Uuid,
@@ -58,13 +165,28 @@ pub async fn create_quote(
     if items.is_empty() {
         return Err(CheckoutError::InvalidState);
     }
+    let mut seen = std::collections::HashSet::new();
+    if !items.iter().all(|i| seen.insert(i.unit_id)) {
+        return Err(CheckoutError::InvalidState); // duplicate unit in one quote
+    }
+    let policy = load_policy(pool).await?;
     let mut rent = 0i64;
     let mut deposit = 0i64;
     let mut priced = Vec::new();
     for item in items {
-        // Latest terms for the unit's listing.
+        let start = parse_instant(&item.rental_start)?;
+        let end = parse_instant(&item.rental_end)?;
+        check_window(
+            pool,
+            &policy,
+            start,
+            end,
+            item.delivery_pincode.as_deref(),
+            item.delivery_slot_id.is_some(),
+        )
+        .await?;
         let row = sqlx::query(
-            "SELECT t.rent_paise,t.deposit_paise FROM garment_units u JOIN variants v ON v.id=u.variant_id JOIN listing_terms t ON t.listing_id=v.listing_id JOIN listings l ON l.id=t.listing_id AND l.publication_state='ACTIVE' WHERE u.id=$1 ORDER BY t.revision DESC LIMIT 1",
+            "SELECT t.revision,t.rent_paise,t.deposit_paise,t.rounding_policy FROM garment_units u JOIN variants v ON v.id=u.variant_id JOIN listing_terms t ON t.listing_id=v.listing_id JOIN listings l ON l.id=t.listing_id AND l.publication_state='ACTIVE' WHERE u.id=$1 ORDER BY t.revision DESC LIMIT 1",
         )
         .bind(item.unit_id)
         .fetch_optional(pool)
@@ -76,19 +198,32 @@ pub async fn create_quote(
         {
             return Err(CheckoutError::UnitConflict);
         }
-        let days = days_between(&item.rental_start, &item.rental_end).max(1);
-        rent += row.get::<i64, _>("rent_paise") * days;
-        deposit += row.get::<i64, _>("deposit_paise");
+        let rounding: String = row.get("rounding_policy");
+        let periods = charge_periods(start, end, &rounding)?;
+        let item_rent = row.get::<i64, _>("rent_paise") * periods;
+        let item_deposit = row.get::<i64, _>("deposit_paise");
+        rent += item_rent;
+        deposit += item_deposit;
+        let key = |kind: &str, slot: Option<Uuid>, client: &Option<String>| match (slot, client) {
+            (Some(s), Some(c)) => Some(server_visit_key(user, kind, s, c)),
+            _ => None,
+        };
         priced.push(serde_json::json!({
             "unit_id": item.unit_id,
             "rental_start": item.rental_start,
             "rental_end": item.rental_end,
             "delivery_slot_id": item.delivery_slot_id,
             "pickup_slot_id": item.pickup_slot_id,
-            "delivery_visit_key": item.delivery_visit_key,
-            "pickup_visit_key": item.pickup_visit_key,
-            "rent_paise": row.get::<i64,_>("rent_paise") * days,
-            "deposit_paise": row.get::<i64,_>("deposit_paise"),
+            "delivery_visit_key": key("DELIVERY", item.delivery_slot_id, &item.delivery_visit_key),
+            "pickup_visit_key": key("PICKUP", item.pickup_slot_id, &item.pickup_visit_key),
+            "delivery_pincode": item.delivery_pincode,
+            "term_revision": row.get::<i32, _>("revision"),
+            "rounding_policy": rounding,
+            "periods": periods,
+            "policy_revision": policy.revision,
+            "policy_provisional": policy.provisional,
+            "rent_paise": item_rent,
+            "deposit_paise": item_deposit,
         }));
     }
     sqlx::query_scalar(
@@ -103,27 +238,21 @@ pub async fn create_quote(
     .map_err(CheckoutError::Database)
 }
 
-fn days_between(start: &str, end: &str) -> i64 {
-    let start = chrono::NaiveDate::parse_from_str(&start[..10.min(start.len())], "%Y-%m-%d").ok();
-    let end = chrono::NaiveDate::parse_from_str(&end[..10.min(end.len())], "%Y-%m-%d").ok();
-    match (start, end) {
-        (Some(s), Some(e)) => (e - s).num_days().max(1),
-        _ => 1,
-    }
-}
-
-/// Atomic checkout hold (docs/10 9.1): units + visit-keyed capacity inside one
-/// transaction; the session row carries hold_expires_at for capture validation.
+/// Atomic checkout hold (docs/10 9.1). Inside ONE transaction: lock the quote,
+/// re-verify every item against CURRENT terms/commitment/window/pincode (a
+/// changed term requires a fresh accepted quote, BR-30/63), then create the
+/// session and all holds. Hold length comes from policy (BR-27).
 pub async fn create_checkout(
     pool: &PgPool,
     user: Uuid,
     quote: Uuid,
     agreement: Uuid,
 ) -> Result<Uuid, CheckoutError> {
+    let mut tx = pool.begin().await?;
     let row =
         sqlx::query("SELECT items,user_id FROM quotes WHERE id=$1 AND expires_at>now() FOR UPDATE")
             .bind(quote)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await?
             .ok_or(CheckoutError::NotFound)?;
     if row.get::<Uuid, _>("user_id") != user {
@@ -132,8 +261,59 @@ pub async fn create_checkout(
     let items: Vec<serde_json::Value> =
         serde_json::from_value(row.get::<serde_json::Value, _>("items"))
             .map_err(|_| CheckoutError::InvalidState)?;
+    let agreement_ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM agreement_versions WHERE id=$1 AND kind='CUSTOMER')",
+    )
+    .bind(agreement)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !agreement_ok {
+        return Err(CheckoutError::InvalidState);
+    }
+    availability::expire_stale(&mut tx).await.map_err(db_err)?;
+    let policy = load_policy(&mut *tx).await?;
     let mut slots: Vec<(Uuid, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for item in &items {
+        let unit: Uuid = item["unit_id"]
+            .as_str()
+            .and_then(|s| s.parse().ok())
+            .ok_or(CheckoutError::InvalidState)?;
+        if !seen.insert(unit) {
+            return Err(CheckoutError::InvalidState);
+        }
+        let start = parse_instant(item["rental_start"].as_str().unwrap_or_default())?;
+        let end = parse_instant(item["rental_end"].as_str().unwrap_or_default())?;
+        check_window(
+            &mut *tx,
+            &policy,
+            start,
+            end,
+            item["delivery_pincode"].as_str(),
+            item["delivery_slot_id"].as_str().is_some(),
+        )
+        .await?;
+        // Current terms must equal the accepted snapshot, and the listing must
+        // still be ACTIVE with a commitment covering the whole rental.
+        let current = sqlx::query(
+            "SELECT t.revision,t.rent_paise,t.deposit_paise,t.rounding_policy,EXISTS(SELECT 1 FROM listing_commitments c WHERE c.listing_id=l.id AND c.state='ACTIVE' AND c.start_at<=$2::timestamptz AND c.end_at>=$3::timestamptz) AS committed FROM garment_units u JOIN variants v ON v.id=u.variant_id JOIN listings l ON l.id=v.listing_id AND l.publication_state='ACTIVE' JOIN listing_terms t ON t.listing_id=l.id WHERE u.id=$1 ORDER BY t.revision DESC LIMIT 1",
+        )
+        .bind(unit)
+        .bind(item["rental_start"].as_str().unwrap_or_default())
+        .bind(item["rental_end"].as_str().unwrap_or_default())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(CheckoutError::Policy("QUOTE_STALE"))?;
+        let periods = charge_periods(start, end, &current.get::<String, _>("rounding_policy"))?;
+        let unchanged = i64::from(current.get::<i32, _>("revision"))
+            == item["term_revision"].as_i64().unwrap_or(-1)
+            && current.get::<i64, _>("rent_paise") * periods
+                == item["rent_paise"].as_i64().unwrap_or(-1)
+            && current.get::<i64, _>("deposit_paise")
+                == item["deposit_paise"].as_i64().unwrap_or(-1);
+        if !unchanged || !current.get::<bool, _>("committed") {
+            return Err(CheckoutError::Policy("QUOTE_STALE"));
+        }
         for (slot_key, visit_key) in [
             ("delivery_slot_id", "delivery_visit_key"),
             ("pickup_slot_id", "pickup_visit_key"),
@@ -147,9 +327,6 @@ pub async fn create_checkout(
         }
     }
     let session = Uuid::new_v4();
-    // TX-01: session + all holds in ONE transaction; per-item ranges (INV-04).
-    let mut tx = pool.begin().await?;
-    availability::expire_stale(&mut tx).await.map_err(db_err)?;
     let occupied: Vec<(Uuid, String)> = items
         .iter()
         .filter_map(|i| {
@@ -159,12 +336,6 @@ pub async fn create_checkout(
                 .map(|u: Uuid| (u, item_range(i)))
         })
         .collect();
-    let mut seen = std::collections::HashSet::new();
-    for (u, _) in &occupied {
-        if !seen.insert(u) {
-            return Err(CheckoutError::InvalidState); // duplicate unit in quote
-        }
-    }
     sqlx::query(
         "INSERT INTO checkout_sessions (id,user_id,quote_id,agreement_version_id,state,hold_expires_at) VALUES ($1,$2,$3,$4,'HELD',now()+make_interval(secs=>$5))",
     )
@@ -172,10 +343,10 @@ pub async fn create_checkout(
     .bind(user)
     .bind(quote)
     .bind(agreement)
-    .bind(HOLD_SECS)
+    .bind(policy.hold_secs as f64)
     .execute(&mut *tx)
     .await?;
-    availability::hold_resources_tx(&mut tx, &occupied, &slots, session, HOLD_SECS)
+    availability::hold_resources_tx(&mut tx, &occupied, &slots, session, policy.hold_secs)
         .await
         .map_err(map_availability)?;
     tx.commit().await?;
@@ -593,7 +764,7 @@ pub async fn process_capture(
         let rent = item["rent_paise"].as_i64().unwrap_or(0);
         let deposit = item["deposit_paise"].as_i64().unwrap_or(0);
         let item_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO order_items (order_id,unit_id,delivery_visit_id,pickup_visit_id,rental_range,occupied_range,rent_paise,deposit_paise) VALUES ($1,$2,$3,$4,$5::tstzrange,$5::tstzrange,$6,$7) RETURNING id",
+            "INSERT INTO order_items (order_id,unit_id,delivery_visit_id,pickup_visit_id,rental_range,occupied_range,rent_paise,deposit_paise,term_revision) VALUES ($1,$2,$3,$4,$5::tstzrange,$5::tstzrange,$6,$7,$8) RETURNING id",
         )
         .bind(order)
         .bind(unit)
@@ -602,6 +773,7 @@ pub async fn process_capture(
         .bind(item_range(item))
         .bind(rent)
         .bind(deposit)
+        .bind(item["term_revision"].as_i64().unwrap_or(1) as i32)
         .fetch_one(&mut *tx)
         .await?;
         rent_total += rent;

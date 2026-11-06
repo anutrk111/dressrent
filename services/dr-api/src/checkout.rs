@@ -32,6 +32,14 @@ fn map(e: CheckoutError, id: RequestId) -> Response {
         CheckoutError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
         CheckoutError::PaymentMismatch => err("PAYMENT_MISMATCH", StatusCode::CONFLICT, id),
         CheckoutError::InvalidEvent => err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id),
+        CheckoutError::Policy(code) => {
+            let status = if code == "QUOTE_STALE" {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::UNPROCESSABLE_ENTITY
+            };
+            err(code, status, id)
+        }
         CheckoutError::EventConflict => err("EVENT_CONFLICT", StatusCode::CONFLICT, id),
         CheckoutError::IdempotencyConflict => err("IDEMPOTENCY_CONFLICT", StatusCode::CONFLICT, id),
         CheckoutError::Database(_) => {
@@ -54,6 +62,7 @@ pub struct QuoteItemBody {
     pub pickup_slot_id: Option<Uuid>,
     pub delivery_visit_key: Option<String>,
     pub pickup_visit_key: Option<String>,
+    pub delivery_pincode: Option<String>,
 }
 #[derive(Deserialize, ToSchema)]
 pub struct QuoteRequest {
@@ -132,6 +141,7 @@ pub async fn create_quote(
             pickup_slot_id: i.pickup_slot_id,
             delivery_visit_key: i.delivery_visit_key.clone(),
             pickup_visit_key: i.pickup_visit_key.clone(),
+            delivery_pincode: i.delivery_pincode.clone(),
         })
         .collect();
     match checkout::create_quote(&state.pool, user.0, &items).await {
@@ -157,7 +167,7 @@ pub async fn create_checkout(
     match checkout::create_checkout(&state.pool, user.0, body.quote_id, body.agreement_id).await {
         Ok(session) => Json(CheckoutResponse {
             checkout_session_id: session,
-            hold_expires_at: format!("{}s", checkout::HOLD_SECS),
+            hold_expires_at: "per booking policy".into(),
             request_id: id.0,
         })
         .into_response(),
