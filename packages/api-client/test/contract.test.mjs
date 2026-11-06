@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const schema = JSON.parse(readFileSync(new URL('../../../contracts/openapi.json', import.meta.url)));
 const paths = Object.keys(schema.paths).sort();
-test('contract exposes the P5 surface only', () => {
+test('contract exposes the P6 surface only', () => {
   assert.deepEqual(paths, [
     '/api/v1/auth/admin-factor',
     '/api/v1/auth/otp/request',
@@ -13,6 +13,8 @@ test('contract exposes the P5 surface only', () => {
     '/api/v1/catalog',
     '/api/v1/checkout-sessions',
     '/api/v1/checkout-sessions/{id}/payment-orders',
+    '/api/v1/cleaning-jobs',
+    '/api/v1/cleaning-jobs/{id}/return',
     '/api/v1/identity-submissions/{id}/decisions',
     '/api/v1/integrations/payments/webhook',
     '/api/v1/listing-applications',
@@ -35,8 +37,11 @@ test('contract exposes the P5 surface only', () => {
     '/api/v1/partner-applications/{id}/decisions',
     '/api/v1/payments/{id}/refunds',
     '/api/v1/quotes',
+    '/api/v1/staff-tasks',
+    '/api/v1/staff-tasks/{id}/complete',
     '/api/v1/units/{id}/availability',
     '/api/v1/units/{id}/blocks',
+    '/api/v1/units/{id}/custody',
     '/healthz',
     '/readyz'
   ]);

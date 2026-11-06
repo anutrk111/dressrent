@@ -1,0 +1,175 @@
+use crate::{
+    ApiError, AppState, RequestId,
+    access::{AuthUser, require_permission},
+};
+use axum::{
+    Extension, Json,
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use dr_persistence::ops::{self, OpsError};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+fn err(code: &str, status: StatusCode, id: RequestId) -> Response {
+    ApiError::response(code, status, id)
+}
+fn map(e: OpsError, id: RequestId) -> Response {
+    match e {
+        OpsError::NotFound => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        OpsError::Forbidden => err("FORBIDDEN", StatusCode::FORBIDDEN, id),
+        OpsError::InvalidTransition => err("INVALID_TRANSITION", StatusCode::CONFLICT, id),
+        OpsError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+        OpsError::Database(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct TaskRequest {
+    pub kind: String,
+    pub order_item_id: Option<Uuid>,
+    pub unit_id: Option<Uuid>,
+    pub visit_id: Option<Uuid>,
+    pub assigned_to: Uuid,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct TaskCompleteRequest {
+    pub to_custody: String,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct CleaningRequest {
+    pub cleaner_name: String,
+    pub unit_ids: Vec<Uuid>,
+}
+#[derive(Serialize, ToSchema)]
+pub struct TaskResponse {
+    pub task_id: Uuid,
+    pub request_id: Uuid,
+}
+#[derive(Serialize, ToSchema)]
+pub struct CustodyEventView {
+    pub from_custody: String,
+    pub to_custody: String,
+    pub actor_id: Uuid,
+}
+#[derive(Serialize, ToSchema)]
+pub struct CustodyChainResponse {
+    pub events: Vec<CustodyEventView>,
+    pub request_id: Uuid,
+}
+
+#[utoipa::path(post, path = "/api/v1/staff-tasks", request_body = TaskRequest, responses((status = 200, body = TaskResponse)))]
+pub async fn assign_task(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<TaskRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match ops::assign_task(
+        &state.pool,
+        user.0,
+        &body.kind,
+        body.order_item_id,
+        body.unit_id,
+        body.visit_id,
+        body.assigned_to,
+    )
+    .await
+    {
+        Ok(task) => Json(TaskResponse {
+            task_id: task,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/staff-tasks/{id}/complete", request_body = TaskCompleteRequest)]
+pub async fn complete_task(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(task): Path<Uuid>,
+    Json(body): Json<TaskCompleteRequest>,
+) -> Response {
+    match ops::complete_task(&state.pool, task, user.0, &body.to_custody).await {
+        Ok(()) => Json(serde_json::json!({"task_id":task,"completed":true,"request_id":id.0}))
+            .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/cleaning-jobs", request_body = CleaningRequest)]
+pub async fn dispatch_cleaning(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<CleaningRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match ops::dispatch_cleaning(&state.pool, user.0, &body.cleaner_name, &body.unit_ids).await {
+        Ok(job) => Json(serde_json::json!({"job_id":job,"request_id":id.0})).into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/cleaning-jobs/{id}/return")]
+pub async fn return_cleaning(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(job): Path<Uuid>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.execute", None, None, id).await {
+        return r;
+    }
+    match ops::return_cleaning(&state.pool, job, user.0).await {
+        Ok(()) => Json(serde_json::json!({"job_id":job,"returned":true,"request_id":id.0}))
+            .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/units/{id}/custody", responses((status = 200, body = CustodyChainResponse)))]
+pub async fn custody_chain(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(unit): Path<Uuid>,
+) -> Response {
+    // Staff can view any unit's chain; partners see their own units.
+    let owned: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM garment_units u JOIN variants v ON v.id=u.variant_id JOIN listings l ON l.id=v.listing_id JOIN partner_profiles p ON p.id=l.partner_profile_id WHERE u.id=$1 AND p.owner_user_id=$2)",
+    )
+    .bind(unit)
+    .bind(user.0)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(false);
+    if !owned && let Err(r) = require_permission(&state, user, "order.view", None, None, id).await {
+        return r;
+    }
+    match ops::custody_chain(&state.pool, unit).await {
+        Ok(events) => Json(CustodyChainResponse {
+            events: events
+                .into_iter()
+                .map(|(from_custody, to_custody, actor_id)| CustodyEventView {
+                    from_custody,
+                    to_custody,
+                    actor_id,
+                })
+                .collect(),
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

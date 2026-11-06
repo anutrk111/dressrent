@@ -280,6 +280,34 @@
         }
       }
     },
+    "/api/v1/cleaning-jobs": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "dispatch_cleaning",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleaningRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/cleaning-jobs/{id}/return": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "return_cleaning",
+        "responses": {}
+      }
+    },
     "/api/v1/identity-submissions/{id}/decisions": {
       "post": {
         "tags": [
@@ -718,6 +746,55 @@
         }
       }
     },
+    "/api/v1/staff-tasks": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "assign_task",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-tasks/{id}/complete": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "complete_task",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
     "/api/v1/units/{id}/availability": {
       "get": {
         "tags": [
@@ -755,6 +832,26 @@
           "required": true
         },
         "responses": {}
+      }
+    },
+    "/api/v1/units/{id}/custody": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "custody_chain",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustodyChainResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/healthz": {
@@ -985,6 +1082,64 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "CleaningRequest": {
+        "type": "object",
+        "required": [
+          "cleaner_name",
+          "unit_ids"
+        ],
+        "properties": {
+          "cleaner_name": {
+            "type": "string"
+          },
+          "unit_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "CustodyChainResponse": {
+        "type": "object",
+        "required": [
+          "events",
+          "request_id"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustodyEventView"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CustodyEventView": {
+        "type": "object",
+        "required": [
+          "from_custody",
+          "to_custody",
+          "actor_id"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from_custody": {
+            "type": "string"
+          },
+          "to_custody": {
+            "type": "string"
           }
         }
       },
@@ -1479,6 +1634,71 @@
           },
           "rental_start": {
             "type": "string"
+          }
+        }
+      },
+      "TaskCompleteRequest": {
+        "type": "object",
+        "required": [
+          "to_custody"
+        ],
+        "properties": {
+          "to_custody": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "assigned_to"
+        ],
+        "properties": {
+          "assigned_to": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "order_item_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "unit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "visit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "TaskResponse": {
+        "type": "object",
+        "required": [
+          "task_id",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

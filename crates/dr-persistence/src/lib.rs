@@ -5,6 +5,7 @@ pub mod checkout;
 pub mod crypto;
 pub mod identity;
 pub mod media;
+pub mod ops;
 pub mod order_ops;
 
 use serde_json::Value;

@@ -5,6 +5,7 @@ pub mod boutiques;
 pub mod catalog;
 pub mod checkout;
 pub mod media;
+pub mod ops;
 pub mod token;
 
 use axum::{
@@ -234,7 +235,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/order-items/{id}/cancel",
             post(checkout::cancel_item),
-        );
+        )
+        .route("/api/v1/staff-tasks", post(ops::assign_task))
+        .route(
+            "/api/v1/staff-tasks/{id}/complete",
+            post(ops::complete_task),
+        )
+        .route("/api/v1/cleaning-jobs", post(ops::dispatch_cleaning))
+        .route(
+            "/api/v1/cleaning-jobs/{id}/return",
+            post(ops::return_cleaning),
+        )
+        .route("/api/v1/units/{id}/custody", get(ops::custody_chain));
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
     router
@@ -320,7 +332,12 @@ async fn echo(
         checkout::get_order,
         checkout::request_refund,
         checkout::reschedule_item,
-        checkout::cancel_item
+        checkout::cancel_item,
+        ops::assign_task,
+        ops::complete_task,
+        ops::dispatch_cleaning,
+        ops::return_cleaning,
+        ops::custody_chain
     ),
     components(schemas(
         Health,
@@ -358,7 +375,13 @@ async fn echo(
         checkout::CheckoutResponse,
         checkout::PaymentOrderResponse,
         checkout::OrderResponse,
-        checkout::RescheduleRequest
+        checkout::RescheduleRequest,
+        ops::TaskRequest,
+        ops::TaskCompleteRequest,
+        ops::CleaningRequest,
+        ops::TaskResponse,
+        ops::CustodyEventView,
+        ops::CustodyChainResponse
     ))
 )]
 pub struct ApiDoc;

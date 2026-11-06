@@ -132,6 +132,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cleaning-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dispatch_cleaning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cleaning-jobs/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["return_cleaning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/identity-submissions/{id}/decisions": {
         parameters: {
             query?: never;
@@ -500,6 +532,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["assign_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-tasks/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["complete_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/units/{id}/availability": {
         parameters: {
             query?: never;
@@ -526,6 +590,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["create_block"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/units/{id}/custody": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["custody_chain"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -625,6 +705,21 @@ export interface components {
             hold_expires_at: string;
             /** Format: uuid */
             request_id: string;
+        };
+        CleaningRequest: {
+            cleaner_name: string;
+            unit_ids: string[];
+        };
+        CustodyChainResponse: {
+            events: components["schemas"]["CustodyEventView"][];
+            /** Format: uuid */
+            request_id: string;
+        };
+        CustodyEventView: {
+            /** Format: uuid */
+            actor_id: string;
+            from_custody: string;
+            to_custody: string;
         };
         Decision: {
             decision: string;
@@ -772,6 +867,26 @@ export interface components {
         RescheduleRequest: {
             rental_end: string;
             rental_start: string;
+        };
+        TaskCompleteRequest: {
+            to_custody: string;
+        };
+        TaskRequest: {
+            /** Format: uuid */
+            assigned_to: string;
+            kind: string;
+            /** Format: uuid */
+            order_item_id?: string | null;
+            /** Format: uuid */
+            unit_id?: string | null;
+            /** Format: uuid */
+            visit_id?: string | null;
+        };
+        TaskResponse: {
+            /** Format: uuid */
+            request_id: string;
+            /** Format: uuid */
+            task_id: string;
         };
         TokenResponse: {
             access_token: string;
@@ -1027,6 +1142,30 @@ export interface operations {
                 };
             };
         };
+    };
+    dispatch_cleaning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CleaningRequest"];
+            };
+        };
+        responses: never;
+    };
+    return_cleaning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: never;
     };
     decide_identity: {
         parameters: {
@@ -1382,6 +1521,43 @@ export interface operations {
             };
         };
     };
+    assign_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskResponse"];
+                };
+            };
+        };
+    };
+    complete_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCompleteRequest"];
+            };
+        };
+        responses: never;
+    };
     check_availability: {
         parameters: {
             query?: never;
@@ -1414,6 +1590,25 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    custody_chain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustodyChainResponse"];
+                };
+            };
+        };
     };
     health: {
         parameters: {
