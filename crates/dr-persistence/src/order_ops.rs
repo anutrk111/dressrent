@@ -235,32 +235,57 @@ pub async fn cancel_item(pool: &PgPool, item: Uuid, actor: Uuid) -> Result<(), O
     .bind(session)
     .execute(&mut *tx)
     .await?;
-    // Decrement visit refcounts; free capacity only when the last item leaves.
+    // Visits: this item stops referencing its visits. A session's reference to
+    // the shared physical visit is dropped only when none of ITS other active
+    // items still use it; slot capacity is freed only when the last reference
+    // from any session leaves (drop_ref_tx owns the counters).
     for col in ["delivery_visit_id", "pickup_visit_id"] {
-        if let Some(visit) = row.get::<Option<Uuid>, _>(col) {
-            let left: i32 = sqlx::query_scalar(
-                "UPDATE visits SET item_refcount=item_refcount-1 WHERE id=$1 RETURNING item_refcount",
-            )
-            .bind(visit)
-            .fetch_one(&mut *tx)
-            .await?;
-            if left == 0 {
-                let slot: Uuid = sqlx::query_scalar(
-                    "UPDATE visits SET state='CANCELLED' WHERE id=$1 RETURNING slot_id",
-                )
+        let Some(visit) = row.get::<Option<Uuid>, _>(col) else {
+            continue;
+        };
+        let (slot, key): (Uuid, String) =
+            sqlx::query_as("SELECT slot_id,address_key FROM visits WHERE id=$1 FOR UPDATE")
                 .bind(visit)
                 .fetch_one(&mut *tx)
                 .await?;
-                sqlx::query("UPDATE capacity_reservations SET state='RELEASED' WHERE holder_id=$1 AND state='CONFIRMED' AND slot_id=$2")
-                    .bind(session)
-                    .bind(slot)
-                    .execute(&mut *tx)
-                    .await?;
-                sqlx::query("UPDATE slot_instances SET confirmed_count=GREATEST(confirmed_count-1,0) WHERE id=$1")
-                    .bind(slot)
-                    .execute(&mut *tx)
-                    .await?;
+        let left: i32 = sqlx::query_scalar(
+            "UPDATE visits SET item_refcount=item_refcount-1 WHERE id=$1 AND item_refcount>0 RETURNING item_refcount",
+        )
+        .bind(visit)
+        .fetch_one(&mut *tx)
+        .await?;
+        let session_still_uses: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM order_items WHERE order_id=$1 AND id<>$2 AND state<>'CANCELLED' AND (delivery_visit_id=$3 OR pickup_visit_id=$3)",
+        )
+        .bind(row.get::<Uuid, _>("oid"))
+        .bind(item)
+        .bind(visit)
+        .fetch_one(&mut *tx)
+        .await?;
+        if session_still_uses == 0 {
+            let reservation: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM capacity_reservations WHERE slot_id=$1 AND visit_key=$2 AND state IN ('HELD','CONFIRMED')",
+            )
+            .bind(slot)
+            .bind(&key)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(reservation) = reservation {
+                crate::availability::drop_ref_tx(&mut tx, reservation, session, "RELEASED")
+                    .await
+                    .map_err(|e| match e {
+                        crate::availability::AvailabilityError::Database(e) => {
+                            OrderOpsError::Database(e)
+                        }
+                        _ => OrderOpsError::InvalidState,
+                    })?;
             }
+        }
+        if left == 0 {
+            sqlx::query("UPDATE visits SET state='CANCELLED' WHERE id=$1")
+                .bind(visit)
+                .execute(&mut *tx)
+                .await?;
         }
     }
     let amount: i64 = row.get::<i64, _>("rent_paise") + row.get::<i64, _>("deposit_paise");

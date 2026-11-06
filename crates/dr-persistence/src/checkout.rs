@@ -145,7 +145,10 @@ pub async fn create_checkout(
     let occupied: Vec<(Uuid, String)> = items
         .iter()
         .filter_map(|i| {
-            i["unit_id"].as_str().and_then(|s| s.parse().ok()).map(|u: Uuid| (u, item_range(i)))
+            i["unit_id"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+                .map(|u: Uuid| (u, item_range(i)))
         })
         .collect();
     let mut seen = std::collections::HashSet::new();
