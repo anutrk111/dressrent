@@ -11,5 +11,6 @@ case "${1:-}" in
   P6) python3 scripts/verify-p6.py ;;
   P7) python3 scripts/verify-p7.py ;;
   P8) python3 scripts/verify-p8.py ;;
-  *) echo "Only P0–P8 are implemented. Later phase gates remain in docs/10." >&2; exit 2 ;;
+  P9) python3 scripts/verify-p9.py ;;
+  *) echo "Only P0–P9 are implemented. Later phase gates remain in docs/10." >&2; exit 2 ;;
 esac
