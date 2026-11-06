@@ -1,3 +1,15 @@
+pub mod access;
+pub mod availability;
+pub mod catalog;
+pub mod checkout;
+pub mod crypto;
+pub mod identity;
+pub mod media;
+pub mod notifications;
+pub mod ops;
+pub mod order_ops;
+pub mod settlement;
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};

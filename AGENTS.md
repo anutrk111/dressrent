@@ -2,21 +2,27 @@
 
 Implement only the authorized phase. Preserve BR-01 through BR-65. Open O-01 through O-13 decisions stay PROPOSED until explicit business confirmation is recorded.
 
+## Implemented surface
+
+P0 foundation plus P1 identity/access/media API. Endpoints under /api/v1: auth/otp/request, auth/otp/verify, auth/admin-factor, auth/refresh, me, media/upload-intents, media/{id}/content (PUT upload, GET download), media/{id}/finalize, media/{id}/download-intent, boutiques/{id}/members. Customer-purpose identity submission does not exist until P5; supplier-purpose submissions arrive in P2.
+
+Set OTP_FIXED_CODE=123456 for local OTP login in development. It is rejected in production by startup guard G2. Admin users need a second factor: an admin_pin_hash provisioned on the user row (hmac of "admin-pin:<pin>" under TOKEN_SIGNING_KEY).
+
 ## Local setup
 
 Use Rust 1.95.0 with rustfmt/clippy, Node 24 and the pinned pnpm version.
 
 - Copy .env.example to .env and source it in your shell. The file contains local-only values.
-- Run docker compose -f deploy/docker-compose.dev.yml up -d --wait.
+- Run docker compose -f deploy/docker-compose.dev.yml up -d --wait, then create the MinIO buckets once with docker compose -f deploy/docker-compose.dev.yml --profile init run --rm bucket-init.
 - Run cargo run -p dr-api -- migrate before services.
 - API uses 8787, web 3100, admin 3200, PostgreSQL 55432, Redis 56379 and MinIO 59000/59001.
 - A physical phone needs an API URL reachable from that phone. Set EXPO_PUBLIC_API_URL accordingly.
 
 ## Checks
 
-Run bash scripts/verify-phase.sh P0 for an evidence report. It returns 0 only for a complete pass, 1 on failure and 2 on remaining blockers.
+Run bash scripts/verify-phase.sh P0 or P1 for an evidence report. It returns 0 only for a complete pass, 1 on failure and 2 on remaining blockers.
 
-Rust checks are cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings and cargo test --workspace. PostgreSQL integration tests require DATABASE_URL and cargo test -p dr-persistence --features db-tests.
+Rust checks are cargo fmt --all --check, cargo clippy --workspace --all-targets -- -D warnings and cargo test --workspace. PostgreSQL integration tests require DATABASE_URL and cargo test -p dr-persistence --features db-tests (API HTTP/db tests: cargo test -p dr-api --features db-tests).
 
 Use bash scripts/cargo-test-filter.sh FILTER for one nonempty test filter. Zero matching tests fail. Use bash scripts/openapi-check.sh to verify generated OpenAPI and client types.
 

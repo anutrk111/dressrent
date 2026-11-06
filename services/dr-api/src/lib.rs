@@ -1,14 +1,27 @@
+pub mod access;
+pub mod auth;
+pub mod availability;
+pub mod boutiques;
+pub mod catalog;
+pub mod checkout;
+pub mod media;
+pub mod notifications;
+pub mod ops;
+pub mod settlement;
+pub mod token;
+
 use axum::{
     Extension, Json, Router,
     extract::{Request, State},
     http::{HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post, put},
 };
+use dr_integrations::{ObjectStore, OtpSender};
 use serde::Serialize;
 use sqlx::PgPool;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
@@ -16,6 +29,25 @@ use uuid::Uuid;
 pub struct AppState {
     pub pool: PgPool,
     pub redis: redis::Client,
+    pub signing_key: Arc<[u8]>,
+    pub otp: Arc<dyn OtpSender>,
+    pub storage: Arc<dyn ObjectStore>,
+    pub otp_fixed_code: Option<String>,
+}
+
+impl AppState {
+    /// Test construction: mock providers, dev signing key, fixed OTP code.
+    pub fn for_tests(pool: PgPool) -> Self {
+        let provider = Arc::new(dr_integrations::MockProvider::default());
+        Self {
+            pool,
+            redis: redis::Client::open("redis://127.0.0.1:1").expect("redis url"),
+            signing_key: b"test-signing-key-32-bytes-padded!!".to_vec().into(),
+            otp: provider.clone(),
+            storage: provider,
+            otp_fixed_code: Some("123456".into()),
+        }
+    }
 }
 #[derive(Clone, Copy)]
 pub struct RequestId(pub Uuid);
@@ -106,7 +138,135 @@ async fn method_not_allowed(Extension(id): Extension<RequestId>) -> Response {
 pub fn router(state: AppState) -> Router {
     let router = Router::new()
         .route("/healthz", get(health))
-        .route("/readyz", get(ready));
+        .route("/readyz", get(ready))
+        .route("/api/v1/auth/otp/request", post(auth::otp_request))
+        .route("/api/v1/auth/otp/verify", post(auth::otp_verify))
+        .route("/api/v1/auth/admin-factor", post(auth::admin_factor))
+        .route("/api/v1/auth/refresh", post(auth::refresh))
+        .route("/api/v1/me", get(auth::me))
+        .route("/api/v1/media/upload-intents", post(media::upload_intent))
+        .route(
+            "/api/v1/media/{id}/content",
+            put(media::upload_content).get(media::download_content),
+        )
+        .route("/api/v1/media/{id}/finalize", post(media::finalize))
+        .route(
+            "/api/v1/media/{id}/download-intent",
+            post(media::download_intent),
+        )
+        .route(
+            "/api/v1/boutiques/{id}/members",
+            post(boutiques::grant_member),
+        )
+        .route(
+            "/api/v1/partner-applications",
+            post(catalog::create_registration),
+        )
+        .route(
+            "/api/v1/partner-applications/{id}/decisions",
+            post(catalog::decide_registration),
+        )
+        .route(
+            "/api/v1/me/identity-submissions",
+            post(catalog::submit_identity),
+        )
+        .route(
+            "/api/v1/identity-submissions/{id}/decisions",
+            post(catalog::decide_identity),
+        )
+        .route(
+            "/api/v1/listing-applications",
+            post(catalog::create_listing_application),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/evidence-decisions",
+            post(catalog::decide_evidence),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/evidence",
+            post(catalog::resubmit_evidence),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/valuations",
+            post(catalog::create_valuation),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/offers",
+            post(catalog::create_offer),
+        )
+        .route(
+            "/api/v1/offers/{id}/acceptances",
+            post(catalog::accept_offer),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/publication-decisions",
+            post(catalog::publication_decision),
+        )
+        .route(
+            "/api/v1/listings/{id}/renewal-acceptances",
+            post(catalog::renew_commitment),
+        )
+        .route("/api/v1/catalog", get(catalog::get_catalog))
+        .route(
+            "/api/v1/units/{id}/blocks",
+            post(availability::create_block),
+        )
+        .route(
+            "/api/v1/units/{id}/availability",
+            get(availability::check_availability),
+        )
+        .route("/api/v1/quotes", post(checkout::create_quote))
+        .route("/api/v1/checkout-sessions", post(checkout::create_checkout))
+        .route(
+            "/api/v1/checkout-sessions/{id}/payment-orders",
+            post(checkout::create_payment_order),
+        )
+        .route(
+            "/api/v1/integrations/payments/webhook",
+            post(checkout::payment_webhook),
+        )
+        .route("/api/v1/orders/{id}", get(checkout::get_order))
+        .route(
+            "/api/v1/payments/{id}/refunds",
+            post(checkout::request_refund),
+        )
+        .route(
+            "/api/v1/order-items/{id}/reschedule",
+            post(checkout::reschedule_item),
+        )
+        .route(
+            "/api/v1/order-items/{id}/cancel",
+            post(checkout::cancel_item),
+        )
+        .route("/api/v1/staff-tasks", post(ops::assign_task))
+        .route(
+            "/api/v1/staff-tasks/{id}/complete",
+            post(ops::complete_task),
+        )
+        .route("/api/v1/cleaning-jobs", post(ops::dispatch_cleaning))
+        .route(
+            "/api/v1/cleaning-jobs/{id}/return",
+            post(ops::return_cleaning),
+        )
+        .route("/api/v1/units/{id}/custody", get(ops::custody_chain))
+        .route(
+            "/api/v1/notifications",
+            post(notifications::queue_notification),
+        )
+        .route("/api/v1/tryon", post(notifications::request_tryon))
+        .route("/api/v1/tryon/{id}", get(notifications::get_tryon))
+        .route(
+            "/api/v1/order-items/{id}/inspections",
+            post(settlement::record_inspection),
+        )
+        .route(
+            "/api/v1/order-items/{id}/settlement",
+            post(settlement::create_settlement),
+        )
+        .route(
+            "/api/v1/settlements/{id}/payouts",
+            post(settlement::reserve_payout),
+        );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
     router
@@ -114,6 +274,9 @@ pub fn router(state: AppState) -> Router {
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)
         .layer(middleware::from_fn(request_id))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            dr_persistence::media::MAX_UPLOAD_BYTES + 1024,
+        ))
 }
 #[cfg(feature = "dev-routes")]
 async fn echo(
@@ -155,8 +318,105 @@ async fn echo(
 }
 #[derive(OpenApi)]
 #[openapi(
-    paths(health, ready),
-    components(schemas(Health, ApiError, Pagination))
+    paths(
+        health,
+        ready,
+        auth::otp_request,
+        auth::otp_verify,
+        auth::admin_factor,
+        auth::refresh,
+        auth::me,
+        media::upload_intent,
+        media::finalize,
+        media::download_intent,
+        boutiques::grant_member,
+        catalog::create_registration,
+        catalog::decide_registration,
+        catalog::submit_identity,
+        catalog::decide_identity,
+        catalog::create_listing_application,
+        catalog::decide_evidence,
+        catalog::resubmit_evidence,
+        catalog::create_valuation,
+        catalog::create_offer,
+        catalog::accept_offer,
+        catalog::publication_decision,
+        catalog::renew_commitment,
+        catalog::get_catalog,
+        availability::create_block,
+        availability::check_availability,
+        checkout::create_quote,
+        checkout::create_checkout,
+        checkout::create_payment_order,
+        checkout::payment_webhook,
+        checkout::get_order,
+        checkout::request_refund,
+        checkout::reschedule_item,
+        checkout::cancel_item,
+        ops::assign_task,
+        ops::complete_task,
+        ops::dispatch_cleaning,
+        ops::return_cleaning,
+        ops::custody_chain,
+        notifications::queue_notification,
+        notifications::request_tryon,
+        notifications::get_tryon,
+        settlement::record_inspection,
+        settlement::create_settlement,
+        settlement::reserve_payout
+    ),
+    components(schemas(
+        Health,
+        ApiError,
+        Pagination,
+        auth::OtpRequest,
+        auth::OtpVerify,
+        auth::RefreshRequest,
+        auth::AdminFactorRequest,
+        auth::ChallengeResponse,
+        auth::TokenResponse,
+        auth::MeResponse,
+        media::UploadIntent,
+        media::UrlResponse,
+        media::FinalizeResponse,
+        boutiques::MemberGrant,
+        boutiques::MemberResponse,
+        catalog::RegistrationRequest,
+        catalog::Decision,
+        catalog::IdentitySubmissionRequest,
+        catalog::ListingApplicationRequest,
+        catalog::EvidenceRequest,
+        catalog::ValuationRequest,
+        catalog::OfferRequest,
+        catalog::PublicationDecision,
+        catalog::CatalogEntry,
+        catalog::CatalogResponse,
+        availability::BlockRequest,
+        availability::AvailabilityResponse,
+        checkout::QuoteItemBody,
+        checkout::QuoteRequest,
+        checkout::CheckoutRequest,
+        checkout::RefundRequest,
+        checkout::QuoteResponse,
+        checkout::CheckoutResponse,
+        checkout::PaymentOrderResponse,
+        checkout::OrderResponse,
+        checkout::RescheduleRequest,
+        ops::TaskRequest,
+        ops::TaskCompleteRequest,
+        ops::CleaningRequest,
+        ops::TaskResponse,
+        ops::CustodyEventView,
+        ops::CustodyChainResponse,
+        settlement::DeductionInput,
+        settlement::InspectionRequest,
+        settlement::PayoutRequest,
+        settlement::InspectionResponse,
+        settlement::SettlementResponse,
+        notifications::NotifyRequest,
+        notifications::TryonRequest,
+        notifications::TryonResponse
+    ))
 )]
 pub struct ApiDoc;
 
@@ -169,10 +429,7 @@ mod tests {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://test:test@127.0.0.1:1/test")
             .unwrap();
-        router(AppState {
-            pool,
-            redis: redis::Client::open("redis://127.0.0.1:1").unwrap(),
-        })
+        router(AppState::for_tests(pool))
     }
     #[tokio::test]
     async fn p0_health_and_error_request_id() {

@@ -42,7 +42,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ["OTP", "STORAGE", "PAYMENT", "PAYOUT", "WHATSAPP", "TRYON"].map(|p| config.adapter(p)),
     )?;
     let redis = redis::Client::open(config.required("REDIS_URL")?)?;
-    let app = dr_api::router(AppState { pool, redis });
+    // Only mock adapters exist in P1; real adapters are validated at build time
+    // by validate_registry and wired here when implemented.
+    let provider = std::sync::Arc::new(dr_integrations::MockProvider::default());
+    let app = dr_api::router(AppState {
+        pool,
+        redis,
+        signing_key: config
+            .required("TOKEN_SIGNING_KEY")?
+            .as_bytes()
+            .to_vec()
+            .into(),
+        otp: provider.clone(),
+        storage: provider,
+        otp_fixed_code: config.get("OTP_FIXED_CODE").map(str::to_owned),
+    });
     let listener =
         tokio::net::TcpListener::bind(config.get("API_ADDR").unwrap_or("127.0.0.1:8787")).await?;
     tracing::info!("api_started");

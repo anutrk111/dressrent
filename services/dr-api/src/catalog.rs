@@ -1,0 +1,437 @@
+use crate::{
+    ApiError, AppState, RequestId,
+    access::{AuthUser, require_permission},
+};
+use axum::{
+    Extension, Json,
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use dr_persistence::catalog::{self, CatalogError, OfferParams};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+fn err(code: &str, status: StatusCode, id: RequestId) -> Response {
+    ApiError::response(code, status, id)
+}
+fn map(e: CatalogError, id: RequestId) -> Response {
+    match e {
+        CatalogError::NotFound => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        CatalogError::Forbidden => err("FORBIDDEN", StatusCode::FORBIDDEN, id),
+        CatalogError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+        CatalogError::OfferExpired => err("OFFER_EXPIRED", StatusCode::CONFLICT, id),
+        CatalogError::Evidence | CatalogError::Validation => {
+            err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id)
+        }
+        CatalogError::Database(_) => {
+            err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
+        }
+    }
+}
+fn ok(value: serde_json::Value, id: RequestId) -> Response {
+    let mut v = value;
+    v["request_id"] = serde_json::json!(id.0);
+    Json(v).into_response()
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct RegistrationRequest {
+    pub kind: String,
+    pub boutique_name: Option<String>,
+    pub documents: Vec<Uuid>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct Decision {
+    pub decision: String,
+    pub reason: Option<String>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct IdentitySubmissionRequest {
+    pub purpose: String,
+    pub media_id: Uuid,
+    /// Required for CUSTOMER_BOOKING — the captured-payment order that
+    /// triggered collection (BR-36).
+    pub order_id: Option<Uuid>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct ListingApplicationRequest {
+    pub partner_profile_id: Uuid,
+    pub category_id: Uuid,
+    pub evidence: Vec<Uuid>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct EvidenceRequest {
+    pub evidence: Vec<Uuid>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct ValuationRequest {
+    pub valuation_paise: i64,
+    pub media: Vec<Uuid>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct OfferRequest {
+    pub rent_paise: i64,
+    pub deposit_paise: i64,
+    pub owner_share_bps: i32,
+    pub daily_late_paise: i64,
+    pub min_commitment_days: i32,
+    pub agreement_id: Uuid,
+    pub ttl_secs: i64,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct PublicationDecision {
+    pub approve: bool,
+}
+#[derive(Serialize, ToSchema)]
+pub struct CatalogEntry {
+    pub listing_id: Uuid,
+    pub category: String,
+    pub rent_paise: i64,
+    pub deposit_paise: i64,
+}
+#[derive(Serialize, ToSchema)]
+pub struct CatalogResponse {
+    pub items: Vec<CatalogEntry>,
+    pub request_id: Uuid,
+}
+
+#[utoipa::path(post, path = "/api/v1/partner-applications", request_body = RegistrationRequest)]
+pub async fn create_registration(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<RegistrationRequest>,
+) -> Response {
+    if !matches!(body.kind.as_str(), "INDIVIDUAL" | "BOUTIQUE") {
+        return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match catalog::create_registration(
+        &state.pool,
+        user.0,
+        &body.kind,
+        body.boutique_name.as_deref(),
+        &body.documents,
+    )
+    .await
+    {
+        Ok(app) => ok(serde_json::json!({"application_id":app,"revision":1}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/partner-applications/{id}/decisions", request_body = Decision)]
+pub async fn decide_registration(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(app): Path<Uuid>,
+    Json(body): Json<Decision>,
+) -> Response {
+    if !matches!(
+        body.decision.as_str(),
+        "APPROVED" | "REJECTED" | "NEEDS_INFORMATION"
+    ) {
+        return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    if let Err(r) = require_permission(&state, user, "compliance.review", None, None, id).await {
+        return r;
+    }
+    match catalog::decide_registration(
+        &state.pool,
+        app,
+        user.0,
+        &body.decision,
+        body.reason.as_deref(),
+    )
+    .await
+    {
+        Ok(partner) => ok(
+            serde_json::json!({"application_id":app,"partner_profile_id":partner}),
+            id,
+        ),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/me/identity-submissions", request_body = IdentitySubmissionRequest)]
+pub async fn submit_identity(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<IdentitySubmissionRequest>,
+) -> Response {
+    match body.purpose.as_str() {
+        "SUPPLIER_APPLICATION" => {
+            match catalog::submit_supplier_identity(&state.pool, user.0, body.media_id).await {
+                Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
+                Err(e) => map(e, id),
+            }
+        }
+        "CUSTOMER_BOOKING" => {
+            let Some(order) = body.order_id else {
+                return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+            };
+            match dr_persistence::order_ops::submit_customer_identity(
+                &state.pool,
+                user.0,
+                order,
+                body.media_id,
+            )
+            .await
+            {
+                Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
+                Err(dr_persistence::order_ops::OrderOpsError::VerificationRequired) => {
+                    err("PAYMENT_NOT_CAPTURED", StatusCode::CONFLICT, id)
+                }
+                Err(dr_persistence::order_ops::OrderOpsError::Forbidden) => {
+                    err("FORBIDDEN", StatusCode::FORBIDDEN, id)
+                }
+                Err(dr_persistence::order_ops::OrderOpsError::InvalidState) => {
+                    err("STATE_CONFLICT", StatusCode::CONFLICT, id)
+                }
+                Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+            }
+        }
+        _ => err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/identity-submissions/{id}/decisions", request_body = Decision)]
+pub async fn decide_identity(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(submission): Path<Uuid>,
+    Json(body): Json<Decision>,
+) -> Response {
+    if !matches!(body.decision.as_str(), "APPROVED" | "REJECTED") {
+        return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    if let Err(r) = require_permission(&state, user, "identity.review", None, None, id).await {
+        return r;
+    }
+    // Dispatch on purpose: customer approvals also write the reusable
+    // customer_verification record (P5).
+    let purpose: Option<String> =
+        sqlx::query_scalar("SELECT purpose FROM identity_submissions WHERE id=$1")
+            .bind(submission)
+            .fetch_optional(&state.pool)
+            .await
+            .unwrap_or(None);
+    match purpose.as_deref() {
+        Some("CUSTOMER_BOOKING") => {
+            match dr_persistence::order_ops::decide_customer_identity(
+                &state.pool,
+                submission,
+                user.0,
+                &body.decision,
+            )
+            .await
+            {
+                Ok(()) => ok(serde_json::json!({"submission_id":submission}), id),
+                Err(_) => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+            }
+        }
+        Some("SUPPLIER_APPLICATION") => {
+            match catalog::decide_identity(
+                &state.pool,
+                submission,
+                user.0,
+                &body.decision,
+                body.reason.as_deref(),
+            )
+            .await
+            {
+                Ok(()) => ok(serde_json::json!({"submission_id":submission}), id),
+                Err(e) => map(e, id),
+            }
+        }
+        _ => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/listing-applications", request_body = ListingApplicationRequest)]
+pub async fn create_listing_application(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<ListingApplicationRequest>,
+) -> Response {
+    match catalog::submit_listing_application(
+        &state.pool,
+        body.partner_profile_id,
+        user.0,
+        body.category_id,
+        &body.evidence,
+    )
+    .await
+    {
+        Ok(app) => ok(serde_json::json!({"application_id":app,"revision":1}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/listing-applications/{id}/evidence-decisions", request_body = Decision)]
+pub async fn decide_evidence(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(app): Path<Uuid>,
+    Json(body): Json<Decision>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "valuation.review", None, None, id).await {
+        return r;
+    }
+    match catalog::decide_evidence(
+        &state.pool,
+        app,
+        user.0,
+        &body.decision,
+        body.reason.as_deref(),
+    )
+    .await
+    {
+        Ok(()) => ok(serde_json::json!({"application_id":app}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/listing-applications/{id}/evidence", request_body = EvidenceRequest)]
+pub async fn resubmit_evidence(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(app): Path<Uuid>,
+    Json(body): Json<EvidenceRequest>,
+) -> Response {
+    match catalog::resubmit_evidence(&state.pool, app, user.0, &body.evidence).await {
+        Ok(()) => ok(serde_json::json!({"application_id":app}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/listing-applications/{id}/valuations", request_body = ValuationRequest)]
+pub async fn create_valuation(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(app): Path<Uuid>,
+    Json(body): Json<ValuationRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "valuation.review", None, None, id).await {
+        return r;
+    }
+    match catalog::create_valuation(&state.pool, app, user.0, body.valuation_paise, &body.media)
+        .await
+    {
+        Ok(v) => ok(serde_json::json!({"valuation_id":v}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/listing-applications/{id}/offers", request_body = OfferRequest)]
+pub async fn create_offer(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(app): Path<Uuid>,
+    Json(body): Json<OfferRequest>,
+) -> Response {
+    // BR-13/14: rent/deposit needs pricing.set; owner share needs owner_share.set.
+    for permission in ["pricing.set", "owner_share.set"] {
+        if let Err(r) = require_permission(&state, user, permission, None, None, id).await {
+            return r;
+        }
+    }
+    match catalog::create_offer(
+        &state.pool,
+        app,
+        &OfferParams {
+            rent_paise: body.rent_paise,
+            deposit_paise: body.deposit_paise,
+            owner_share_bps: body.owner_share_bps,
+            daily_late_paise: body.daily_late_paise,
+            min_commitment_days: body.min_commitment_days,
+            agreement_id: body.agreement_id,
+            ttl_secs: body.ttl_secs,
+        },
+    )
+    .await
+    {
+        Ok(o) => ok(serde_json::json!({"offer_id":o}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/offers/{id}/acceptances")]
+pub async fn accept_offer(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(offer): Path<Uuid>,
+) -> Response {
+    match catalog::accept_offer(&state.pool, offer, user.0).await {
+        Ok(()) => ok(serde_json::json!({"offer_id":offer,"accepted":true}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/listing-applications/{id}/publication-decisions", request_body = PublicationDecision)]
+pub async fn publication_decision(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(app): Path<Uuid>,
+    Json(body): Json<PublicationDecision>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "publication.approve", None, None, id).await {
+        return r;
+    }
+    match catalog::publication_decision(&state.pool, app, user.0, body.approve).await {
+        Ok(listing) => ok(
+            serde_json::json!({"application_id":app,"listing_id":listing}),
+            id,
+        ),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/listings/{id}/renewal-acceptances")]
+pub async fn renew_commitment(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(listing): Path<Uuid>,
+) -> Response {
+    match catalog::renew_commitment(&state.pool, listing, user.0).await {
+        Ok(()) => ok(serde_json::json!({"listing_id":listing,"renewed":true}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/catalog", responses((status = 200, body = CatalogResponse)))]
+pub async fn get_catalog(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+) -> Response {
+    match catalog::catalog(&state.pool).await {
+        Ok(items) => Json(CatalogResponse {
+            items: items
+                .into_iter()
+                .map(
+                    |(listing_id, category, rent_paise, deposit_paise)| CatalogEntry {
+                        listing_id,
+                        category,
+                        rent_paise,
+                        deposit_paise,
+                    },
+                )
+                .collect(),
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

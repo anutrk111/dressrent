@@ -2,8 +2,55 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const schema = JSON.parse(readFileSync(new URL('../../../contracts/openapi.json', import.meta.url)));
-test('foundation contract exposes health and readiness only', () => {
-  assert.deepEqual(Object.keys(schema.paths).sort(), ['/healthz', '/readyz']);
+const paths = Object.keys(schema.paths).sort();
+test('contract exposes the P8 surface only', () => {
+  assert.deepEqual(paths, [
+    '/api/v1/auth/admin-factor',
+    '/api/v1/auth/otp/request',
+    '/api/v1/auth/otp/verify',
+    '/api/v1/auth/refresh',
+    '/api/v1/boutiques/{id}/members',
+    '/api/v1/catalog',
+    '/api/v1/checkout-sessions',
+    '/api/v1/checkout-sessions/{id}/payment-orders',
+    '/api/v1/cleaning-jobs',
+    '/api/v1/cleaning-jobs/{id}/return',
+    '/api/v1/identity-submissions/{id}/decisions',
+    '/api/v1/integrations/payments/webhook',
+    '/api/v1/listing-applications',
+    '/api/v1/listing-applications/{id}/evidence',
+    '/api/v1/listing-applications/{id}/evidence-decisions',
+    '/api/v1/listing-applications/{id}/offers',
+    '/api/v1/listing-applications/{id}/publication-decisions',
+    '/api/v1/listing-applications/{id}/valuations',
+    '/api/v1/listings/{id}/renewal-acceptances',
+    '/api/v1/me',
+    '/api/v1/me/identity-submissions',
+    '/api/v1/media/upload-intents',
+    '/api/v1/media/{id}/download-intent',
+    '/api/v1/media/{id}/finalize',
+    '/api/v1/notifications',
+    '/api/v1/offers/{id}/acceptances',
+    '/api/v1/order-items/{id}/cancel',
+    '/api/v1/order-items/{id}/inspections',
+    '/api/v1/order-items/{id}/reschedule',
+    '/api/v1/order-items/{id}/settlement',
+    '/api/v1/orders/{id}',
+    '/api/v1/partner-applications',
+    '/api/v1/partner-applications/{id}/decisions',
+    '/api/v1/payments/{id}/refunds',
+    '/api/v1/quotes',
+    '/api/v1/settlements/{id}/payouts',
+    '/api/v1/staff-tasks',
+    '/api/v1/staff-tasks/{id}/complete',
+    '/api/v1/tryon',
+    '/api/v1/tryon/{id}',
+    '/api/v1/units/{id}/availability',
+    '/api/v1/units/{id}/blocks',
+    '/api/v1/units/{id}/custody',
+    '/healthz',
+    '/readyz'
+  ]);
   assert.ok(schema.components.schemas.Health);
   assert.ok(schema.components.schemas.ApiError);
 });

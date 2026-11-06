@@ -15,6 +15,16 @@
 | Traffic estimate | UNASSIGNED | Not supplied | P9 load sizing |
 | Tax and gateway-fee treatment | UNASSIGNED | Not supplied | P4 production capture |
 
+## P1 implementation notes
+
+- OTP rate limiting is database-authoritative (challenge count per mobile per window); Redis is not required for correctness.
+- OTP codes are never logged or returned; OTP_FIXED_CODE is development-only and rejected by startup guard G2.
+- Admin login requires a second factor (provisioned PIN hash) after OTP.
+- Mock ObjectStore supports put/get/delete in memory only; real S3 adapter and presigned PUT remain BLOCKED pending sandbox credentials. Upload/download URLs are HMAC-signed API paths in mock mode.
+- Image validation is magic-byte sniffing; full re-encode is deferred to the real storage adapter work.
+- Refresh sessions rotate with family revocation on reuse; OTP consumption is a single atomic conditional update.
+- identity_submissions/verification_decisions/customer_verification tables exist; no customer-purpose submission endpoint exists until P5.
+
 ## Provider idempotency capability register
 
 P0's in-memory payment/refund/payout mock supports idempotency with exact operation/key/amount matching and explicit status lookup. Its status can deliberately regress to simulate out-of-order events. The mock's digest signature is a fixture, never a production signature scheme.

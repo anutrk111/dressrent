@@ -30,6 +30,7 @@ pub trait OtpSender: Send + Sync {
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
     async fn put(&self, key: &str, bytes: Vec<u8>) -> Result<(), ProviderError>;
+    async fn get(&self, key: &str) -> Result<Vec<u8>, ProviderError>;
     async fn delete(&self, key: &str) -> Result<(), ProviderError>;
 }
 #[async_trait]
@@ -117,6 +118,14 @@ impl ObjectStore for MockProvider {
             .map_err(|_| ProviderError)?
             .insert(key.into(), bytes);
         Ok(())
+    }
+    async fn get(&self, key: &str) -> Result<Vec<u8>, ProviderError> {
+        self.objects
+            .lock()
+            .map_err(|_| ProviderError)?
+            .get(key)
+            .cloned()
+            .ok_or(ProviderError)
     }
     async fn delete(&self, key: &str) -> Result<(), ProviderError> {
         self.objects.lock().map_err(|_| ProviderError)?.remove(key);

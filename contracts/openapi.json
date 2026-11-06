@@ -10,6 +10,991 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/auth/admin-factor": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "admin_factor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminFactorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/otp/request": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "otp_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/otp/verify": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "otp_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpVerify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/boutiques/{id}/members": {
+      "post": {
+        "tags": [
+          "boutiques"
+        ],
+        "operationId": "grant_member",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/catalog": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "get_catalog",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/checkout-sessions": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "operationId": "create_checkout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/checkout-sessions/{id}/payment-orders": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "operationId": "create_payment_order",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOrderResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cleaning-jobs": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "dispatch_cleaning",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleaningRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/cleaning-jobs/{id}/return": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "return_cleaning",
+        "responses": {}
+      }
+    },
+    "/api/v1/identity-submissions/{id}/decisions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "decide_identity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/integrations/payments/webhook": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Signed webhook: raw bytes → signature check → store-first dedupe →\ncapture processing (docs/10 9.3).",
+        "operationId": "payment_webhook",
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "create_listing_application",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingApplicationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/evidence": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "resubmit_evidence",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/evidence-decisions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "decide_evidence",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/offers": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "create_offer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/publication-decisions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "publication_decision",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/valuations": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "create_valuation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValuationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listings/{id}/renewal-acceptances": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "renew_commitment",
+        "responses": {}
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/identity-submissions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "submit_identity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentitySubmissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/media/upload-intents": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "operationId": "upload_intent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadIntent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/{id}/download-intent": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "operationId": "download_intent",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrlResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/{id}/finalize": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "operationId": "finalize",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinalizeResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "queue_notification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/offers/{id}/acceptances": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "accept_offer",
+        "responses": {}
+      }
+    },
+    "/api/v1/order-items/{id}/cancel": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Cancel one order item: releases all its resources and reserves a refund —\nother items in the order are untouched (BR-27).",
+        "operationId": "cancel_item",
+        "responses": {}
+      }
+    },
+    "/api/v1/order-items/{id}/inspections": {
+      "post": {
+        "tags": [
+          "settlement"
+        ],
+        "summary": "Return inspection + deductions, capped at the funded deposit (BR-51).",
+        "operationId": "record_inspection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/order-items/{id}/reschedule": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Reschedule (§9.7): the original allocation stays effective until the\nreplacement commits inside one transaction.",
+        "operationId": "reschedule_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/order-items/{id}/settlement": {
+      "post": {
+        "tags": [
+          "settlement"
+        ],
+        "summary": "Settle an inspected item: owner share + deposit return ledger (BR-51).",
+        "operationId": "create_settlement",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{id}": {
+      "get": {
+        "tags": [
+          "checkout"
+        ],
+        "operationId": "get_order",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/partner-applications": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "create_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/partner-applications/{id}/decisions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "decide_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/payments/{id}/refunds": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Refund initiation (BR-26/59): server reserves funds first; the provider\ncall happens next with the business_ref as the provider idempotency key.",
+        "operationId": "request_refund",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/quotes": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "operationId": "create_quote",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settlements/{id}/payouts": {
+      "post": {
+        "tags": [
+          "settlement"
+        ],
+        "summary": "Reserve an owner payout — the provider call follows with business_ref as\nthe X-Payout-Idempotency key (docs/10 9.4).",
+        "operationId": "reserve_payout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/staff-tasks": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "assign_task",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-tasks/{id}/complete": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "complete_task",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/tryon": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "request_tryon",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryonResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tryon/{id}": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "get_tryon",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryonResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/units/{id}/availability": {
+      "get": {
+        "tags": [
+          "availability"
+        ],
+        "operationId": "check_availability",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/units/{id}/blocks": {
+      "post": {
+        "tags": [
+          "availability"
+        ],
+        "operationId": "create_block",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/units/{id}/custody": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "custody_chain",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustodyChainResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [],
@@ -59,6 +1044,21 @@
   },
   "components": {
     "schemas": {
+      "AdminFactorRequest": {
+        "type": "object",
+        "required": [
+          "factor_token",
+          "pin"
+        ],
+        "properties": {
+          "factor_token": {
+            "type": "string"
+          },
+          "pin": {
+            "type": "string"
+          }
+        }
+      },
       "ApiError": {
         "type": "object",
         "required": [
@@ -81,6 +1081,283 @@
           }
         }
       },
+      "AvailabilityResponse": {
+        "type": "object",
+        "required": [
+          "unit_id",
+          "bookable",
+          "request_id"
+        ],
+        "properties": {
+          "bookable": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BlockRequest": {
+        "type": "object",
+        "required": [
+          "range",
+          "reason"
+        ],
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "CatalogEntry": {
+        "type": "object",
+        "required": [
+          "listing_id",
+          "category",
+          "rent_paise",
+          "deposit_paise"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "deposit_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rent_paise": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CatalogResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "request_id"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ChallengeResponse": {
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "expires_at",
+          "request_id"
+        ],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CheckoutRequest": {
+        "type": "object",
+        "required": [
+          "quote_id",
+          "agreement_id",
+          "agreement_accepted"
+        ],
+        "properties": {
+          "agreement_accepted": {
+            "type": "boolean"
+          },
+          "agreement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quote_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CheckoutResponse": {
+        "type": "object",
+        "required": [
+          "checkout_session_id",
+          "hold_expires_at",
+          "request_id"
+        ],
+        "properties": {
+          "checkout_session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hold_expires_at": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CleaningRequest": {
+        "type": "object",
+        "required": [
+          "cleaner_name",
+          "unit_ids"
+        ],
+        "properties": {
+          "cleaner_name": {
+            "type": "string"
+          },
+          "unit_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "CustodyChainResponse": {
+        "type": "object",
+        "required": [
+          "events",
+          "request_id"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustodyEventView"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CustodyEventView": {
+        "type": "object",
+        "required": [
+          "from_custody",
+          "to_custody",
+          "actor_id"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from_custody": {
+            "type": "string"
+          },
+          "to_custody": {
+            "type": "string"
+          }
+        }
+      },
+      "Decision": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DeductionInput": {
+        "type": "object",
+        "required": [
+          "component",
+          "paise"
+        ],
+        "properties": {
+          "component": {
+            "type": "string"
+          },
+          "paise": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "EvidenceRequest": {
+        "type": "object",
+        "required": [
+          "evidence"
+        ],
+        "properties": {
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "FinalizeResponse": {
+        "type": "object",
+        "required": [
+          "media_id",
+          "state",
+          "revision",
+          "request_id"
+        ],
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -88,6 +1365,296 @@
         ],
         "properties": {
           "status": {
+            "type": "string"
+          }
+        }
+      },
+      "IdentitySubmissionRequest": {
+        "type": "object",
+        "required": [
+          "purpose",
+          "media_id"
+        ],
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required for CUSTOMER_BOOKING — the captured-payment order that\ntriggered collection (BR-36)."
+          },
+          "purpose": {
+            "type": "string"
+          }
+        }
+      },
+      "InspectionRequest": {
+        "type": "object",
+        "required": [
+          "outcome",
+          "evidence",
+          "deductions"
+        ],
+        "properties": {
+          "deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeductionInput"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "outcome": {
+            "type": "string"
+          }
+        }
+      },
+      "InspectionResponse": {
+        "type": "object",
+        "required": [
+          "inspection_id",
+          "request_id"
+        ],
+        "properties": {
+          "inspection_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ListingApplicationRequest": {
+        "type": "object",
+        "required": [
+          "partner_profile_id",
+          "category_id",
+          "evidence"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "partner_profile_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MeResponse": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "mobile",
+          "is_admin",
+          "permissions",
+          "request_id"
+        ],
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_admin": {
+            "type": "boolean"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MemberGrant": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "scopes"
+        ],
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Empty scopes revoke membership while preserving attribution."
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MemberResponse": {
+        "type": "object",
+        "required": [
+          "revoked",
+          "request_id"
+        ],
+        "properties": {
+          "membership_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revoked": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotifyRequest": {
+        "type": "object",
+        "required": [
+          "template_key",
+          "recipient_user_id",
+          "payload"
+        ],
+        "properties": {
+          "payload": {},
+          "recipient_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_key": {
+            "type": "string"
+          }
+        }
+      },
+      "OfferRequest": {
+        "type": "object",
+        "required": [
+          "rent_paise",
+          "deposit_paise",
+          "owner_share_bps",
+          "daily_late_paise",
+          "min_commitment_days",
+          "agreement_id",
+          "ttl_secs"
+        ],
+        "properties": {
+          "agreement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "daily_late_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deposit_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "min_commitment_days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "owner_share_bps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rent_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ttl_secs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "OrderResponse": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "order_ref",
+          "state",
+          "items",
+          "request_id"
+        ],
+        "properties": {
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_ref": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "OtpRequest": {
+        "type": "object",
+        "required": [
+          "mobile"
+        ],
+        "properties": {
+          "mobile": {
+            "type": "string"
+          }
+        }
+      },
+      "OtpVerify": {
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "code"
+        ],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
             "type": "string"
           }
         }
@@ -108,6 +1675,422 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "PaymentOrderResponse": {
+        "type": "object",
+        "required": [
+          "payment_id",
+          "amount_paise",
+          "request_id"
+        ],
+        "properties": {
+          "amount_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PayoutRequest": {
+        "type": "object",
+        "required": [
+          "amount_paise",
+          "business_ref"
+        ],
+        "properties": {
+          "amount_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "business_ref": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicationDecision": {
+        "type": "object",
+        "required": [
+          "approve"
+        ],
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          }
+        }
+      },
+      "QuoteItemBody": {
+        "type": "object",
+        "required": [
+          "unit_id",
+          "rental_start",
+          "rental_end"
+        ],
+        "properties": {
+          "delivery_slot_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "delivery_visit_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pickup_slot_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "pickup_visit_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rental_end": {
+            "type": "string"
+          },
+          "rental_start": {
+            "type": "string"
+          },
+          "unit_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "QuoteRequest": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteItemBody"
+            }
+          }
+        }
+      },
+      "QuoteResponse": {
+        "type": "object",
+        "required": [
+          "quote_id",
+          "request_id"
+        ],
+        "properties": {
+          "quote_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "properties": {
+          "refresh_token": {
+            "type": "string"
+          }
+        }
+      },
+      "RefundRequest": {
+        "type": "object",
+        "required": [
+          "amount_paise",
+          "business_ref"
+        ],
+        "properties": {
+          "amount_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "business_ref": {
+            "type": "string"
+          }
+        }
+      },
+      "RegistrationRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "documents"
+        ],
+        "properties": {
+          "boutique_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "RescheduleRequest": {
+        "type": "object",
+        "required": [
+          "rental_start",
+          "rental_end"
+        ],
+        "properties": {
+          "rental_end": {
+            "type": "string"
+          },
+          "rental_start": {
+            "type": "string"
+          }
+        }
+      },
+      "SettlementResponse": {
+        "type": "object",
+        "required": [
+          "settlement_id",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "settlement_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TaskCompleteRequest": {
+        "type": "object",
+        "required": [
+          "to_custody"
+        ],
+        "properties": {
+          "to_custody": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "assigned_to"
+        ],
+        "properties": {
+          "assigned_to": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "order_item_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "unit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "visit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "TaskResponse": {
+        "type": "object",
+        "required": [
+          "task_id",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TokenResponse": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "refresh_token",
+          "user_id",
+          "admin_factor_required",
+          "request_id"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "admin_factor_required": {
+            "type": "boolean"
+          },
+          "factor_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TryonRequest": {
+        "type": "object",
+        "required": [
+          "source_media_id"
+        ],
+        "properties": {
+          "listing_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_media_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TryonResponse": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "state",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "UploadIntent": {
+        "type": "object",
+        "required": [
+          "purpose",
+          "declared_mime",
+          "size_bytes"
+        ],
+        "properties": {
+          "declared_mime": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UrlResponse": {
+        "type": "object",
+        "required": [
+          "media_id",
+          "url",
+          "expires_at",
+          "request_id"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "ValuationRequest": {
+        "type": "object",
+        "required": [
+          "valuation_paise",
+          "media"
+        ],
+        "properties": {
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "valuation_paise": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       }

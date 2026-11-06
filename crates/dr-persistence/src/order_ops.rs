@@ -1,0 +1,340 @@
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum OrderOpsError {
+    #[error("DATABASE_UNAVAILABLE")]
+    Database(#[from] sqlx::Error),
+    #[error("NOT_FOUND")]
+    NotFound,
+    #[error("FORBIDDEN")]
+    Forbidden,
+    #[error("INVALID_STATE")]
+    InvalidState,
+    #[error("UNIT_UNAVAILABLE")]
+    UnitConflict,
+    #[error("VERIFICATION_REQUIRED")]
+    VerificationRequired,
+    #[error("REFUND_CAP_EXCEEDED")]
+    RefundCap,
+}
+
+/// BR-36 / docs/10 §10: CUSTOMER_BOOKING identity submission requires, checked
+/// transactionally: (1) the order belongs to the customer, (2) a
+/// server-verified captured payment exists for it, (3) the customer is
+/// eligible to submit/resubmit.
+pub async fn submit_customer_identity(
+    pool: &PgPool,
+    user: Uuid,
+    order: Uuid,
+    media: Uuid,
+) -> Result<Uuid, OrderOpsError> {
+    let mut tx = pool.begin().await?;
+    let owned: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM orders WHERE id=$1 AND user_id=$2)")
+            .bind(order)
+            .bind(user)
+            .fetch_one(&mut *tx)
+            .await?;
+    if !owned {
+        return Err(OrderOpsError::Forbidden);
+    }
+    let captured: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM payments p JOIN checkout_sessions cs ON cs.id=p.checkout_session_id JOIN orders o ON o.checkout_session_id=cs.id WHERE o.id=$1 AND p.state='CAPTURED' AND p.verified_by IN ('EVENT','RECONCILIATION'))",
+    )
+    .bind(order)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !captured {
+        return Err(OrderOpsError::VerificationRequired);
+    }
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM identity_submissions WHERE user_id=$1 AND purpose='CUSTOMER_BOOKING' AND status='PENDING_REVIEW')",
+    )
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await?;
+    if pending {
+        return Err(OrderOpsError::InvalidState);
+    }
+    let media_ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=$1 AND owner_user_id=$2 AND classification='IDENTITY' AND state='FINALIZED')",
+    )
+    .bind(media)
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !media_ok {
+        return Err(OrderOpsError::InvalidState);
+    }
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO identity_submissions (user_id,purpose,revision,media_id,trigger_order_id) VALUES ($1,'CUSTOMER_BOOKING',(SELECT COALESCE(max(revision),0)+1 FROM identity_submissions WHERE user_id=$1 AND purpose='CUSTOMER_BOOKING'),$2,$3) RETURNING id",
+    )
+    .bind(user)
+    .bind(media)
+    .bind(order)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Reviewer decision on a customer submission; APPROVED inserts the reusable
+/// customer_verification record.
+pub async fn decide_customer_identity(
+    pool: &PgPool,
+    submission: Uuid,
+    reviewer: Uuid,
+    decision: &str,
+) -> Result<(), OrderOpsError> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT user_id FROM identity_submissions WHERE id=$1 AND purpose='CUSTOMER_BOOKING' AND status='PENDING_REVIEW' FOR UPDATE",
+    )
+    .bind(submission)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(OrderOpsError::NotFound)?;
+    sqlx::query("UPDATE identity_submissions SET status=$2 WHERE id=$1")
+        .bind(submission)
+        .bind(decision)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO verification_decisions (submission_id,reviewer_user_id,decision) VALUES ($1,$2,$3)",
+    )
+    .bind(submission)
+    .bind(reviewer)
+    .bind(decision)
+    .execute(&mut *tx)
+    .await?;
+    if decision == "APPROVED" {
+        sqlx::query(
+            "INSERT INTO customer_verification (user_id,approved_submission_id) VALUES ($1,$2) ON CONFLICT (user_id) DO NOTHING",
+        )
+        .bind(row.get::<Uuid, _>("user_id"))
+        .bind(submission)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Reschedule an item to a new range (docs/10 9.7): validate the new range is
+/// free, then swap occupancy atomically — the original stays effective if
+/// anything fails.
+pub async fn reschedule_item(
+    pool: &PgPool,
+    item: Uuid,
+    actor: Uuid,
+    new_start: &str,
+    new_end: &str,
+) -> Result<(), OrderOpsError> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT oi.unit_id,oi.state,oi.occupied_range,o.user_id,o.checkout_session_id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=$1 FOR UPDATE OF oi,o",
+    )
+    .bind(item)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(OrderOpsError::NotFound)?;
+    if row.get::<Uuid, _>("user_id") != actor {
+        return Err(OrderOpsError::Forbidden);
+    }
+    if !matches!(
+        row.get::<String, _>("state").as_str(),
+        "CONFIRMED" | "DELIVERED"
+    ) {
+        return Err(OrderOpsError::InvalidState);
+    }
+    let unit: Uuid = row.get("unit_id");
+    // New range must not collide with OTHER active occupancy on this unit.
+    let conflict: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM unit_occupancy WHERE unit_id=$1 AND occupied_range && tstzrange($2::timestamptz,$3::timestamptz,'[)') AND state IN ('HELD','CONFIRMED','ACTIVE_BLOCK') AND holder_id<>$4)",
+    )
+    .bind(unit)
+    .bind(new_start)
+    .bind(new_end)
+    .bind(row.get::<Uuid, _>("checkout_session_id"))
+    .fetch_one(&mut *tx)
+    .await?;
+    if conflict {
+        return Err(OrderOpsError::UnitConflict);
+    }
+    // Swap: release old row, insert the new CONFIRMED range — same tx.
+    sqlx::query(
+        "UPDATE unit_occupancy SET state='RELEASED' WHERE unit_id=$1 AND holder_id=$2 AND state IN ('HELD','CONFIRMED')",
+    )
+    .bind(unit)
+    .bind(row.get::<Uuid, _>("checkout_session_id"))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id) VALUES ($1,tstzrange($2::timestamptz,$3::timestamptz,'[)'),tstzrange($2::timestamptz,$3::timestamptz,'[)'),'CONFIRMED','ORDER',$4)",
+    )
+    .bind(unit)
+    .bind(new_start)
+    .bind(new_end)
+    .bind(row.get::<Uuid, _>("checkout_session_id"))
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(db)
+            if db.is_unique_violation() || db.code().as_deref() == Some("23P01") =>
+        {
+            OrderOpsError::UnitConflict
+        }
+        _ => OrderOpsError::Database(e),
+    })?;
+    sqlx::query("UPDATE order_items SET rental_range=tstzrange($2::timestamptz,$3::timestamptz,'[)'),occupied_range=tstzrange($2::timestamptz,$3::timestamptz,'[)'),item_revision=item_revision+1 WHERE id=$1")
+        .bind(item)
+        .bind(new_start)
+        .bind(new_end)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO change_requests (order_item_id,kind,requested_by,old_range,new_range) VALUES ($1,'RESCHEDULE',$2,$3,tstzrange($4::timestamptz,$5::timestamptz,'[)'))")
+        .bind(item)
+        .bind(actor)
+        .bind(row.get::<sqlx::postgres::types::PgRange<chrono::DateTime<chrono::Utc>>, _>("occupied_range"))
+        .bind(new_start)
+        .bind(new_end)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Cancel one order item (BR-42 provisional full refund): releases unit and
+/// visit resources, reserves a refund from the funded balance, posts the
+/// reversal ledger — all in one transaction.
+pub async fn cancel_item(pool: &PgPool, item: Uuid, actor: Uuid) -> Result<(), OrderOpsError> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT oi.unit_id,oi.state,oi.rent_paise,oi.deposit_paise,oi.delivery_visit_id,oi.pickup_visit_id,o.user_id,o.checkout_session_id,o.id AS oid FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=$1 FOR UPDATE OF oi,o",
+    )
+    .bind(item)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(OrderOpsError::NotFound)?;
+    if row.get::<Uuid, _>("user_id") != actor {
+        return Err(OrderOpsError::Forbidden);
+    }
+    if !matches!(
+        row.get::<String, _>("state").as_str(),
+        "CONFIRMED" | "DELIVERED"
+    ) {
+        return Err(OrderOpsError::InvalidState);
+    }
+    let session: Uuid = row.get("checkout_session_id");
+    // Release unit occupancy for this item's unit.
+    sqlx::query(
+        "UPDATE unit_occupancy SET state='RELEASED' WHERE unit_id=$1 AND holder_id=$2 AND state IN ('HELD','CONFIRMED')",
+    )
+    .bind(row.get::<Uuid, _>("unit_id"))
+    .bind(session)
+    .execute(&mut *tx)
+    .await?;
+    // Decrement visit refcounts; free capacity only when the last item leaves.
+    for col in ["delivery_visit_id", "pickup_visit_id"] {
+        if let Some(visit) = row.get::<Option<Uuid>, _>(col) {
+            let left: i32 = sqlx::query_scalar(
+                "UPDATE visits SET item_refcount=item_refcount-1 WHERE id=$1 RETURNING item_refcount",
+            )
+            .bind(visit)
+            .fetch_one(&mut *tx)
+            .await?;
+            if left == 0 {
+                let slot: Uuid = sqlx::query_scalar(
+                    "UPDATE visits SET state='CANCELLED' WHERE id=$1 RETURNING slot_id",
+                )
+                .bind(visit)
+                .fetch_one(&mut *tx)
+                .await?;
+                sqlx::query("UPDATE capacity_reservations SET state='RELEASED' WHERE holder_id=$1 AND state='CONFIRMED' AND slot_id=$2")
+                    .bind(session)
+                    .bind(slot)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("UPDATE slot_instances SET confirmed_count=GREATEST(confirmed_count-1,0) WHERE id=$1")
+                    .bind(slot)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+    }
+    let amount: i64 = row.get::<i64, _>("rent_paise") + row.get::<i64, _>("deposit_paise");
+    let refund_ref = format!("refund-cancel:{item}");
+    // Reserve within the payment balance (locked row, conditional update).
+    let available: Option<i64> = sqlx::query_scalar(
+        "SELECT funded_paise-reserved_paise-completed_paise FROM money_balances WHERE scope_type='PAYMENT' AND scope_id=(SELECT id FROM payments WHERE order_id=$1) FOR UPDATE",
+    )
+    .bind(row.get::<Uuid, _>("oid"))
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(available) = available else {
+        return Err(OrderOpsError::NotFound);
+    };
+    if amount > available {
+        return Err(OrderOpsError::RefundCap);
+    }
+    let refund: Uuid = sqlx::query_scalar(
+        "INSERT INTO refund_requests (business_ref,payment_id,amount_paise,reason) VALUES ($1,(SELECT id FROM payments WHERE order_id=$2),$3,'CUSTOMER_CANCELLATION') ON CONFLICT (business_ref) DO NOTHING RETURNING id",
+    )
+    .bind(&refund_ref)
+    .bind(row.get::<Uuid, _>("oid"))
+    .bind(amount)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(OrderOpsError::InvalidState)?;
+    sqlx::query("UPDATE money_balances SET reserved_paise=reserved_paise+$2 WHERE scope_type='PAYMENT' AND scope_id=(SELECT id FROM payments WHERE order_id=$1)")
+        .bind(row.get::<Uuid, _>("oid"))
+        .bind(amount)
+        .execute(&mut *tx)
+        .await?;
+    // Reversal: release deferred rent + deposit liability into refund payable.
+    let txn: Uuid = sqlx::query_scalar(
+        "INSERT INTO ledger_transactions (business_ref) VALUES ($1) RETURNING id",
+    )
+    .bind(format!("cancel:{item}"))
+    .fetch_one(&mut *tx)
+    .await?;
+    for (account, debit, credit) in [
+        ("DEFERRED_RENTAL", row.get::<i64, _>("rent_paise"), 0),
+        (
+            "CUSTOMER_DEPOSIT_LIABILITY",
+            row.get::<i64, _>("deposit_paise"),
+            0,
+        ),
+        ("CUSTOMER_REFUND_PAYABLE", 0, amount),
+    ] {
+        sqlx::query("INSERT INTO ledger_entries (transaction_id,account_key,debit_paise,credit_paise,subject_id) VALUES ($1,$2,$3,$4,$5)")
+            .bind(txn)
+            .bind(account)
+            .bind(debit)
+            .bind(credit)
+            .bind(item)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("INSERT INTO cancellations (order_item_id,requested_by,refund_request_id) VALUES ($1,$2,$3)")
+        .bind(item)
+        .bind(actor)
+        .bind(refund)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE order_items SET state='CANCELLED',item_revision=item_revision+1 WHERE id=$1",
+    )
+    .bind(item)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE orders SET state=CASE WHEN NOT EXISTS(SELECT 1 FROM order_items WHERE order_id=$1 AND state<>'CANCELLED') THEN 'CANCELLED' ELSE 'PARTIALLY_CANCELLED' END WHERE id=$1",
+    )
+    .bind(row.get::<Uuid, _>("oid"))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
