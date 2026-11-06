@@ -3,6 +3,7 @@ pub mod auth;
 pub mod availability;
 pub mod boutiques;
 pub mod catalog;
+pub mod checkout;
 pub mod media;
 pub mod token;
 
@@ -210,6 +211,21 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/units/{id}/availability",
             get(availability::check_availability),
+        )
+        .route("/api/v1/quotes", post(checkout::create_quote))
+        .route("/api/v1/checkout-sessions", post(checkout::create_checkout))
+        .route(
+            "/api/v1/checkout-sessions/{id}/payment-orders",
+            post(checkout::create_payment_order),
+        )
+        .route(
+            "/api/v1/integrations/payments/webhook",
+            post(checkout::payment_webhook),
+        )
+        .route("/api/v1/orders/{id}", get(checkout::get_order))
+        .route(
+            "/api/v1/payments/{id}/refunds",
+            post(checkout::request_refund),
         );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
@@ -288,7 +304,13 @@ async fn echo(
         catalog::renew_commitment,
         catalog::get_catalog,
         availability::create_block,
-        availability::check_availability
+        availability::check_availability,
+        checkout::create_quote,
+        checkout::create_checkout,
+        checkout::create_payment_order,
+        checkout::payment_webhook,
+        checkout::get_order,
+        checkout::request_refund
     ),
     components(schemas(
         Health,
@@ -317,7 +339,15 @@ async fn echo(
         catalog::CatalogEntry,
         catalog::CatalogResponse,
         availability::BlockRequest,
-        availability::AvailabilityResponse
+        availability::AvailabilityResponse,
+        checkout::QuoteItemBody,
+        checkout::QuoteRequest,
+        checkout::CheckoutRequest,
+        checkout::RefundRequest,
+        checkout::QuoteResponse,
+        checkout::CheckoutResponse,
+        checkout::PaymentOrderResponse,
+        checkout::OrderResponse
     ))
 )]
 pub struct ApiDoc;

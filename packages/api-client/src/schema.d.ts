@@ -100,6 +100,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/checkout-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_checkout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checkout-sessions/{id}/payment-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_payment_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/identity-submissions/{id}/decisions": {
         parameters: {
             query?: never;
@@ -110,6 +142,26 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["decide_identity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/payments/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Signed webhook: raw bytes → signature check → store-first dedupe →
+         *     capture processing (docs/10 9.3).
+         */
+        post: operations["payment_webhook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -324,6 +376,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_order"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/partner-applications": {
         parameters: {
             query?: never;
@@ -350,6 +418,42 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["decide_registration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/{id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refund initiation (BR-26/59): server reserves funds first; the provider
+         *     call happens next with the business_ref as the provider idempotency key.
+         */
+        post: operations["request_refund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_quote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -468,6 +572,20 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        CheckoutRequest: {
+            agreement_accepted: boolean;
+            /** Format: uuid */
+            agreement_id: string;
+            /** Format: uuid */
+            quote_id: string;
+        };
+        CheckoutResponse: {
+            /** Format: uuid */
+            checkout_session_id: string;
+            hold_expires_at: string;
+            /** Format: uuid */
+            request_id: string;
+        };
         Decision: {
             decision: string;
             reason?: string | null;
@@ -538,6 +656,15 @@ export interface components {
             /** Format: int64 */
             ttl_secs: number;
         };
+        OrderResponse: {
+            items: number;
+            /** Format: uuid */
+            order_id: string;
+            order_ref: string;
+            /** Format: uuid */
+            request_id: string;
+            state: string;
+        };
         OtpRequest: {
             mobile: string;
         };
@@ -551,11 +678,45 @@ export interface components {
             limit: number;
             next_cursor?: string | null;
         };
+        PaymentOrderResponse: {
+            /** Format: int64 */
+            amount_paise: number;
+            /** Format: uuid */
+            payment_id: string;
+            /** Format: uuid */
+            request_id: string;
+        };
         PublicationDecision: {
             approve: boolean;
         };
+        QuoteItemBody: {
+            /** Format: uuid */
+            delivery_slot_id?: string | null;
+            delivery_visit_key?: string | null;
+            /** Format: uuid */
+            pickup_slot_id?: string | null;
+            pickup_visit_key?: string | null;
+            rental_end: string;
+            rental_start: string;
+            /** Format: uuid */
+            unit_id: string;
+        };
+        QuoteRequest: {
+            items: components["schemas"]["QuoteItemBody"][];
+        };
+        QuoteResponse: {
+            /** Format: uuid */
+            quote_id: string;
+            /** Format: uuid */
+            request_id: string;
+        };
         RefreshRequest: {
             refresh_token: string;
+        };
+        RefundRequest: {
+            /** Format: int64 */
+            amount_paise: number;
+            business_ref: string;
         };
         RegistrationRequest: {
             boutique_name?: string | null;
@@ -775,6 +936,48 @@ export interface operations {
             };
         };
     };
+    create_checkout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutResponse"];
+                };
+            };
+        };
+    };
+    create_payment_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOrderResponse"];
+                };
+            };
+        };
+    };
     decide_identity: {
         parameters: {
             query?: never;
@@ -787,6 +990,16 @@ export interface operations {
                 "application/json": components["schemas"]["Decision"];
             };
         };
+        responses: never;
+    };
+    payment_webhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: never;
     };
     create_listing_application: {
@@ -1011,6 +1224,25 @@ export interface operations {
         requestBody?: never;
         responses: never;
     };
+    get_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderResponse"];
+                };
+            };
+        };
+    };
     create_registration: {
         parameters: {
             query?: never;
@@ -1038,6 +1270,43 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    request_refund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundRequest"];
+            };
+        };
+        responses: never;
+    };
+    create_quote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteResponse"];
+                };
+            };
+        };
     };
     check_availability: {
         parameters: {

@@ -1,0 +1,251 @@
+use crate::{
+    ApiError, AppState, RequestId,
+    access::{AuthUser, require_permission},
+};
+use axum::{
+    Extension, Json,
+    body::Bytes,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+use dr_persistence::checkout::{self, CheckoutError, QuoteItem};
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+fn err(code: &str, status: StatusCode, id: RequestId) -> Response {
+    ApiError::response(code, status, id)
+}
+fn map(e: CheckoutError, id: RequestId) -> Response {
+    match e {
+        CheckoutError::NotFound => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        CheckoutError::Forbidden => err("FORBIDDEN", StatusCode::FORBIDDEN, id),
+        CheckoutError::HoldExpired | CheckoutError::Expired => {
+            err("HOLD_EXPIRED", StatusCode::CONFLICT, id)
+        }
+        CheckoutError::InvalidSignature => err("INVALID_SIGNATURE", StatusCode::UNAUTHORIZED, id),
+        CheckoutError::UnitConflict => err("UNIT_UNAVAILABLE", StatusCode::CONFLICT, id),
+        CheckoutError::CapacityExceeded => err("CAPACITY_EXCEEDED", StatusCode::CONFLICT, id),
+        CheckoutError::RefundCap => err("REFUND_CAP_EXCEEDED", StatusCode::CONFLICT, id),
+        CheckoutError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+        CheckoutError::Database(_) => {
+            err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
+        }
+    }
+}
+fn ok(v: serde_json::Value, id: RequestId) -> Response {
+    let mut v = v;
+    v["request_id"] = serde_json::json!(id.0);
+    Json(v).into_response()
+}
+
+#[derive(Deserialize, Serialize, ToSchema)]
+pub struct QuoteItemBody {
+    pub unit_id: Uuid,
+    pub rental_start: String,
+    pub rental_end: String,
+    pub delivery_slot_id: Option<Uuid>,
+    pub pickup_slot_id: Option<Uuid>,
+    pub delivery_visit_key: Option<String>,
+    pub pickup_visit_key: Option<String>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct QuoteRequest {
+    pub items: Vec<QuoteItemBody>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct CheckoutRequest {
+    pub quote_id: Uuid,
+    pub agreement_id: Uuid,
+    pub agreement_accepted: bool,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct RefundRequest {
+    pub amount_paise: i64,
+    pub business_ref: String,
+}
+#[derive(Serialize, ToSchema)]
+pub struct QuoteResponse {
+    pub quote_id: Uuid,
+    pub request_id: Uuid,
+}
+#[derive(Serialize, ToSchema)]
+pub struct CheckoutResponse {
+    pub checkout_session_id: Uuid,
+    pub hold_expires_at: String,
+    pub request_id: Uuid,
+}
+#[derive(Serialize, ToSchema)]
+pub struct PaymentOrderResponse {
+    pub payment_id: Uuid,
+    pub amount_paise: i64,
+    pub request_id: Uuid,
+}
+#[derive(Serialize, ToSchema)]
+pub struct OrderResponse {
+    pub order_id: Uuid,
+    pub order_ref: String,
+    pub state: String,
+    pub items: usize,
+    pub request_id: Uuid,
+}
+
+#[utoipa::path(post, path = "/api/v1/quotes", request_body = QuoteRequest, responses((status = 200, body = QuoteResponse)))]
+pub async fn create_quote(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<QuoteRequest>,
+) -> Response {
+    let items: Vec<QuoteItem> = body
+        .items
+        .iter()
+        .map(|i| QuoteItem {
+            unit_id: i.unit_id,
+            rental_start: i.rental_start.clone(),
+            rental_end: i.rental_end.clone(),
+            delivery_slot_id: i.delivery_slot_id,
+            pickup_slot_id: i.pickup_slot_id,
+            delivery_visit_key: i.delivery_visit_key.clone(),
+            pickup_visit_key: i.pickup_visit_key.clone(),
+        })
+        .collect();
+    match checkout::create_quote(&state.pool, user.0, &items).await {
+        Ok(quote) => Json(QuoteResponse {
+            quote_id: quote,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/checkout-sessions", request_body = CheckoutRequest, responses((status = 200, body = CheckoutResponse)))]
+pub async fn create_checkout(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<CheckoutRequest>,
+) -> Response {
+    if !body.agreement_accepted {
+        return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match checkout::create_checkout(&state.pool, user.0, body.quote_id, body.agreement_id).await {
+        Ok(session) => Json(CheckoutResponse {
+            checkout_session_id: session,
+            hold_expires_at: format!("{}s", checkout::HOLD_SECS),
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/checkout-sessions/{id}/payment-orders", responses((status = 200, body = PaymentOrderResponse)))]
+pub async fn create_payment_order(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(session): Path<Uuid>,
+) -> Response {
+    match checkout::create_payment_order(&state.pool, user.0, session).await {
+        Ok((payment, amount)) => Json(PaymentOrderResponse {
+            payment_id: payment,
+            amount_paise: amount,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Signed webhook: raw bytes → signature check → store-first dedupe →
+/// capture processing (docs/10 9.3).
+#[utoipa::path(post, path = "/api/v1/integrations/payments/webhook")]
+pub async fn payment_webhook(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let signature = headers
+        .get("x-provider-signature")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let payload = match checkout::store_event(&state.pool, &body, &signature).await {
+        Ok(Some(p)) => p,
+        Ok(None) => return ok(serde_json::json!({"duplicate":true}), id),
+        Err(e) => return map(e, id),
+    };
+    if payload["event_type"].as_str() != Some("payment.captured") {
+        return ok(serde_json::json!({"ignored":true}), id);
+    }
+    match checkout::process_capture(&state.pool, &payload).await {
+        Ok(outcome) => ok(serde_json::json!({"outcome":outcome}), id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/orders/{id}", responses((status = 200, body = OrderResponse)))]
+pub async fn get_order(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(order): Path<Uuid>,
+) -> Response {
+    let row = match sqlx::query("SELECT order_ref,state,user_id FROM orders WHERE id=$1")
+        .bind(order)
+        .fetch_optional(&state.pool)
+        .await
+    {
+        Ok(Some(r)) => r,
+        Ok(None) => return err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    };
+    // Customer sees own order; staff with order.view sees any.
+    if row.get::<Uuid, _>("user_id") != user.0
+        && let Err(r) = require_permission(&state, user, "order.view", None, None, id).await
+    {
+        return r;
+    }
+    let items: i64 = sqlx::query_scalar("SELECT count(*) FROM order_items WHERE order_id=$1")
+        .bind(order)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(0);
+    Json(OrderResponse {
+        order_id: order,
+        order_ref: row.get("order_ref"),
+        state: row.get("state"),
+        items: items as usize,
+        request_id: id.0,
+    })
+    .into_response()
+}
+
+/// Refund initiation (BR-26/59): server reserves funds first; the provider
+/// call happens next with the business_ref as the provider idempotency key.
+#[utoipa::path(post, path = "/api/v1/payments/{id}/refunds", request_body = RefundRequest)]
+pub async fn request_refund(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(payment): Path<Uuid>,
+    Json(body): Json<RefundRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "refund.execute", None, None, id).await {
+        return r;
+    }
+    match checkout::reserve_refund(&state.pool, payment, body.amount_paise, &body.business_ref)
+        .await
+    {
+        Ok(refund) => ok(
+            serde_json::json!({"refund_id":refund,"state":"RESERVED"}),
+            id,
+        ),
+        Err(e) => map(e, id),
+    }
+}

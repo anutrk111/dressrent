@@ -1,6 +1,7 @@
 pub mod access;
 pub mod availability;
 pub mod catalog;
+pub mod checkout;
 pub mod crypto;
 pub mod identity;
 pub mod media;

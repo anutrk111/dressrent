@@ -1,6 +1,10 @@
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+pub fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
@@ -109,6 +113,6 @@ mod tests {
         assert!(otp.bytes().all(|b| b.is_ascii_digit()));
     }
     fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
+        to_hex(bytes)
     }
 }
