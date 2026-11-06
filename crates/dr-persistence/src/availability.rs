@@ -33,17 +33,77 @@ fn conflict(e: sqlx::Error) -> AvailabilityError {
 /// Lazy expiry of stale holds inside the caller's transaction (docs/10 9.2).
 /// Expires the whole checkout session — unit rows, visit refs and counters —
 /// so a stale HELD never counts as unexpired (INV-01).
-pub async fn expire_stale(
-    tx: &mut Transaction<'_, Postgres>,
-) -> Result<(), AvailabilityError> {
+pub async fn expire_stale(tx: &mut Transaction<'_, Postgres>) -> Result<(), AvailabilityError> {
     let stale: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT holder_id FROM unit_occupancy WHERE state='HELD' AND expires_at<=now() AND holder_id IS NOT NULL
-         UNION SELECT DISTINCT holder_id FROM capacity_reservation_refs WHERE state='HELD' AND holder_id IS NOT NULL AND (SELECT expires_at FROM capacity_reservations r WHERE r.id=reservation_id)<=now()",
+         UNION SELECT DISTINCT holder_id FROM capacity_reservation_refs WHERE state='HELD' AND expires_at<=now()",
     )
     .fetch_all(&mut **tx)
     .await?;
     for holder in stale {
         expire_checkout_tx(tx, holder).await?;
+    }
+    Ok(())
+}
+
+/// Drop one checkout's reference to a visit reservation (single source of
+/// truth for counter maintenance). The slot counter changes only when the
+/// last active reference leaves, or when the reservation's state class
+/// changes (CONFIRMED with only HELD refs left reverts to HELD).
+pub async fn drop_ref_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    reservation: Uuid,
+    holder: Uuid,
+    terminal: &str, // 'EXPIRED' or 'RELEASED'
+) -> Result<(), AvailabilityError> {
+    let slot_state: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT slot_id,state FROM capacity_reservations WHERE id=$1 FOR UPDATE")
+            .bind(reservation)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let Some((slot, state)) = slot_state else {
+        return Ok(());
+    };
+    sqlx::query("UPDATE capacity_reservation_refs SET state='RELEASED' WHERE reservation_id=$1 AND holder_id=$2 AND state<>'RELEASED'")
+        .bind(reservation)
+        .bind(holder)
+        .execute(&mut **tx)
+        .await?;
+    if !matches!(state.as_str(), "HELD" | "CONFIRMED") {
+        return Ok(());
+    }
+    let (active, confirmed): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE state<>'RELEASED'), count(*) FILTER (WHERE state='CONFIRMED') FROM capacity_reservation_refs WHERE reservation_id=$1",
+    )
+    .bind(reservation)
+    .fetch_one(&mut **tx)
+    .await?;
+    if active == 0 {
+        sqlx::query("UPDATE capacity_reservations SET state=$2 WHERE id=$1")
+            .bind(reservation)
+            .bind(terminal)
+            .execute(&mut **tx)
+            .await?;
+        let column = if state == "CONFIRMED" {
+            "confirmed_count"
+        } else {
+            "reserved_count"
+        };
+        sqlx::query(&format!(
+            "UPDATE slot_instances SET {column}={column}-1 WHERE id=$1 AND {column}>0"
+        ))
+        .bind(slot)
+        .execute(&mut **tx)
+        .await?;
+    } else if state == "CONFIRMED" && confirmed == 0 {
+        sqlx::query("UPDATE capacity_reservations SET state='HELD' WHERE id=$1")
+            .bind(reservation)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("UPDATE slot_instances SET confirmed_count=confirmed_count-1,reserved_count=reserved_count+1 WHERE id=$1 AND confirmed_count>0")
+            .bind(slot)
+            .execute(&mut **tx)
+            .await?;
     }
     Ok(())
 }
@@ -63,7 +123,10 @@ pub async fn expire_checkout_tx(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some((state, due)) = session {
-        let terminal = matches!(state.as_str(), "CONFIRMED" | "EXPIRED" | "RELEASED" | "REFUNDED");
+        let terminal = matches!(
+            state.as_str(),
+            "CONFIRMED" | "EXPIRED" | "RELEASED" | "REFUNDED"
+        );
         if terminal {
             return Ok(());
         }
@@ -80,32 +143,14 @@ pub async fn expire_checkout_tx(
         .execute(&mut **tx)
         .await?;
     // Release this checkout's refs; a reservation dies only with its last ref.
-    let released: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE capacity_reservation_refs SET state='RELEASED' WHERE holder_id=$1 AND state='HELD' RETURNING reservation_id",
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT reservation_id FROM capacity_reservation_refs WHERE holder_id=$1 AND state='HELD' ORDER BY reservation_id",
     )
     .bind(holder)
     .fetch_all(&mut **tx)
     .await?;
-    for reservation in released {
-        let remaining: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM capacity_reservation_refs WHERE reservation_id=$1 AND state<>'RELEASED'",
-        )
-        .bind(reservation)
-        .fetch_one(&mut **tx)
-        .await?;
-        if remaining == 0 {
-            let slot: Uuid = sqlx::query_scalar(
-                "UPDATE capacity_reservations SET state='EXPIRED' WHERE id=$1 AND state='HELD' RETURNING slot_id",
-            )
-            .bind(reservation)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or(AvailabilityError::InvalidState)?;
-            sqlx::query("UPDATE slot_instances SET reserved_count=reserved_count-1 WHERE id=$1 AND reserved_count>0")
-                .bind(slot)
-                .execute(&mut **tx)
-                .await?;
-        }
+    for reservation in held {
+        drop_ref_tx(tx, reservation, holder, "EXPIRED").await?;
     }
     Ok(())
 }
@@ -180,10 +225,11 @@ pub async fn hold_resources_tx(
         };
         // Record this checkout's reference — idempotent for the same holder.
         sqlx::query(
-            "INSERT INTO capacity_reservation_refs (reservation_id,holder_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+            "INSERT INTO capacity_reservation_refs (reservation_id,holder_id,expires_at) VALUES ($1,$2,now()+make_interval(secs=>$3)) ON CONFLICT DO NOTHING",
         )
         .bind(reservation)
         .bind(holder)
+        .bind(hold_secs)
         .execute(&mut **tx)
         .await?;
     }
@@ -250,31 +296,14 @@ pub async fn release_hold_tx(
         .bind(holder)
         .execute(&mut **tx)
         .await?;
-    let released: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE capacity_reservation_refs SET state='RELEASED' WHERE holder_id=$1 AND state='HELD' RETURNING reservation_id",
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT reservation_id FROM capacity_reservation_refs WHERE holder_id=$1 AND state='HELD' ORDER BY reservation_id",
     )
     .bind(holder)
     .fetch_all(&mut **tx)
     .await?;
-    for reservation in released {
-        let remaining: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM capacity_reservation_refs WHERE reservation_id=$1 AND state<>'RELEASED'",
-        )
-        .bind(reservation)
-        .fetch_one(&mut **tx)
-        .await?;
-        if remaining == 0 {
-            let slot: Uuid = sqlx::query_scalar(
-                "UPDATE capacity_reservations SET state='RELEASED' WHERE id=$1 AND state='HELD' RETURNING slot_id",
-            )
-            .bind(reservation)
-            .fetch_one(&mut **tx)
-            .await?;
-            sqlx::query("UPDATE slot_instances SET reserved_count=reserved_count-1 WHERE id=$1 AND reserved_count>0")
-                .bind(slot)
-                .execute(&mut **tx)
-                .await?;
-        }
+    for reservation in held {
+        drop_ref_tx(tx, reservation, holder, "RELEASED").await?;
     }
     Ok(units.rows_affected())
 }
