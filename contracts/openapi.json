@@ -558,6 +558,45 @@
         "responses": {}
       }
     },
+    "/api/v1/units/{id}/availability": {
+      "get": {
+        "tags": [
+          "availability"
+        ],
+        "operationId": "check_availability",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/units/{id}/blocks": {
+      "post": {
+        "tags": [
+          "availability"
+        ],
+        "operationId": "create_block",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [],
@@ -641,6 +680,42 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "AvailabilityResponse": {
+        "type": "object",
+        "required": [
+          "unit_id",
+          "bookable",
+          "request_id"
+        ],
+        "properties": {
+          "bookable": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BlockRequest": {
+        "type": "object",
+        "required": [
+          "range",
+          "reason"
+        ],
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },

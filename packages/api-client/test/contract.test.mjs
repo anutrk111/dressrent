@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const schema = JSON.parse(readFileSync(new URL('../../../contracts/openapi.json', import.meta.url)));
 const paths = Object.keys(schema.paths).sort();
-test('contract exposes the P2 surface only', () => {
+test('contract exposes the P3 surface only', () => {
   assert.deepEqual(paths, [
     '/api/v1/auth/admin-factor',
     '/api/v1/auth/otp/request',
@@ -27,6 +27,8 @@ test('contract exposes the P2 surface only', () => {
     '/api/v1/offers/{id}/acceptances',
     '/api/v1/partner-applications',
     '/api/v1/partner-applications/{id}/decisions',
+    '/api/v1/units/{id}/availability',
+    '/api/v1/units/{id}/blocks',
     '/healthz',
     '/readyz'
   ]);
@@ -35,7 +37,5 @@ test('contract exposes the P2 surface only', () => {
 });
 
 test('no customer-facing checkout or order surface exists before P4', () => {
-  // Customer identity documents are collected only after a captured payment
-  // (BR-36, P5). Orders, quotes and checkout must not exist yet.
   assert.ok(!paths.some((path) => /orders|checkout|quotes|payments/.test(path)));
 });

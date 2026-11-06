@@ -1,5 +1,6 @@
 pub mod access;
 pub mod auth;
+pub mod availability;
 pub mod boutiques;
 pub mod catalog;
 pub mod media;
@@ -201,7 +202,15 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/listings/{id}/renewal-acceptances",
             post(catalog::renew_commitment),
         )
-        .route("/api/v1/catalog", get(catalog::get_catalog));
+        .route("/api/v1/catalog", get(catalog::get_catalog))
+        .route(
+            "/api/v1/units/{id}/blocks",
+            post(availability::create_block),
+        )
+        .route(
+            "/api/v1/units/{id}/availability",
+            get(availability::check_availability),
+        );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
     router
@@ -277,7 +286,9 @@ async fn echo(
         catalog::accept_offer,
         catalog::publication_decision,
         catalog::renew_commitment,
-        catalog::get_catalog
+        catalog::get_catalog,
+        availability::create_block,
+        availability::check_availability
     ),
     components(schemas(
         Health,
@@ -304,7 +315,9 @@ async fn echo(
         catalog::OfferRequest,
         catalog::PublicationDecision,
         catalog::CatalogEntry,
-        catalog::CatalogResponse
+        catalog::CatalogResponse,
+        availability::BlockRequest,
+        availability::AvailabilityResponse
     ))
 )]
 pub struct ApiDoc;
