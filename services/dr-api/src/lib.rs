@@ -1,6 +1,7 @@
 pub mod access;
 pub mod auth;
 pub mod boutiques;
+pub mod catalog;
 pub mod media;
 pub mod token;
 
@@ -151,7 +152,56 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/boutiques/{id}/members",
             post(boutiques::grant_member),
-        );
+        )
+        .route(
+            "/api/v1/partner-applications",
+            post(catalog::create_registration),
+        )
+        .route(
+            "/api/v1/partner-applications/{id}/decisions",
+            post(catalog::decide_registration),
+        )
+        .route(
+            "/api/v1/me/identity-submissions",
+            post(catalog::submit_identity),
+        )
+        .route(
+            "/api/v1/identity-submissions/{id}/decisions",
+            post(catalog::decide_identity),
+        )
+        .route(
+            "/api/v1/listing-applications",
+            post(catalog::create_listing_application),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/evidence-decisions",
+            post(catalog::decide_evidence),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/evidence",
+            post(catalog::resubmit_evidence),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/valuations",
+            post(catalog::create_valuation),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/offers",
+            post(catalog::create_offer),
+        )
+        .route(
+            "/api/v1/offers/{id}/acceptances",
+            post(catalog::accept_offer),
+        )
+        .route(
+            "/api/v1/listing-applications/{id}/publication-decisions",
+            post(catalog::publication_decision),
+        )
+        .route(
+            "/api/v1/listings/{id}/renewal-acceptances",
+            post(catalog::renew_commitment),
+        )
+        .route("/api/v1/catalog", get(catalog::get_catalog));
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
     router
@@ -214,7 +264,20 @@ async fn echo(
         media::upload_intent,
         media::finalize,
         media::download_intent,
-        boutiques::grant_member
+        boutiques::grant_member,
+        catalog::create_registration,
+        catalog::decide_registration,
+        catalog::submit_identity,
+        catalog::decide_identity,
+        catalog::create_listing_application,
+        catalog::decide_evidence,
+        catalog::resubmit_evidence,
+        catalog::create_valuation,
+        catalog::create_offer,
+        catalog::accept_offer,
+        catalog::publication_decision,
+        catalog::renew_commitment,
+        catalog::get_catalog
     ),
     components(schemas(
         Health,
@@ -231,7 +294,17 @@ async fn echo(
         media::UrlResponse,
         media::FinalizeResponse,
         boutiques::MemberGrant,
-        boutiques::MemberResponse
+        boutiques::MemberResponse,
+        catalog::RegistrationRequest,
+        catalog::Decision,
+        catalog::IdentitySubmissionRequest,
+        catalog::ListingApplicationRequest,
+        catalog::EvidenceRequest,
+        catalog::ValuationRequest,
+        catalog::OfferRequest,
+        catalog::PublicationDecision,
+        catalog::CatalogEntry,
+        catalog::CatalogResponse
     ))
 )]
 pub struct ApiDoc;

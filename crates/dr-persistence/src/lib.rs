@@ -1,4 +1,5 @@
 pub mod access;
+pub mod catalog;
 pub mod crypto;
 pub mod identity;
 pub mod media;

@@ -210,6 +210,168 @@
         }
       }
     },
+    "/api/v1/catalog": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "get_catalog",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/identity-submissions/{id}/decisions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "decide_identity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "create_listing_application",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingApplicationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/evidence": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "resubmit_evidence",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/evidence-decisions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "decide_evidence",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/offers": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "create_offer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/publication-decisions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "publication_decision",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listing-applications/{id}/valuations": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "create_valuation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValuationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/listings/{id}/renewal-acceptances": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "renew_commitment",
+        "responses": {}
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -238,6 +400,25 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/me/identity-submissions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "submit_identity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentitySubmissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
       }
     },
     "/api/v1/media/upload-intents": {
@@ -330,6 +511,53 @@
         }
       }
     },
+    "/api/v1/offers/{id}/acceptances": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "accept_offer",
+        "responses": {}
+      }
+    },
+    "/api/v1/partner-applications": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "create_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
+    "/api/v1/partner-applications/{id}/decisions": {
+      "post": {
+        "tags": [
+          "catalog"
+        ],
+        "operationId": "decide_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [],
@@ -416,6 +644,51 @@
           }
         }
       },
+      "CatalogEntry": {
+        "type": "object",
+        "required": [
+          "listing_id",
+          "category",
+          "rent_paise",
+          "deposit_paise"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "deposit_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rent_paise": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CatalogResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "request_id"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ChallengeResponse": {
         "type": "object",
         "required": [
@@ -435,6 +708,38 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "Decision": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EvidenceRequest": {
+        "type": "object",
+        "required": [
+          "evidence"
+        ],
+        "properties": {
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -472,6 +777,47 @@
         "properties": {
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "IdentitySubmissionRequest": {
+        "type": "object",
+        "required": [
+          "purpose",
+          "media_id"
+        ],
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "type": "string"
+          }
+        }
+      },
+      "ListingApplicationRequest": {
+        "type": "object",
+        "required": [
+          "partner_profile_id",
+          "category_id",
+          "evidence"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "partner_profile_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -556,6 +902,48 @@
           }
         }
       },
+      "OfferRequest": {
+        "type": "object",
+        "required": [
+          "rent_paise",
+          "deposit_paise",
+          "owner_share_bps",
+          "daily_late_paise",
+          "min_commitment_days",
+          "agreement_id",
+          "ttl_secs"
+        ],
+        "properties": {
+          "agreement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "daily_late_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deposit_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "min_commitment_days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "owner_share_bps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rent_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ttl_secs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "OtpRequest": {
         "type": "object",
         "required": [
@@ -602,6 +990,17 @@
           }
         }
       },
+      "PublicationDecision": {
+        "type": "object",
+        "required": [
+          "approve"
+        ],
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          }
+        }
+      },
       "RefreshRequest": {
         "type": "object",
         "required": [
@@ -609,6 +1008,31 @@
         ],
         "properties": {
           "refresh_token": {
+            "type": "string"
+          }
+        }
+      },
+      "RegistrationRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "documents"
+        ],
+        "properties": {
+          "boutique_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "kind": {
             "type": "string"
           }
         }
@@ -691,6 +1115,26 @@
           },
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "ValuationRequest": {
+        "type": "object",
+        "required": [
+          "valuation_paise",
+          "media"
+        ],
+        "properties": {
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "valuation_paise": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       }
