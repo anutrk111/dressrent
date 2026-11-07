@@ -49,15 +49,15 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-43 | WhatsApp fails → fallback | `at_43_notification_channel_failure_retries` | PASS |
 | AT-44 | DB restore integrity | — | GAP |
 | AT-45 | City/pincode toggle | `at_45_pincode_toggle` | PASS |
-| AT-46 | Refund equals full capture | `cr2_finance::at46` — reserve_refund returns created=false on first call; allocation/idempotency semantics under investigation | GAP |
-| AT-47 | Duplicate admin approval idempotent | `cr2_finance::at47_duplicate_settlement_single_version` — concurrent create_settlement, exactly one version | GAP |
+| AT-46 | Refund equals full capture | `cr2_finance::at46_cumulative_refund_capped_at_capture` — real reserve_refund: partial new (false), business_ref replay (true, same id), over-allocation rejected, cumulative ≤ capture | PASS |
+| AT-47 | Duplicate admin approval idempotent | create_settlement needs an item in state=SETTLED + full listing→terms fixture — not yet constructed | GAP |
 | AT-48 | Staff removal revokes access | `at_48_membership_revocation` + `cr2b_revoked_member_cannot_resubmit` | PASS |
 
 ## Counts
 
-- **21 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **22 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **26 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **25 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 
@@ -65,4 +65,4 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 - Live-provider flows (Razorpay/Whatsapp/try-on) — **BLOCKED** without sandbox credentials.
 - O-01..O-13 remain PROPOSED — business decisions pending.
 
-Release gate: **NO-GO** — Phase C evidence incomplete (26 GAP + 1 provider BLOCKED) and external gates open.
+Release gate: **NO-GO** — Phase C evidence incomplete (25 GAP + 1 provider BLOCKED) and external gates open.
