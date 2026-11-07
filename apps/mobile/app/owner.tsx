@@ -1,6 +1,6 @@
 // Individual Owner workspace: registration + document upload + submission.
-import { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, Text } from 'react-native';
 import { getSessionGeneration, getToken, subscribe } from '../lib/session';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
 import { createPartnerApplication, myPartner } from '@dressrent/api-client';
@@ -9,12 +9,12 @@ const box = { padding: 16 } as const;
 const sub = { fontWeight: '600' as const, marginTop: 8 };
 const button = { borderWidth: 1, padding: 8, marginTop: 8 } as const;
 const errText = { color: '#a00' } as const;
-const input = { borderWidth: 1, padding: 8 } as const;
+
 
 type Stage = 'idle' | 'picking' | 'uploading' | 'submitting' | 'submitted';
 
 export default function Owner() {
-  const [token] = useState(getToken());
+  const [token, setTok] = useState(getToken());
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,29 +24,46 @@ export default function Owner() {
   const [pending, setPending] = useState<Picked | null>(null);
   const [task, setTask] = useState<UploadHandle | null>(null);
 
-  const load = useCallback(async () => {
+  const taskRef = useRef<UploadHandle | null>(null);
+  const reset = useCallback(() => {
+    void taskRef.current?.cancel();
+    taskRef.current = null;
+    setDocs([]);
+    setPending(null);
+    setProgress(0);
     setError('');
+    setData(null);
+  }, []);
+
+  const load = useCallback(async () => {
+    const gen = getSessionGeneration();
+    const tok = getToken();
     setBusy(true);
     try {
-      setData(await myPartner(API, token ?? ''));
+      const res = await myPartner(API, tok ?? '');
+      // A stale response must not repopulate a new user's UI.
+      if (getSessionGeneration() !== gen) return;
+      setData(res as Record<string, unknown>);
+      setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'FAILED');
+      if (getSessionGeneration() === gen) {
+        setError(e instanceof Error ? e.message : 'FAILED');
+      }
     } finally {
       setBusy(false);
     }
-  }, [token]);
+  }, []);
 
   useEffect(() => {
     void load();
-    // Account switch / logout: drop pending uploads and doc ids, reload.
+    // Account switch / logout: update token, drop all account-specific
+    // state, cancel in-flight uploads via the stable ref, then reload.
     return subscribe(() => {
-      setDocs([]);
-      setPending(null);
-      void task?.cancel();
-      setTask(null);
+      setTok(getToken());
+      reset();
       void load();
     });
-  }, [load, task]);
+  }, [load, reset]);
 
   async function addDocument() {
     setError('');
@@ -62,6 +79,7 @@ export default function Owner() {
       const h = startUpload(API, token ?? '', 'IDENTITY_DOCUMENT', p, (s, t) =>
         setProgress(t > 0 ? s / t : 0),
       );
+      taskRef.current = h;
       setTask(h);
       const id = await h.promise;
       setDocs((d) => [...d, id]);
@@ -72,6 +90,7 @@ export default function Owner() {
       setError(e instanceof Error ? e.message : 'UPLOAD_FAILED');
       setStage('idle');
     } finally {
+      taskRef.current = null;
       setTask(null);
     }
   }
@@ -142,8 +161,8 @@ export default function Owner() {
 function PartnerView({ data }: { data: Record<string, unknown> | null }) {
   const partner = (data?.partner ?? {}) as Record<string, unknown>;
   const apps = (partner?.applications as { id: string; state: string }[] | undefined) ?? [];
-  const listings = (partner?.listings as { id: string; state: string }[] | undefined) ?? [];
-  const payable = partner?.payable_paise as number | undefined;
+  const listings = (partner?.listings as { id: string; state?: string; publication_state?: string }[] | undefined) ?? [];
+  const payable = (partner?.payable ?? {}) as { funded_paise?: number; reserved_paise?: number; completed_paise?: number };
   return (
     <>
       <Text style={sub}>Applications</Text>
@@ -155,7 +174,9 @@ function PartnerView({ data }: { data: Record<string, unknown> | null }) {
         <Text key={l.id}>{l.state}</Text>
       ))}
       <Text style={sub}>Payouts</Text>
-      <Text>Payable: {payable != null ? `₹${(payable / 100).toFixed(2)}` : '—'}</Text>
+      <Text>Available: {payable.funded_paise != null ? `₹${(payable.funded_paise / 100).toFixed(2)}` : '—'}</Text>
+      <Text>Reserved: {payable.reserved_paise != null ? `₹${(payable.reserved_paise / 100).toFixed(2)}` : '—'}</Text>
+      <Text>Paid out: {payable.completed_paise != null ? `₹${(payable.completed_paise / 100).toFixed(2)}` : '—'}</Text>
     </>
   );
 }
