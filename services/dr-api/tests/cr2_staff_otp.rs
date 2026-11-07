@@ -281,3 +281,139 @@ async fn cr2_manifest_binding_rejects_foreign_challenge(pool: PgPool) {
     let (s, _) = complete(&app, &tok, tasks[0], "CUSTOMER", Some(ch_a), Some("123456")).await;
     assert_eq!(s, StatusCode::OK);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2_reissue_after_expiry_and_resend_cap(pool: PgPool) {
+    let app = app(&pool);
+    let admin = admin_token(&pool, &app, "+919912340010").await;
+    let (unit, item) = common::custody_fixture(&pool, "STAFF_IN_TRANSIT").await;
+    let staff = user(&pool).await;
+    let tok = staff_token_for(&app, &pool, staff).await;
+    let (_, t) = call(
+        &app,
+        "POST",
+        "/api/v1/staff-tasks",
+        Some(&admin),
+        &json!({"kind":"DELIVERY","unit_id":unit,"order_item_id":item,"assigned_to":staff})
+            .to_string(),
+    )
+    .await;
+    let task: Uuid = t["task_id"].as_str().unwrap().parse().unwrap();
+
+    // First challenge.
+    let (s, ch1) = request_otp_for(&app, &tok, task, "CUSTOMER").await;
+    assert_eq!(s, StatusCode::OK);
+    // Expire it server-side — unconsumed but dead.
+    sqlx::query("UPDATE otp_challenges SET expires_at=now()-interval '1 sec' WHERE id=$1")
+        .bind(
+            ch1["challenge_id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap(),
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Reissue works: the expired row is retired, a fresh challenge issued.
+    let (s, ch2) = request_otp_for(&app, &tok, task, "CUSTOMER").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_ne!(
+        ch1["challenge_id"], ch2["challenge_id"],
+        "expired challenge reissued, not reused"
+    );
+
+    // Burn the resend cap (3 total per task): expire, reissue, expire, next is refused.
+    sqlx::query("UPDATE otp_challenges SET expires_at=now()-interval '1 sec' WHERE id=$1")
+        .bind(
+            ch2["challenge_id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap(),
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (s, ch3) = request_otp_for(&app, &tok, task, "CUSTOMER").await;
+    assert_eq!(s, StatusCode::OK);
+    sqlx::query("UPDATE otp_challenges SET expires_at=now()-interval '1 sec' WHERE id=$1")
+        .bind(
+            ch3["challenge_id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap(),
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (s, _) = request_otp_for(&app, &tok, task, "CUSTOMER").await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "resend cap enforced");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2_unauthorized_actor_cannot_burn_attempts(pool: PgPool) {
+    let app = app(&pool);
+    let admin = admin_token(&pool, &app, "+919912340011").await;
+    let (unit, item) = common::custody_fixture(&pool, "STAFF_IN_TRANSIT").await;
+    let staff = user(&pool).await;
+    let tok = staff_token_for(&app, &pool, staff).await;
+    let (_, t) = call(
+        &app,
+        "POST",
+        "/api/v1/staff-tasks",
+        Some(&admin),
+        &json!({"kind":"DELIVERY","unit_id":unit,"order_item_id":item,"assigned_to":staff})
+            .to_string(),
+    )
+    .await;
+    let task: Uuid = t["task_id"].as_str().unwrap().parse().unwrap();
+    let (_, ch) = request_otp_for(&app, &tok, task, "CUSTOMER").await;
+    let challenge: Uuid = ch["challenge_id"].as_str().unwrap().parse().unwrap();
+
+    // A non-assignee calling complete must not even touch attempt_count.
+    let intruder = login_token(&app, &pool, "+919911119999").await;
+    let (s, _) = complete(
+        &app,
+        &intruder,
+        task,
+        "CUSTOMER",
+        Some(&challenge.to_string()),
+        Some("123456"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let attempts: i32 = sqlx::query_scalar("SELECT attempt_count FROM otp_challenges WHERE id=$1")
+        .bind(challenge)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(attempts, 0, "unauthorized caller must not consume attempts");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2_delivery_state_tracked_and_retired_on_failure(pool: PgPool) {
+    // Persistence-level: mark SENT on success, FAILED+retired on failure.
+    let challenge: Uuid = sqlx::query_scalar(
+        "INSERT INTO otp_challenges (purpose,subject_mobile,code_hash,expires_at,delivery_state) VALUES ('TRANSFER','+917000000001','\\x00',now()+interval '10 min','QUEUED') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    dr_persistence::ops::mark_transfer_delivery(&pool, challenge, false)
+        .await
+        .unwrap();
+    let (state, consumed): (String, bool) = sqlx::query_as(
+        "SELECT delivery_state,consumed_at IS NOT NULL FROM otp_challenges WHERE id=$1",
+    )
+    .bind(challenge)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(state, "FAILED");
+    assert!(
+        consumed,
+        "failed delivery retires the challenge for reissue"
+    );
+}

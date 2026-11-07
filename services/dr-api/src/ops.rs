@@ -116,7 +116,16 @@ pub async fn complete_task(
         (Some(c), Some(code)) => Some((c, code)),
         _ => None,
     };
-    match ops::complete_task(&state.pool, task, user.0, &body.to_custody, otp).await {
+    match ops::complete_task(
+        &state.pool,
+        task,
+        user.0,
+        &body.to_custody,
+        otp,
+        &state.signing_key,
+    )
+    .await
+    {
         Ok(()) => Json(serde_json::json!({"task_id":task,"completed":true,"request_id":id.0}))
             .into_response(),
         Err(e) => map(e, id),
@@ -137,12 +146,32 @@ pub async fn transfer_otp(
         .otp_fixed_code
         .clone()
         .unwrap_or_else(dr_persistence::crypto::random_otp);
-    match ops::request_transfer_otp(&state.pool, task, user.0, &body.to_custody, &code, 600).await {
+    match ops::request_transfer_otp(
+        &state.pool,
+        task,
+        user.0,
+        &body.to_custody,
+        &code,
+        600,
+        &state.signing_key,
+    )
+    .await
+    {
         Ok((challenge, expires, created, mobile)) => {
             // Send only when this request created the challenge — a repeat
-            // request returns the live challenge whose code we no longer know.
+            // returns the live challenge whose code we no longer know.
             if created {
-                let _ = state.otp.send(&mobile, &code).await;
+                match state.otp.send(&mobile, &code).await {
+                    Ok(()) => {
+                        let _ = ops::mark_transfer_delivery(&state.pool, challenge, true).await;
+                    }
+                    Err(_) => {
+                        // Delivery failed: retire the challenge and surface
+                        // the failure — never claim a send we can't prove.
+                        let _ = ops::mark_transfer_delivery(&state.pool, challenge, false).await;
+                        return err("DELIVERY_FAILED", StatusCode::SERVICE_UNAVAILABLE, id);
+                    }
+                }
             }
             Json(serde_json::json!({"challenge_id":challenge,"expires_at":expires.to_rfc3339(),"request_id":id.0}))
                 .into_response()

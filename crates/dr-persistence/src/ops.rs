@@ -82,11 +82,12 @@ pub async fn complete_task(
     actor: Uuid,
     to_custody: &str,
     otp: Option<(Uuid, &str)>,
+    signing_key: &[u8],
 ) -> Result<(), OpsError> {
     // Claim the OTP attempt first so abuse survives a rolled-back custody
     // tx; consume happens inside the tx below.
     if let Some((challenge, code)) = otp {
-        claim_transfer_otp_attempt(pool, challenge, task, code).await?;
+        claim_transfer_otp_attempt(pool, challenge, task, actor, code, signing_key).await?;
     }
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
@@ -285,6 +286,12 @@ fn requires_otp(to_custody: &str) -> bool {
     matches!(to_custody, "CUSTOMER" | "OWNER")
 }
 
+/// Keyed OTP hash — an unsalted sha256 of a 6-digit code is trivially
+/// brute-forceable if the table leaks; HMAC under the token signing key.
+fn otp_code_hash(signing_key: &[u8], code: &str) -> Vec<u8> {
+    crate::crypto::hmac_sha256(signing_key, format!("transfer-otp:{code}").as_bytes()).to_vec()
+}
+
 /// Canonical manifest the OTP binds to (docs/06 grouped-transfer rule).
 fn manifest_hash(task: Uuid, unit: Uuid, from: &str, to: &str, item: Option<Uuid>) -> Vec<u8> {
     crate::crypto::sha256(
@@ -336,6 +343,7 @@ pub async fn request_transfer_otp(
     to_custody: &str,
     code: &str,
     ttl_secs: i32,
+    signing_key: &[u8],
 ) -> Result<(Uuid, chrono::DateTime<chrono::Utc>, bool, String), OpsError> {
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
@@ -368,36 +376,52 @@ pub async fn request_transfer_otp(
     let item: Option<Uuid> = row.get("order_item_id");
     let manifest = manifest_hash(task, unit, &from, to_custody, item);
     let mobile = recipient_mobile(&mut tx, &kind, unit, item).await?;
-    // Idempotent create-or-return-live-challenge.
+    // Retire live challenges that can never verify again (expired or
+    // attempt-locked) — a safe reissue needs the unique slot freed.
     sqlx::query(
-        "INSERT INTO otp_challenges (purpose,subject_mobile,transfer_id,manifest_hash,code_hash,expires_at) \
-         VALUES ('TRANSFER',$1,$2,$3,$4,now()+make_interval(secs=>$5)) ON CONFLICT DO NOTHING",
+        "UPDATE otp_challenges SET consumed_at=now() WHERE purpose='TRANSFER' AND transfer_id=$1 AND consumed_at IS NULL AND (expires_at<=now() OR attempt_count>=max_attempts)",
+    )
+    .bind(task)
+    .execute(&mut *tx)
+    .await?;
+    // Resend cap: total challenges per task stays small under reissue.
+    let issued: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM otp_challenges WHERE purpose='TRANSFER' AND transfer_id=$1",
+    )
+    .bind(task)
+    .fetch_one(&mut *tx)
+    .await?;
+    if issued >= 3 {
+        return Err(OpsError::OtpLocked);
+    }
+    // created = this insert actually landed a row (not code-hash inference).
+    let created_row = sqlx::query(
+        "INSERT INTO otp_challenges (purpose,subject_mobile,transfer_id,manifest_hash,code_hash,expires_at,delivery_state,resend_no) \
+         VALUES ('TRANSFER',$1,$2,$3,$4,now()+make_interval(secs=>$5),'QUEUED',$6) ON CONFLICT DO NOTHING RETURNING id,expires_at",
     )
     .bind(&mobile)
     .bind(task)
     .bind(&manifest)
-    .bind(&crate::crypto::sha256(code.as_bytes())[..])
+    .bind(otp_code_hash(signing_key, code))
     .bind(ttl_secs)
-    .execute(&mut *tx)
+    .bind(issued as i32)
+    .fetch_optional(&mut *tx)
     .await?;
-    // Did we create it (insert ran) or return a live one (conflict)?
-    let created: bool = sqlx::query_scalar(
-        "SELECT count(*)>0 FROM otp_challenges WHERE purpose='TRANSFER' AND transfer_id=$1 AND manifest_hash=$2 AND consumed_at IS NULL AND code_hash=$3",
-    )
-    .bind(task)
-    .bind(&manifest)
-    .bind(&crate::crypto::sha256(code.as_bytes())[..])
-    .fetch_one(&mut *tx)
-    .await?;
-    let row = sqlx::query(
-        "SELECT id,expires_at FROM otp_challenges WHERE purpose='TRANSFER' AND transfer_id=$1 AND manifest_hash=$2 AND consumed_at IS NULL",
-    )
-    .bind(task)
-    .bind(&manifest)
-    .fetch_one(&mut *tx)
-    .await?;
+    let (challenge, expires, created) = match created_row {
+        Some(r) => (r.get("id"), r.get("expires_at"), true),
+        None => {
+            let r = sqlx::query(
+                "SELECT id,expires_at FROM otp_challenges WHERE purpose='TRANSFER' AND transfer_id=$1 AND manifest_hash=$2 AND consumed_at IS NULL",
+            )
+            .bind(task)
+            .bind(&manifest)
+            .fetch_one(&mut *tx)
+            .await?;
+            (r.get("id"), r.get("expires_at"), false)
+        }
+    };
     tx.commit().await?;
-    Ok((row.get("id"), row.get("expires_at"), created, mobile))
+    Ok((challenge, expires, created, mobile))
 }
 
 /// Phase 1 (own commit): claim one attempt and check the code. Must be a
@@ -407,8 +431,25 @@ async fn claim_transfer_otp_attempt(
     pool: &PgPool,
     challenge: Uuid,
     task: Uuid,
+    actor: Uuid,
     code: &str,
+    signing_key: &[u8],
 ) -> Result<(), OpsError> {
+    // Authorization first: an actor not assigned to the task must not burn
+    // attempts or otherwise touch challenge state. Sequential auto-committed
+    // calls are fine — the auth check is a guard, not part of the write.
+    let assigned: Option<Option<Uuid>> =
+        sqlx::query_scalar("SELECT assigned_to FROM staff_tasks WHERE id=$1")
+            .bind(task)
+            .fetch_optional(pool)
+            .await?;
+    match assigned {
+        Some(Some(a)) if a == actor => {}
+        Some(_) => return Err(OpsError::Forbidden),
+        None => return Err(OpsError::NotFound),
+    }
+    // Auto-committed: the failed attempt must persist even though the
+    // verification below fails — this is the abuse audit trail.
     let attempted = sqlx::query(
         "UPDATE otp_challenges SET attempt_count=attempt_count+1 WHERE id=$1 AND purpose='TRANSFER' AND transfer_id=$2 AND consumed_at IS NULL AND expires_at>now() RETURNING code_hash,attempt_count,max_attempts",
     )
@@ -422,8 +463,32 @@ async fn claim_transfer_otp_attempt(
     if row.get::<i32, _>("attempt_count") > row.get::<i32, _>("max_attempts") {
         return Err(OpsError::OtpLocked);
     }
-    if row.get::<Vec<u8>, _>("code_hash") != crate::crypto::sha256(code.as_bytes()).to_vec() {
+    if row.get::<Vec<u8>, _>("code_hash") != otp_code_hash(signing_key, code) {
         return Err(OpsError::OtpInvalid);
+    }
+    Ok(())
+}
+
+/// Mark the delivery outcome of a transfer challenge. A failed send retires
+/// the challenge so the next request reissues — the recipient can never be
+/// permanently stuck with a code that never arrived.
+pub async fn mark_transfer_delivery(
+    pool: &PgPool,
+    challenge: Uuid,
+    delivered: bool,
+) -> Result<(), OpsError> {
+    if delivered {
+        sqlx::query("UPDATE otp_challenges SET delivery_state='SENT' WHERE id=$1")
+            .bind(challenge)
+            .execute(pool)
+            .await?;
+    } else {
+        sqlx::query(
+            "UPDATE otp_challenges SET delivery_state='FAILED',consumed_at=now() WHERE id=$1 AND consumed_at IS NULL",
+        )
+        .bind(challenge)
+        .execute(pool)
+        .await?;
     }
     Ok(())
 }
