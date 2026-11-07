@@ -269,6 +269,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/staff-tasks/{id}/complete",
             post(ops::complete_task),
         )
+        .route(
+            "/api/v1/staff-tasks/{id}/transfer-otp",
+            post(ops::transfer_otp),
+        )
         .route("/api/v1/cleaning-jobs", post(ops::dispatch_cleaning))
         .route(
             "/api/v1/cleaning-jobs/{id}/return",
@@ -409,6 +413,7 @@ async fn echo(
         catalog::get_listing,
         ops::assign_task,
         ops::complete_task,
+        ops::transfer_otp,
         ops::dispatch_cleaning,
         ops::return_cleaning,
         ops::custody_chain,

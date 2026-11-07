@@ -458,3 +458,95 @@ pub async fn seed_pincode(pool: &PgPool) {
         .await
         .unwrap();
 }
+
+/// Unit on an ACTIVE listing (via `unit()`) with a chosen custody, plus an
+/// order item so delivery/pickup tasks resolve a counterparty.
+pub async fn custody_fixture(pool: &PgPool, custody: &str) -> (Uuid, Uuid) {
+    let unit = unit(pool).await;
+    sqlx::query("UPDATE garment_units SET custody=$2 WHERE id=$1")
+        .bind(unit)
+        .bind(custody)
+        .execute(pool)
+        .await
+        .unwrap();
+    let customer = user(pool).await;
+    let quote: Uuid = sqlx::query_scalar(
+        "INSERT INTO quotes (user_id,items,total_rent_paise,total_deposit_paise,expires_at) VALUES ($1,'[]',0,0,now()+interval '1 hour') RETURNING id",
+    )
+    .bind(customer)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let session: Uuid = sqlx::query_scalar(
+        "INSERT INTO checkout_sessions (user_id,quote_id,agreement_version_id,hold_expires_at) VALUES ($1,$2,(SELECT id FROM agreement_versions LIMIT 1),now()+interval '1 hour') RETURNING id",
+    )
+    .bind(customer)
+    .bind(quote)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let order: Uuid = sqlx::query_scalar(
+        "INSERT INTO orders (order_ref,user_id,checkout_session_id) VALUES (concat('T-',gen_random_uuid()::text),$1,$2) RETURNING id",
+    )
+    .bind(customer)
+    .bind(session)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let item: Uuid = sqlx::query_scalar(
+        "INSERT INTO order_items (order_id,unit_id,rent_paise,deposit_paise,rental_range,occupied_range) VALUES ($1,$2,1,1,tstzrange(now(),now()+interval '3 days'),tstzrange(now(),now()+interval '3 days')) RETURNING id",
+    )
+    .bind(order)
+    .bind(unit)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (unit, item)
+}
+
+/// OTP login for an existing user row's mobile (fixed dev code).
+pub async fn login_token(app: &axum::Router, pool: &PgPool, mobile: &str) -> String {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+    let _ = pool;
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/otp/request")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({"mobile":mobile}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let ch: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/otp/verify")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({"challenge_id":ch["challenge_id"],"code":"123456"})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let t: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    t["access_token"].as_str().unwrap().to_owned()
+}

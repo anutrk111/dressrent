@@ -22,6 +22,14 @@ fn map(e: OpsError, id: RequestId) -> Response {
         OpsError::Forbidden => err("FORBIDDEN", StatusCode::FORBIDDEN, id),
         OpsError::InvalidTransition => err("INVALID_TRANSITION", StatusCode::CONFLICT, id),
         OpsError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+        OpsError::OtpRequired => err("OTP_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id),
+        OpsError::OtpInvalid => err("OTP_INVALID", StatusCode::UNPROCESSABLE_ENTITY, id),
+        OpsError::OtpLocked => err("OTP_LOCKED", StatusCode::TOO_MANY_REQUESTS, id),
+        OpsError::OtpManifest => err(
+            "OTP_MANIFEST_MISMATCH",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            id,
+        ),
         OpsError::Database(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }
@@ -36,6 +44,12 @@ pub struct TaskRequest {
 }
 #[derive(Deserialize, ToSchema)]
 pub struct TaskCompleteRequest {
+    pub to_custody: String,
+    pub otp_challenge_id: Option<Uuid>,
+    pub otp_code: Option<String>,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct TransferOtpRequest {
     pub to_custody: String,
 }
 #[derive(Deserialize, ToSchema)]
@@ -98,9 +112,41 @@ pub async fn complete_task(
     Path(task): Path<Uuid>,
     Json(body): Json<TaskCompleteRequest>,
 ) -> Response {
-    match ops::complete_task(&state.pool, task, user.0, &body.to_custody).await {
+    let otp = match (body.otp_challenge_id, body.otp_code.as_deref()) {
+        (Some(c), Some(code)) => Some((c, code)),
+        _ => None,
+    };
+    match ops::complete_task(&state.pool, task, user.0, &body.to_custody, otp).await {
         Ok(()) => Json(serde_json::json!({"task_id":task,"completed":true,"request_id":id.0}))
             .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/staff-tasks/{id}/transfer-otp", request_body = TransferOtpRequest)]
+/// Issue a manifest-bound transfer OTP to the counterparty (customer or
+/// owner). The code is sent to the recipient — never returned here.
+pub async fn transfer_otp(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(task): Path<Uuid>,
+    Json(body): Json<TransferOtpRequest>,
+) -> Response {
+    let code = state
+        .otp_fixed_code
+        .clone()
+        .unwrap_or_else(dr_persistence::crypto::random_otp);
+    match ops::request_transfer_otp(&state.pool, task, user.0, &body.to_custody, &code, 600).await {
+        Ok((challenge, expires, created, mobile)) => {
+            // Send only when this request created the challenge — a repeat
+            // request returns the live challenge whose code we no longer know.
+            if created {
+                let _ = state.otp.send(&mobile, &code).await;
+            }
+            Json(serde_json::json!({"challenge_id":challenge,"expires_at":expires.to_rfc3339(),"request_id":id.0}))
+                .into_response()
+        }
         Err(e) => map(e, id),
     }
 }

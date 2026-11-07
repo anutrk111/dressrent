@@ -142,3 +142,8 @@ export const myPartner = (b: string, t: string) => req<{ partner: Record<string,
 export const completeTask = (b: string, t: string, id: string, toCustody: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/staff-tasks/${id}/complete`, t, { to_custody: toCustody });
 export * from './bff';
+
+export const requestTransferOtp = (b: string, t: string, task: string, toCustody: string) =>
+  req<{ challenge_id: string; expires_at: string }>(b, 'POST', `/api/v1/staff-tasks/${task}/transfer-otp`, t, { to_custody: toCustody });
+export const completeTaskWithOtp = (b: string, t: string, task: string, toCustody: string, challengeId: string, otpCode: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/staff-tasks/${task}/complete`, t, { to_custody: toCustody, otp_challenge_id: challengeId, otp_code: otpCode });
