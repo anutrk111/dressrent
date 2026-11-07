@@ -448,7 +448,7 @@ pub async fn my_partner(pool: &PgPool, user: Uuid) -> Result<serde_json::Value, 
     .fetch_one(pool)
     .await?;
     let offers: serde_json::Value = sqlx::query_scalar(
-        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT o.id,o.application_id,o.state,o.rent_paise,o.deposit_paise,o.owner_share_bps,o.daily_late_paise,o.min_commitment_days,o.expires_at,av.version AS agreement_version,(p.owner_user_id=$1) AS can_accept FROM offers o JOIN listing_applications a ON a.id=o.application_id JOIN partner_profiles p ON p.id=a.partner_profile_id JOIN agreement_versions av ON av.id=o.agreement_id WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$1 AND b.revoked_at IS NULL) ORDER BY o.created_at DESC LIMIT 50) x",
+        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT o.id,o.application_id,o.state,o.rent_paise,o.deposit_paise,o.owner_share_bps,o.daily_late_paise,o.min_commitment_days,o.expires_at,o.agreement_id,av.version AS agreement_version,(p.owner_user_id=$1) AS can_accept FROM offers o JOIN listing_applications a ON a.id=o.application_id JOIN partner_profiles p ON p.id=a.partner_profile_id JOIN agreement_versions av ON av.id=o.agreement_id WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$1 AND b.revoked_at IS NULL) ORDER BY o.created_at DESC LIMIT 50) x",
     )
     .bind(user)
     .fetch_one(pool)

@@ -450,3 +450,58 @@ async fn cr2b_revoked_member_cannot_resubmit(pool: PgPool) {
     assert_eq!(rev2, rev_after + 1, "owner recovery advances revision once");
     assert_eq!(state2, "VALUATION_PENDING");
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_agreement_read_scoped_to_visible_offer(pool: PgPool) {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use dr_api::{AppState, router};
+    use tower::ServiceExt;
+    let app = router(AppState::for_tests(pool.clone()));
+    let owner = common::user(&pool).await;
+    let offer = seed_offer(&pool, owner, false).await;
+    let agreement: Uuid = sqlx::query_scalar("SELECT agreement_id FROM offers WHERE id=$1")
+        .bind(offer)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mobile: String = sqlx::query_scalar("SELECT mobile FROM users WHERE id=$1")
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let tok = common::login_token(&app, &pool, &mobile).await;
+    let req = |t: &str, id: Uuid| {
+        Request::builder()
+            .method("GET")
+            .uri(format!("/api/v1/agreements/{id}"))
+            .header("authorization", format!("Bearer {t}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let resp = app.clone().oneshot(req(&tok, agreement)).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "offer-linked owner reads the agreement"
+    );
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(
+        v["body"].as_str().unwrap().contains("Supplier Agreement"),
+        "readable body returned"
+    );
+
+    // A user with no visible offer gets NOT_FOUND (existence not leaked).
+    let stranger = common::login_token(&app, &pool, "+919912349999").await;
+    let resp = app
+        .clone()
+        .oneshot(req(&stranger, agreement))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}

@@ -225,6 +225,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/agreements/{kind}/current",
             get(checkout::current_agreement),
         )
+        .route("/api/v1/agreements/{id}", get(catalog::agreement))
         .route(
             "/api/v1/units/{id}/blocks",
             post(availability::create_block),

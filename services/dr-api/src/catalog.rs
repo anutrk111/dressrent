@@ -463,16 +463,20 @@ pub async fn agreement(
     _user: AuthUser,
     Path(agreement_id): Path<Uuid>,
 ) -> Response {
-    match sqlx::query_as::<_, (String, String, Vec<u8>, chrono::DateTime<chrono::Utc>)>(
-        "SELECT kind,version,body_hash,effective_at FROM agreement_versions WHERE id=$1",
+    // The agreement must be linked to an offer visible to this partner
+    // (owner or active member of that offer's partner profile).
+    match sqlx::query_as::<_, (String, String, Vec<u8>, chrono::DateTime<chrono::Utc>, String)>(
+        "SELECT av.kind,av.version,av.body_hash,av.effective_at,av.body FROM agreement_versions av WHERE av.id=$1 AND EXISTS(SELECT 1 FROM offers o JOIN listing_applications la ON la.id=o.application_id JOIN partner_profiles p ON p.id=la.partner_profile_id WHERE o.agreement_id=av.id AND (p.owner_user_id=$2 OR EXISTS(SELECT 1 FROM boutique_memberships bm WHERE bm.boutique_id=(SELECT b.id FROM boutiques b WHERE b.partner_profile_id=p.id) AND bm.user_id=$2 AND bm.revoked_at IS NULL)))",
     )
     .bind(agreement_id)
+    .bind(_user.0)
     .fetch_optional(&state.pool)
     .await
     {
-        Ok(Some((kind, version, hash, effective))) => Json(serde_json::json!({
+        Ok(Some((kind, version, hash, effective, body))) => Json(serde_json::json!({
             "kind": kind,
             "version": version,
+            "body": body,
             "body_hash": hash.iter().map(|b| format!("{b:02x}")).collect::<String>(),
             "effective_at": effective.to_rfc3339(),
             "request_id": id.0,

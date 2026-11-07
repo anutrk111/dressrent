@@ -1,0 +1,4 @@
+-- CR-2-07: immutable agreement bodies for real review before acceptance.
+ALTER TABLE agreement_versions ADD COLUMN body text NOT NULL DEFAULT '';
+UPDATE agreement_versions SET body='Supplier Agreement v' || version || E'\n\n1. Owner grants DressRent exclusive rental rights for the committed term.\n2. Earnings follow the accepted owner_share_bps on each completed rental.\n3. Garments remain owner property; custody transfers follow platform inspection.\n4. Either party may terminate per the commitment window in the offer.' WHERE kind='SUPPLIER' AND body='';
+UPDATE agreement_versions SET body='Customer Agreement v' || version || E'\n\n1. Customer returns garments in received condition by the pickup slot.\n2. Late fees apply per the daily_late_paise on the accepted offer.\n3. Deposits are held per the payment authorization and released on inspection.' WHERE kind='CUSTOMER' AND body='';

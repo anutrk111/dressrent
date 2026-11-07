@@ -182,4 +182,4 @@ export async function uploadMedia(
 }
 
 export const getAgreement = (b: string, t: string, id: string) =>
-  req<{ kind: string; version: string; body_hash: string; effective_at: string }>(b, 'GET', `/api/v1/agreements/${id}`, t);
+  req<{ kind: string; version: string; body: string; body_hash: string; effective_at: string }>(b, 'GET', `/api/v1/agreements/${id}`, t);

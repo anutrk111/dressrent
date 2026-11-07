@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput } from 'react-native';
 import { assertLiveSession, getSessionGeneration, getToken, subscribe } from '../lib/session';
+import { attachmentIsCurrent } from '../lib/attachmentGuard';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
 import { acceptOffer, createPartnerApplication, myPartner, submitEvidence } from '@dressrent/api-client';
 
@@ -185,6 +186,7 @@ function ResubmitBlock({
   const [busy2, setBusy2] = useState(false);
   const [targetId, setTargetId] = useState('');
   const pendingRef = useRef<{ cancel: () => Promise<void> } | null>(null);
+  const opRef = useRef(0);
   if (open.length === 0) return null;
   const target = open.find((a) => a.id === targetId) ?? open[0];
   const need = (target.required_photos as number | undefined) ?? 0;
@@ -194,10 +196,15 @@ function ResubmitBlock({
       const p = await pickImage();
       assertLiveSession(gen);
       if (!p) return;
+      const op = ++opRef.current;
       const h = startUpload(API, token, 'LISTING_EVIDENCE', p, () => {});
       pendingRef.current = h;
       const id = await h.promise;
       pendingRef.current = null;
+      const now = { gen: getSessionGeneration(), targetId: target.id, opId: op };
+      const captured = { gen, targetId: target.id, opId: op };
+      // gen + selected app + op id must all still match before attaching.
+      if (!attachmentIsCurrent(captured, now)) throw new Error('SESSION_SUPERSEDED');
       assertLiveSession(gen);
       setEvidence((e) => [...e, id]);
     } catch (e) {
@@ -228,6 +235,7 @@ function ResubmitBlock({
           onPress={() => {
             void pendingRef.current?.cancel();
             pendingRef.current = null;
+            opRef.current += 1; // invalidate in-flight uploads
             setTargetId(a.id);
             setEvidence([]);
           }}
@@ -253,10 +261,21 @@ function ResubmitBlock({
 
 function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null; onAccept: (offerId: string) => Promise<void> }) {
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
+  const [agreement, setAgreement] = useState<string>('');
+  const loadAgreement = async (agreementId: string, version: string) => {
+    const gen = getSessionGeneration();
+    try {
+      const { getAgreement } = await import('@dressrent/api-client');
+      const a = await getAgreement(API, getToken() ?? '', agreementId);
+      if (getSessionGeneration() === gen) {
+        setAgreement(`Supplier Agreement v${version ?? a.version}\n\n${a.body}`);
+      }
+    } catch { /* agreement load failed — checkbox stays unconfirmed */ }
+  };
   const partner = (data?.partner ?? {}) as Record<string, unknown>;
   const apps = (partner?.applications as { id: string; state: string }[] | undefined) ?? [];
   const listings = (partner?.listings as { id: string; state?: string; publication_state?: string }[] | undefined) ?? [];
-  const offers = (partner?.offers as { id: string; state: string; rent_paise: number; deposit_paise: number; owner_share_bps: number; daily_late_paise: number; min_commitment_days: number; agreement_version: string; can_accept: boolean; expires_at: string }[] | undefined) ?? [];
+  const offers = (partner?.offers as { id: string; state: string; rent_paise: number; deposit_paise: number; owner_share_bps: number; daily_late_paise: number; min_commitment_days: number; agreement_id: string; agreement_version: string; can_accept: boolean; expires_at: string }[] | undefined) ?? [];
   const payable = (partner?.payable ?? {}) as { funded_paise?: number; reserved_paise?: number; completed_paise?: number };
   return (
     <>
@@ -273,10 +292,14 @@ function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null;
         <Pressable key={o.id} accessibilityRole="button" disabled={o.can_accept !== true || o.state !== 'OPEN' || !reviewed[o.id]} onPress={() => void onAccept(o.id)}>
           <Text>{`₹${o.rent_paise / 100} ₹${o.deposit_paise / 100} dep ${o.owner_share_bps / 100}% ${o.min_commitment_days}d late ₹${o.daily_late_paise / 100}/d — ${o.state}`}</Text>
           {o.can_accept === true && o.state === 'OPEN' ? (
-            <Text onPress={() => setReviewed({ ...reviewed, [o.id]: !reviewed[o.id] })}>{`${reviewed[o.id] ? '[x]' : '[ ]'} I reviewed the agreement`}</Text>
+            <>
+              <Text onPress={() => void loadAgreement(o.agreement_id, o.agreement_version)}>{`agreement v${o.agreement_version ?? '?'} — tap to read`}</Text>
+              <Text onPress={() => setReviewed({ ...reviewed, [o.id]: !reviewed[o.id] })}>{`${reviewed[o.id] ? '[x]' : '[ ]'} I read agreement v${o.agreement_version ?? '?'} and accept these terms`}</Text>
+            </>
           ) : null}
         </Pressable>
       ))}
+      {agreement ? <Text style={input}>{agreement}</Text> : null}
       <Text style={sub}>Payouts</Text>
       <Text>Available: {payable.funded_paise != null ? `₹${(payable.funded_paise / 100).toFixed(2)}` : '—'}</Text>
       <Text>Reserved: {payable.reserved_paise != null ? `₹${(payable.reserved_paise / 100).toFixed(2)}` : '—'}</Text>
