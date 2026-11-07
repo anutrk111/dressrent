@@ -154,7 +154,7 @@ export default function Boutique() {
         <Text>{busy ? 'Loading…' : 'Refresh partner data'}</Text>
       </Pressable>
       <ResubmitBlock token={getToken() ?? ''} data={data} onDone={load} onError={setError} />
-      <PartnerView data={data} isOwner={((data?.partner as Record<string, unknown> | undefined)?.profile as { is_owner?: boolean } | undefined)?.is_owner === true} onAccept={async (id) => {
+      <PartnerView data={data} onAccept={async (id) => {
         const gen = getSessionGeneration();
         try {
           await acceptOffer(API, getToken() ?? '', id);
@@ -243,12 +243,12 @@ function ResubmitBlock({
   );
 }
 
-function PartnerView({ data, isOwner, onAccept }: { data: Record<string, unknown> | null; isOwner: boolean; onAccept: (offerId: string) => Promise<void> }) {
+function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null; onAccept: (offerId: string) => Promise<void> }) {
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
   const partner = (data?.partner ?? {}) as Record<string, unknown>;
   const apps = (partner?.applications as { id: string; state: string }[] | undefined) ?? [];
   const listings = (partner?.listings as { id: string; state?: string; publication_state?: string }[] | undefined) ?? [];
-  const offers = (partner?.offers as { id: string; state: string; rent_paise: number; deposit_paise: number; owner_share_bps: number; daily_late_paise: number; min_commitment_days: number }[] | undefined) ?? [];
+  const offers = (partner?.offers as { id: string; state: string; rent_paise: number; deposit_paise: number; owner_share_bps: number; daily_late_paise: number; min_commitment_days: number; agreement_version: string; can_accept: boolean; expires_at: string }[] | undefined) ?? [];
   const payable = (partner?.payable ?? {}) as { funded_paise?: number; reserved_paise?: number; completed_paise?: number };
   return (
     <>
@@ -262,9 +262,9 @@ function PartnerView({ data, isOwner, onAccept }: { data: Record<string, unknown
       ))}
       <Text style={sub}>Offers</Text>
       {offers.map((o) => (
-        <Pressable key={o.id} accessibilityRole="button" disabled={!isOwner || o.state !== 'OPEN' || !reviewed[o.id]} onPress={() => void onAccept(o.id)}>
+        <Pressable key={o.id} accessibilityRole="button" disabled={o.can_accept !== true || o.state !== 'OPEN' || !reviewed[o.id]} onPress={() => void onAccept(o.id)}>
           <Text>{`₹${o.rent_paise / 100} ₹${o.deposit_paise / 100} dep ${o.owner_share_bps / 100}% ${o.min_commitment_days}d late ₹${o.daily_late_paise / 100}/d — ${o.state}`}</Text>
-          {isOwner && o.state === 'OPEN' ? (
+          {o.can_accept === true && o.state === 'OPEN' ? (
             <Text onPress={() => setReviewed({ ...reviewed, [o.id]: !reviewed[o.id] })}>{`${reviewed[o.id] ? '[x]' : '[ ]'} I reviewed the agreement`}</Text>
           ) : null}
         </Pressable>

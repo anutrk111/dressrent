@@ -343,7 +343,7 @@ pub async fn resubmit_evidence(
     // since the original submission. Revalidate the actor is still the owner
     // or an active member of this application's partner at mutation time.
     let changed = sqlx::query(
-        "UPDATE listing_applications a SET evidence=$2,revision=revision+1,state='VALUATION_PENDING' FROM partner_profiles p WHERE a.id=$1 AND a.submitted_by=$3 AND a.state='NEEDS_INFORMATION' AND p.id=a.partner_profile_id AND (p.owner_user_id=$3 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$3 AND b.revoked_at IS NULL))",
+        "UPDATE listing_applications a SET evidence=$2,revision=revision+1,state='VALUATION_PENDING' FROM partner_profiles p WHERE a.id=$1 AND a.state='NEEDS_INFORMATION' AND p.id=a.partner_profile_id AND (p.owner_user_id=$3 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$3 AND b.revoked_at IS NULL))",
     )
     .bind(application)
     .bind(serde_json::to_value(evidence).unwrap_or_default())

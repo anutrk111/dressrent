@@ -307,6 +307,19 @@ async fn cr2b_expired_offer_marks_expired_and_fails(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_unrelated_user_cannot_resubmit(pool: PgPool) {
+    let (_p, _u, application) = seed_listing_needs_info(&pool).await;
+    let stranger = common::user(&pool).await;
+    let ev = media_asset(&pool, stranger, "EVIDENCE", "FINALIZED").await;
+    assert!(
+        catalog::resubmit_evidence(&pool, application, stranger, &[ev])
+            .await
+            .is_err(),
+        "an account with no ownership or membership must not resubmit"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn cr2b_revoked_member_cannot_resubmit(pool: PgPool) {
     // Boutique partner owned by owner; member submits then is revoked.
     let owner = common::user(&pool).await;
