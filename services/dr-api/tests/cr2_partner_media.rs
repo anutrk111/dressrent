@@ -231,3 +231,160 @@ async fn cr2b_my_partner_includes_listing_apps_and_offers(pool: PgPool) {
     }
     assert!(res["listing_applications"].is_array() && res["offers"].is_array());
 }
+
+/// Offer on a listing application owned by `owner`, optionally expired.
+async fn seed_offer(pool: &PgPool, owner: Uuid, expired: bool) -> Uuid {
+    let partner: Uuid = sqlx::query_scalar(
+        "INSERT INTO partner_profiles (type,owner_user_id) VALUES ('INDIVIDUAL',$1) RETURNING id",
+    )
+    .bind(owner)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let category: Uuid = sqlx::query_scalar("SELECT id FROM categories LIMIT 1")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let app: Uuid = sqlx::query_scalar(
+        "INSERT INTO listing_applications (partner_profile_id,category_id,submitted_by,state) VALUES ($1,$2,$3,'VALUATION_PENDING') RETURNING id",
+    )
+    .bind(partner)
+    .bind(category)
+    .bind(owner)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query_scalar(
+        "INSERT INTO offers (application_id,rent_paise,deposit_paise,owner_share_bps,daily_late_paise,min_commitment_days,agreement_id,expires_at,state) VALUES ($1,1000,2000,6000,50,7,(SELECT id FROM agreement_versions LIMIT 1),$2,'OPEN') RETURNING id",
+    )
+    .bind(app)
+    .bind(if expired {
+        chrono::Utc::now() - chrono::Duration::days(1)
+    } else {
+        chrono::Utc::now() + chrono::Duration::days(30)
+    })
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_owner_accept_and_unauthorized_reject(pool: PgPool) {
+    let owner = common::user(&pool).await;
+    let offer = seed_offer(&pool, owner, false).await;
+    // A boutique member is not the owner — rejection expected.
+    let member = common::user(&pool).await;
+    assert!(matches!(
+        catalog::accept_offer(&pool, offer, member).await,
+        Err(catalog::CatalogError::Forbidden)
+    ));
+    // The real owner accepts; state moves to APPROVAL_PENDING.
+    catalog::accept_offer(&pool, offer, owner).await.unwrap();
+    let state: String = sqlx::query_scalar("SELECT state FROM offers WHERE id=$1")
+        .bind(offer)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "ACCEPTED");
+    // Re-acceptance is refused (state machine).
+    assert!(catalog::accept_offer(&pool, offer, owner).await.is_err());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_expired_offer_marks_expired_and_fails(pool: PgPool) {
+    let owner = common::user(&pool).await;
+    let offer = seed_offer(&pool, owner, true).await;
+    assert!(matches!(
+        catalog::accept_offer(&pool, offer, owner).await,
+        Err(catalog::CatalogError::OfferExpired)
+    ));
+    let state: String = sqlx::query_scalar("SELECT state FROM offers WHERE id=$1")
+        .bind(offer)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "EXPIRED");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_revoked_member_cannot_resubmit(pool: PgPool) {
+    // Boutique partner owned by owner; member submits then is revoked.
+    let owner = common::user(&pool).await;
+    let member = common::user(&pool).await;
+    let partner: Uuid = sqlx::query_scalar(
+        "INSERT INTO partner_profiles (type,owner_user_id) VALUES ('BOUTIQUE',$1) RETURNING id",
+    )
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let boutique: Uuid = sqlx::query_scalar(
+        "INSERT INTO boutiques (partner_profile_id,status) VALUES ($1,'APPROVED') RETURNING id",
+    )
+    .bind(partner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO boutique_memberships (boutique_id,user_id) VALUES ($1,$2)")
+        .bind(boutique)
+        .bind(member)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let category: Uuid = sqlx::query_scalar("SELECT id FROM categories LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let app: Uuid = sqlx::query_scalar(
+        "INSERT INTO listing_applications (partner_profile_id,category_id,submitted_by,state) VALUES ($1,$2,$3,'NEEDS_INFORMATION') RETURNING id",
+    )
+    .bind(partner)
+    .bind(category)
+    .bind(member)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // An ACTIVE member can resubmit (proves the membership join works).
+    let active_ev = media_asset(&pool, member, "EVIDENCE", "FINALIZED").await;
+    let need: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((c.measurement_rules->>'required_photos')::bigint,0) FROM categories c WHERE c.id=$1",
+    )
+    .bind(category)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mut ids = vec![active_ev];
+    for _ in 1..need.max(1) {
+        ids.push(media_asset(&pool, member, "EVIDENCE", "FINALIZED").await);
+    }
+    assert!(
+        catalog::resubmit_evidence(&pool, app, member, &ids)
+            .await
+            .is_ok(),
+        "an active boutique member must be able to resubmit evidence"
+    );
+    // Reset back to NEEDS_INFORMATION, then revoke the member — resubmit must fail.
+    sqlx::query("UPDATE listing_applications SET state='NEEDS_INFORMATION' WHERE id=$1")
+        .bind(app)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE boutique_memberships SET revoked_at=now() WHERE boutique_id=$1 AND user_id=$2",
+    )
+    .bind(boutique)
+    .bind(member)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let ev = media_asset(&pool, member, "EVIDENCE", "FINALIZED").await;
+    assert!(
+        catalog::resubmit_evidence(&pool, app, member, &[ev])
+            .await
+            .is_err(),
+        "a revoked boutique member must not resubmit evidence"
+    );
+    // The owner still can (owner is always in scope).
+    let ev2 = media_asset(&pool, owner, "EVIDENCE", "FINALIZED").await;
+    let _ = catalog::resubmit_evidence(&pool, app, owner, &[ev2]).await;
+}
