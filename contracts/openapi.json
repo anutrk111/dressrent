@@ -135,6 +135,16 @@
         "responses": {}
       }
     },
+    "/api/v1/agreements/{kind}/current": {
+      "get": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Latest agreement version of a kind — the text a checkout acceptance binds.",
+        "operationId": "current_agreement",
+        "responses": {}
+      }
+    },
     "/api/v1/auth/admin-factor": {
       "post": {
         "tags": [
@@ -597,6 +607,16 @@
         "responses": {}
       }
     },
+    "/api/v1/listings/{id}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Public listing detail (customer site): terms, units and commitment end.",
+        "operationId": "get_listing",
+        "responses": {}
+      }
+    },
     "/api/v1/listings/{id}/renewal-acceptances": {
       "post": {
         "tags": [
@@ -652,6 +672,16 @@
           },
           "required": true
         },
+        "responses": {}
+      }
+    },
+    "/api/v1/me/orders": {
+      "get": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Customer's own orders (account page).",
+        "operationId": "my_orders",
         "responses": {}
       }
     },
@@ -990,6 +1020,16 @@
           },
           "required": true
         },
+        "responses": {}
+      }
+    },
+    "/api/v1/slots": {
+      "get": {
+        "tags": [
+          "availability"
+        ],
+        "summary": "Bookable delivery/pickup slots with remaining capacity (customer site).",
+        "operationId": "list_slots",
         "responses": {}
       }
     },
@@ -1758,6 +1798,40 @@
           }
         }
       },
+      "OrderItemView": {
+        "type": "object",
+        "required": [
+          "order_item_id",
+          "state",
+          "rent_paise",
+          "deposit_paise",
+          "rental_start",
+          "rental_end"
+        ],
+        "properties": {
+          "deposit_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "order_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rent_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rental_end": {
+            "type": "string"
+          },
+          "rental_start": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
       "OrderResponse": {
         "type": "object",
         "required": [
@@ -1765,9 +1839,16 @@
           "order_ref",
           "state",
           "items",
+          "item_details",
           "request_id"
         ],
         "properties": {
+          "item_details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItemView"
+            }
+          },
           "items": {
             "type": "integer",
             "minimum": 0

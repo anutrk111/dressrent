@@ -1380,3 +1380,17 @@ pub async fn reconciliation_queue(
     .fetch_all(pool)
     .await?)
 }
+
+/// Latest agreement version of a kind — the terms a checkout acceptance
+/// references (BR-48/63: the accepted revision stays immutable).
+pub async fn current_agreement(
+    pool: &PgPool,
+    kind: &str,
+) -> Result<Option<(Uuid, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id,version FROM agreement_versions WHERE kind=$1 ORDER BY effective_at DESC LIMIT 1",
+    )
+    .bind(kind)
+    .fetch_optional(pool)
+    .await
+}

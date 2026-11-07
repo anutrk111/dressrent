@@ -215,6 +215,13 @@ pub fn router(state: AppState) -> Router {
             post(catalog::renew_commitment),
         )
         .route("/api/v1/catalog", get(catalog::get_catalog))
+        .route("/api/v1/listings/{id}", get(catalog::get_listing))
+        .route("/api/v1/slots", get(availability::list_slots))
+        .route("/api/v1/me/orders", get(checkout::my_orders))
+        .route(
+            "/api/v1/agreements/{kind}/current",
+            get(checkout::current_agreement),
+        )
         .route(
             "/api/v1/units/{id}/blocks",
             post(availability::create_block),
@@ -390,6 +397,10 @@ async fn echo(
         checkout::reconcile_refund,
         checkout::reschedule_item,
         checkout::cancel_item,
+        checkout::my_orders,
+        checkout::current_agreement,
+        availability::list_slots,
+        catalog::get_listing,
         ops::assign_task,
         ops::complete_task,
         ops::dispatch_cleaning,
