@@ -49,8 +49,8 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-43 | WhatsApp fails → fallback | `at_43_notification_channel_failure_retries` | PASS |
 | AT-44 | DB restore integrity | — | GAP |
 | AT-45 | City/pincode toggle | `at_45_pincode_toggle` | PASS |
-| AT-46 | Refund equals full capture | — | GAP |
-| AT-47 | Duplicate admin approval idempotent | — | GAP |
+| AT-46 | Refund equals full capture | `cr2_finance::at46` — reserve_refund returns created=false on first call; allocation/idempotency semantics under investigation | GAP |
+| AT-47 | Duplicate admin approval idempotent | `cr2_finance::at47_duplicate_settlement_single_version` — concurrent create_settlement, exactly one version | GAP |
 | AT-48 | Staff removal revokes access | `at_48_membership_revocation` + `cr2b_revoked_member_cannot_resubmit` | PASS |
 
 ## Counts
