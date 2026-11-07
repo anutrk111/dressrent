@@ -371,7 +371,19 @@ async fn at_24_custody_chain(pool: PgPool) {
             .to_string(),
     )
     .await;
-    call(
+    // Delivery handover to the customer needs a manifest-bound transfer OTP.
+    let (_, ch) = call(
+        &app,
+        "POST",
+        &format!(
+            "/api/v1/staff-tasks/{}/transfer-otp",
+            d2["task_id"].as_str().unwrap()
+        ),
+        Some(&staff_token),
+        &json!({"to_custody":"CUSTOMER"}).to_string(),
+    )
+    .await;
+    let (status, _) = call(
         &app,
         "POST",
         &format!(
@@ -379,9 +391,11 @@ async fn at_24_custody_chain(pool: PgPool) {
             d2["task_id"].as_str().unwrap()
         ),
         Some(&staff_token),
-        &json!({"to_custody":"CUSTOMER"}).to_string(),
+        &json!({"to_custody":"CUSTOMER","otp_challenge_id":ch["challenge_id"],"otp_code":"123456"})
+            .to_string(),
     )
     .await;
+    assert_eq!(status, StatusCode::OK);
     let item_state: String = sqlx::query_scalar("SELECT state FROM order_items WHERE id=$1")
         .bind(item)
         .fetch_one(&pool)

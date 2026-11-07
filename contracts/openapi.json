@@ -1136,6 +1136,26 @@
         "responses": {}
       }
     },
+    "/api/v1/staff-tasks/{id}/transfer-otp": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Issue a manifest-bound transfer OTP to the counterparty (customer or\nowner). The code is sent to the recipient — never returned here.",
+        "operationId": "transfer_otp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOtpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {}
+      }
+    },
     "/api/v1/tryon": {
       "post": {
         "tags": [
@@ -2368,6 +2388,19 @@
           "to_custody"
         ],
         "properties": {
+          "otp_challenge_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "otp_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "to_custody": {
             "type": "string"
           }
@@ -2459,6 +2492,17 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "TransferOtpRequest": {
+        "type": "object",
+        "required": [
+          "to_custody"
+        ],
+        "properties": {
+          "to_custody": {
+            "type": "string"
           }
         }
       },

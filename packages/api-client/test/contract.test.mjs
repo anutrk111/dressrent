@@ -59,6 +59,7 @@ test('contract exposes the current surface only', () => {
     '/api/v1/slots',
     '/api/v1/staff-tasks',
     '/api/v1/staff-tasks/{id}/complete',
+    '/api/v1/staff-tasks/{id}/transfer-otp',
     '/api/v1/tryon',
     '/api/v1/tryon/{id}',
     '/api/v1/units/{id}/availability',

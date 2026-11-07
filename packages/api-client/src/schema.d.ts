@@ -920,6 +920,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff-tasks/{id}/transfer-otp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a manifest-bound transfer OTP to the counterparty (customer or
+         *     owner). The code is sent to the recipient — never returned here.
+         */
+        post: operations["transfer_otp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tryon": {
         parameters: {
             query?: never;
@@ -1358,6 +1378,9 @@ export interface components {
             active: boolean;
         };
         TaskCompleteRequest: {
+            /** Format: uuid */
+            otp_challenge_id?: string | null;
+            otp_code?: string | null;
             to_custody: string;
         };
         TaskRequest: {
@@ -1386,6 +1409,9 @@ export interface components {
             request_id: string;
             /** Format: uuid */
             user_id: string;
+        };
+        TransferOtpRequest: {
+            to_custody: string;
         };
         TryonRequest: {
             /** Format: uuid */
@@ -2344,6 +2370,20 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskCompleteRequest"];
+            };
+        };
+        responses: never;
+    };
+    transfer_otp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferOtpRequest"];
             };
         };
         responses: never;
