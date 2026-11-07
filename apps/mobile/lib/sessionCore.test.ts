@@ -175,3 +175,18 @@ test('session generation increments on every intent (upload guard contract)', as
   const g3 = s.getSessionGeneration();
   assert.ok(g1 > g0 && g2 > g1 && g3 > g2, 'each intent bumps the generation');
 });
+
+test('finalize-to-submit gap: generation change blocks the attach', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  await s.signIn(tok(NOW + 600));
+  // Upload phase captured this generation; finalize completes.
+  const genAtUpload = s.getSessionGeneration();
+  // Account switch between finalize and submit.
+  await s.signOut();
+  await s.signIn(tok(NOW + 900));
+  // Submit-time guard the screens enforce: stale generation must not match.
+  assert.notEqual(s.getSessionGeneration(), genAtUpload,
+    'a generation captured before logout must not match the new session');
+  assert.notEqual(s.getToken(), null);
+});

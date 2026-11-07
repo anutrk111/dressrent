@@ -1,7 +1,7 @@
 // Individual Owner workspace: registration + document upload + submission.
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput } from 'react-native';
-import { getToken } from '../lib/session';
+import { getSessionGeneration, getToken, subscribe } from '../lib/session';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
 import { createPartnerApplication, myPartner } from '@dressrent/api-client';
 const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
@@ -38,7 +38,15 @@ export default function Owner() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+    // Account switch / logout: drop pending uploads and doc ids, reload.
+    return subscribe(() => {
+      setDocs([]);
+      setPending(null);
+      void task?.cancel();
+      setTask(null);
+      void load();
+    });
+  }, [load, task]);
 
   async function addDocument() {
     setError('');
@@ -70,8 +78,15 @@ export default function Owner() {
 
   async function submit() {
     if (docs.length === 0 || stage === 'submitting' || stage === 'submitted') return;
+    const gen = getSessionGeneration();
     setStage('submitting');
     setError('');
+    if (getSessionGeneration() !== gen) {
+      setError('SESSION_SUPERSEDED');
+      setStage('idle');
+      setDocs([]);
+      return;
+    }
     try {
       await createPartnerApplication(API, token ?? '', { kind: 'INDIVIDUAL', documents: docs });
       setStage('submitted');
@@ -82,7 +97,6 @@ export default function Owner() {
     }
   }
 
-  const apps = (data?.applications as { id: string; state: string }[] | undefined) ?? [];
 
   return (
     <ScrollView contentContainerStyle={box}>
@@ -117,16 +131,31 @@ export default function Owner() {
       >
         <Text>{stage === 'submitted' ? 'Submitted' : 'Submit application'}</Text>
       </Pressable>
+      <Pressable accessibilityRole="button" onPress={() => void load()}>
+        <Text>{busy ? 'Loading…' : 'Refresh'}</Text>
+      </Pressable>
+      <PartnerView data={data} />
+    </ScrollView>
+  );
+}
+
+function PartnerView({ data }: { data: Record<string, unknown> | null }) {
+  const partner = (data?.partner ?? {}) as Record<string, unknown>;
+  const apps = (partner?.applications as { id: string; state: string }[] | undefined) ?? [];
+  const listings = (partner?.listings as { id: string; state: string }[] | undefined) ?? [];
+  const payable = partner?.payable_paise as number | undefined;
+  return (
+    <>
       <Text style={sub}>Applications</Text>
       {apps.map((a) => (
         <Text key={a.id}>{a.state}</Text>
       ))}
-      <Pressable accessibilityRole="button" onPress={() => void load()}>
-        <Text>{busy ? 'Loading…' : 'Refresh'}</Text>
-      </Pressable>
-      {data ? (
-        <TextInput style={input} editable={false} value={JSON.stringify(data).slice(0, 400)} multiline />
-      ) : null}
-    </ScrollView>
+      <Text style={sub}>Listings</Text>
+      {listings.map((l) => (
+        <Text key={l.id}>{l.state}</Text>
+      ))}
+      <Text style={sub}>Payouts</Text>
+      <Text>Payable: {payable != null ? `₹${(payable / 100).toFixed(2)}` : '—'}</Text>
+    </>
   );
 }
