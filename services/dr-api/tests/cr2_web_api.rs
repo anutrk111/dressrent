@@ -270,3 +270,136 @@ async fn cr2_current_agreement_and_hold_expiry(pool: PgPool) {
     let (s, _) = call(&app, "GET", "/api/v1/agreements/BOGUS/current", Some(&tok)).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2_my_tasks_scoped_to_assignee(pool: PgPool) {
+    let app = app(&pool);
+    let staff = user(&pool).await;
+    let other = user(&pool).await;
+    sqlx::query("INSERT INTO staff_tasks (kind,assigned_to,notes) VALUES ('DELIVERY',$1,'route A'),('PICKUP',$2,'route B')")
+        .bind(staff)
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Login as the staff user.
+    let mobile: String = sqlx::query_scalar("SELECT mobile FROM users WHERE id=$1")
+        .bind(staff)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/otp/request")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"mobile":mobile}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let ch: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/otp/verify")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"challenge_id":ch["challenge_id"],"code":"123456"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let t: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let tok = t["access_token"].as_str().unwrap();
+    let (s, body) = call(&app, "GET", "/api/v1/me/staff-tasks", Some(tok)).await;
+    assert_eq!(s, StatusCode::OK);
+    let tasks = body["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["kind"], json!("DELIVERY"));
+    assert_eq!(tasks[0]["notes"], json!("route A"));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2_my_partner_returns_own_workspaces(pool: PgPool) {
+    let app = app(&pool);
+    let owner = user(&pool).await;
+    sqlx::query("INSERT INTO partner_profiles (type,owner_user_id) VALUES ('INDIVIDUAL',$1)")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO registration_applications (applicant_user_id,type,state) VALUES ($1,'INDIVIDUAL','SUBMITTED')")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mobile: String = sqlx::query_scalar("SELECT mobile FROM users WHERE id=$1")
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/otp/request")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"mobile":mobile}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let ch: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/otp/verify")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"challenge_id":ch["challenge_id"],"code":"123456"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let t: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let tok = t["access_token"].as_str().unwrap();
+    let (s, body) = call(&app, "GET", "/api/v1/me/partner", Some(tok)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(body["partner"]["profile"]["type"], json!("INDIVIDUAL"));
+    assert_eq!(
+        body["partner"]["applications"][0]["state"],
+        json!("SUBMITTED")
+    );
+    let (s, _) = call(&app, "GET", "/api/v1/me/partner", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}

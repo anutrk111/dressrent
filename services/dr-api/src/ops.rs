@@ -173,3 +173,16 @@ pub async fn custody_chain(
         Err(e) => map(e, id),
     }
 }
+
+/// Staff Mode: tasks assigned to the caller only.
+#[utoipa::path(get, path = "/api/v1/me/staff-tasks")]
+pub async fn my_tasks(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    match dr_persistence::order_ops::my_tasks(&state.pool, user.0).await {
+        Ok(tasks) => Json(serde_json::json!({"tasks":tasks,"request_id":id.0})).into_response(),
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}

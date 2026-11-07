@@ -127,3 +127,9 @@ export const reservePayout = (b: string, t: string, settlement: string, amountPa
   req<{ payout_id: string }>(b, 'POST', `/api/v1/settlements/${settlement}/payouts`, t, { amount_paise: amountPaise, business_ref: businessRef });
 export const assignTask = (b: string, t: string, body: { kind: string; order_item_id?: string; unit_id?: string; visit_id?: string; assigned_to: string }) =>
   req<{ task_id: string }>(b, 'POST', '/api/v1/staff-tasks', t, body);
+
+export interface MyTask { task_id: string; kind: string; state: string; order_item_id: string | null; unit_id: string | null; visit_id: string | null; notes: string | null; created_at: string }
+export const myTasks = (b: string, t: string) => req<{ tasks: MyTask[] }>(b, 'GET', '/api/v1/me/staff-tasks', t);
+export const myPartner = (b: string, t: string) => req<{ partner: Record<string, unknown> }>(b, 'GET', '/api/v1/me/partner', t);
+export const completeTask = (b: string, t: string, id: string, toCustody: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/staff-tasks/${id}/complete`, t, { to_custody: toCustody });
