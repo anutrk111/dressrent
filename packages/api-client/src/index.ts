@@ -180,3 +180,6 @@ export async function uploadMedia(
   await finalizeMedia(base, token, intent.media_id);
   return intent.media_id;
 }
+
+export const getAgreement = (b: string, t: string, id: string) =>
+  req<{ kind: string; version: string; body: string; body_hash: string; effective_at: string }>(b, 'GET', `/api/v1/agreements/${id}`, t);

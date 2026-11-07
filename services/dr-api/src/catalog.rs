@@ -452,3 +452,37 @@ pub async fn get_listing(
         Err(e) => map(e, id),
     }
 }
+
+#[utoipa::path(get, path = "/api/v1/agreements/{id}",
+    responses((status = 200, body = serde_json::Value), (status = 404, body = ApiError)))]
+/// Read-only view of an immutable agreement version — the offer references
+/// it by id; the client displays the real version text + content hash.
+pub async fn agreement(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    _user: AuthUser,
+    Path(agreement_id): Path<Uuid>,
+) -> Response {
+    // The agreement must be linked to an offer visible to this partner
+    // (owner or active member of that offer's partner profile).
+    match sqlx::query_as::<_, (String, String, Vec<u8>, chrono::DateTime<chrono::Utc>, String)>(
+        "SELECT av.kind,av.version,av.body_hash,av.effective_at,av.body FROM agreement_versions av WHERE av.id=$1 AND EXISTS(SELECT 1 FROM offers o JOIN listing_applications la ON la.id=o.application_id JOIN partner_profiles p ON p.id=la.partner_profile_id WHERE o.agreement_id=av.id AND (p.owner_user_id=$2 OR EXISTS(SELECT 1 FROM boutique_memberships bm WHERE bm.boutique_id=(SELECT b.id FROM boutiques b WHERE b.partner_profile_id=p.id) AND bm.user_id=$2 AND bm.revoked_at IS NULL)))",
+    )
+    .bind(agreement_id)
+    .bind(_user.0)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some((kind, version, hash, effective, body))) => Json(serde_json::json!({
+            "kind": kind,
+            "version": version,
+            "body": body,
+            "body_hash": hash.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "effective_at": effective.to_rfc3339(),
+            "request_id": id.0,
+        }))
+        .into_response(),
+        Ok(None) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}

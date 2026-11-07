@@ -135,6 +135,35 @@
         "responses": {}
       }
     },
+    "/api/v1/agreements/{id}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Read-only view of an immutable agreement version — the offer references\nit by id; the client displays the real version text + content hash.",
+        "operationId": "agreement",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agreements/{kind}/current": {
       "get": {
         "tags": [

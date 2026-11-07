@@ -424,7 +424,7 @@ pub async fn my_tasks(pool: &PgPool, user: Uuid) -> Result<Vec<MyTask>, sqlx::Er
 /// listings and payable totals (docs/06 — registration → payout status).
 pub async fn my_partner(pool: &PgPool, user: Uuid) -> Result<serde_json::Value, sqlx::Error> {
     let profile: Option<serde_json::Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('profile_id',p.id,'type',p.type,'state',p.status) FROM partner_profiles p WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL) LIMIT 1",
+        "SELECT jsonb_build_object('profile_id',p.id,'type',p.type,'state',p.status,'is_owner',(p.owner_user_id=$1)) FROM partner_profiles p WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$1 AND b.revoked_at IS NULL) LIMIT 1",
     )
     .bind(user)
     .fetch_optional(pool)
@@ -436,18 +436,30 @@ pub async fn my_partner(pool: &PgPool, user: Uuid) -> Result<serde_json::Value, 
     .fetch_one(pool)
     .await?;
     let listings: serde_json::Value = sqlx::query_scalar(
-        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT l.id,l.publication_state,c.name AS category,t.rent_paise,t.deposit_paise FROM listings l JOIN partner_profiles p ON p.id=l.partner_profile_id JOIN categories c ON c.id=l.category_id JOIN listing_terms t ON t.listing_id=l.id AND t.revision=1 WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL) LIMIT 50) x",
+        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT l.id,l.publication_state,c.name AS category,t.rent_paise,t.deposit_paise FROM listings l JOIN partner_profiles p ON p.id=l.partner_profile_id JOIN categories c ON c.id=l.category_id JOIN listing_terms t ON t.listing_id=l.id AND t.revision=1 WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$1 AND b.revoked_at IS NULL) LIMIT 50) x",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await?;
+    let listing_applications: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT a.id,a.state,a.revision,c.name AS category,COALESCE((c.measurement_rules->>'required_photos')::bigint,0) AS required_photos FROM listing_applications a JOIN partner_profiles p ON p.id=a.partner_profile_id JOIN categories c ON c.id=a.category_id WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$1 AND b.revoked_at IS NULL) ORDER BY a.created_at DESC LIMIT 50) x",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await?;
+    let offers: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT o.id,o.application_id,o.state,o.rent_paise,o.deposit_paise,o.owner_share_bps,o.daily_late_paise,o.min_commitment_days,o.expires_at,o.agreement_id,av.version AS agreement_version,(p.owner_user_id=$1) AS can_accept FROM offers o JOIN listing_applications a ON a.id=o.application_id JOIN partner_profiles p ON p.id=a.partner_profile_id JOIN agreement_versions av ON av.id=o.agreement_id WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$1 AND b.revoked_at IS NULL) ORDER BY o.created_at DESC LIMIT 50) x",
     )
     .bind(user)
     .fetch_one(pool)
     .await?;
     let payable: serde_json::Value = sqlx::query_scalar(
-        "SELECT COALESCE(jsonb_build_object('funded_paise',COALESCE(sum(m.funded_paise),0),'reserved_paise',COALESCE(sum(m.reserved_paise),0),'completed_paise',COALESCE(sum(m.completed_paise),0)),'{}') FROM money_balances m JOIN settlements s ON s.id=m.scope_id JOIN partner_profiles p ON p.id=s.owner_id WHERE m.scope_type='OWNER_PAYABLE' AND (p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL))",
+        "SELECT COALESCE(jsonb_build_object('funded_paise',COALESCE(sum(m.funded_paise),0),'reserved_paise',COALESCE(sum(m.reserved_paise),0),'completed_paise',COALESCE(sum(m.completed_paise),0)),'{}') FROM money_balances m JOIN settlements s ON s.id=m.scope_id JOIN partner_profiles p ON p.id=s.owner_id WHERE m.scope_type='OWNER_PAYABLE' AND (p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$1 AND b.revoked_at IS NULL))",
     )
     .bind(user)
     .fetch_one(pool)
     .await?;
     Ok(
-        serde_json::json!({"profile":profile,"applications":applications,"listings":listings,"payable":payable}),
+        serde_json::json!({"profile":profile,"applications":applications,"listing_applications":listing_applications,"listings":listings,"offers":offers,"payable":payable}),
     )
 }
