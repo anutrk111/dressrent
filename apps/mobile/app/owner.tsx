@@ -1,7 +1,7 @@
 // Individual Owner workspace: registration + document upload + submission.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text } from 'react-native';
-import { getSessionGeneration, getToken, subscribe } from '../lib/session';
+import { assertLiveSession, getSessionGeneration, getToken, subscribe } from '../lib/session';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
 import { createPartnerApplication, myPartner } from '@dressrent/api-client';
 const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
@@ -33,6 +33,7 @@ export default function Owner() {
     setProgress(0);
     setError('');
     setData(null);
+    setStage('idle');
   }, []);
 
   const load = useCallback(async () => {
@@ -66,32 +67,40 @@ export default function Owner() {
   }, [load, reset]);
 
   async function addDocument() {
+    const gen = getSessionGeneration();
     setError('');
     setStage('picking');
     try {
       const p = await pickImage();
+      assertLiveSession(gen); // account switched while picker was open
       if (!p) {
         setStage('idle');
         return;
       }
       setPending(p);
       setStage('uploading');
-      const h = startUpload(API, token ?? '', 'IDENTITY_DOCUMENT', p, (s, t) =>
+      const h = startUpload(API, getToken() ?? '', 'IDENTITY_DOCUMENT', p, (s, t) =>
         setProgress(t > 0 ? s / t : 0),
       );
       taskRef.current = h;
       setTask(h);
-      const id = await h.promise;
+      const id = await h.promise; // finalized media id
+      assertLiveSession(gen); // switched during upload/finalize
       setDocs((d) => [...d, id]);
       setStage('idle');
       setPending(null);
       setProgress(0);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'UPLOAD_FAILED');
-      setStage('idle');
+      // A stale handler may only touch UI while the session still matches.
+      if (getSessionGeneration() === gen) {
+        setError(e instanceof Error ? e.message : 'UPLOAD_FAILED');
+        setStage('idle');
+      }
     } finally {
-      taskRef.current = null;
-      setTask(null);
+      if (getSessionGeneration() === gen) {
+        taskRef.current = null;
+        setTask(null);
+      }
     }
   }
 
@@ -100,14 +109,9 @@ export default function Owner() {
     const gen = getSessionGeneration();
     setStage('submitting');
     setError('');
-    if (getSessionGeneration() !== gen) {
-      setError('SESSION_SUPERSEDED');
-      setStage('idle');
-      setDocs([]);
-      return;
-    }
     try {
-      await createPartnerApplication(API, token ?? '', { kind: 'INDIVIDUAL', documents: docs });
+      await createPartnerApplication(API, getToken() ?? '', { kind: 'INDIVIDUAL', documents: docs });
+      assertLiveSession(gen); // switched while submission was in flight
       setStage('submitted');
       await load();
     } catch (e) {
@@ -171,7 +175,7 @@ function PartnerView({ data }: { data: Record<string, unknown> | null }) {
       ))}
       <Text style={sub}>Listings</Text>
       {listings.map((l) => (
-        <Text key={l.id}>{l.state}</Text>
+        <Text key={l.id}>{l.publication_state}</Text>
       ))}
       <Text style={sub}>Payouts</Text>
       <Text>Available: {payable.funded_paise != null ? `₹${(payable.funded_paise / 100).toFixed(2)}` : '—'}</Text>

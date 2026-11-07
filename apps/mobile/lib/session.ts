@@ -10,5 +10,6 @@ export function setToken(t: string) { return store.signIn(t); }
 /** Clears local auth immediately; persistence delete is awaited + reported. */
 export function clearToken() { return store.signOut(); }
 export function subscribe(f: () => void) { return store.subscribe(f); }
+export const assertLiveSession = (captured: number) => store.assertLiveSession(captured);
 export const getSessionGeneration = () => store.getSessionGeneration();
 export { store as session };

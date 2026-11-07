@@ -1,7 +1,7 @@
 // Boutique Partner workspace: business registration + member-scoped data.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput } from 'react-native';
-import { getSessionGeneration, getToken, subscribe } from '../lib/session';
+import { assertLiveSession, getSessionGeneration, getToken, subscribe } from '../lib/session';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
 import { createPartnerApplication, myPartner } from '@dressrent/api-client';
 
@@ -33,6 +33,8 @@ export default function Boutique() {
     setProgress(0);
     setError('');
     setData(null);
+    setSubmitted(false);
+    setName('');
   }, []);
 
   const load = useCallback(async () => {
@@ -66,25 +68,32 @@ export default function Boutique() {
   }, [load, reset]);
 
   async function addDoc() {
+    const gen = getSessionGeneration();
     setError('');
     try {
       const p = await pickImage();
+      assertLiveSession(gen);
       if (!p) return;
       setPending(p);
-      const h = startUpload(API, token ?? '', 'IDENTITY_DOCUMENT', p, (s, t) =>
+      const h = startUpload(API, getToken() ?? '', 'IDENTITY_DOCUMENT', p, (s, t) =>
         setProgress(t > 0 ? s / t : 0),
       );
       taskRef.current = h;
       setTask(h);
       const id = await h.promise;
+      assertLiveSession(gen);
       setDocs((d) => [...d, id]);
       setPending(null);
       setProgress(0);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'UPLOAD_FAILED');
+      if (getSessionGeneration() === gen) {
+        setError(e instanceof Error ? e.message : 'UPLOAD_FAILED');
+      }
     } finally {
-      taskRef.current = null;
-      setTask(null);
+      if (getSessionGeneration() === gen) {
+        taskRef.current = null;
+        setTask(null);
+      }
     }
   }
 
@@ -92,17 +101,13 @@ export default function Boutique() {
     if (!name || docs.length === 0 || submitted) return;
     const gen = getSessionGeneration();
     setError('');
-    if (getSessionGeneration() !== gen) {
-      setError('SESSION_SUPERSEDED');
-      setDocs([]);
-      return;
-    }
     try {
-      await createPartnerApplication(API, token ?? '', {
+      await createPartnerApplication(API, getToken() ?? '', {
         kind: 'BOUTIQUE',
         boutique_name: name,
         documents: docs,
       });
+      assertLiveSession(gen);
       setSubmitted(true);
       await load();
     } catch (e) {
@@ -163,7 +168,7 @@ function PartnerView({ data }: { data: Record<string, unknown> | null }) {
       ))}
       <Text style={sub}>Listings</Text>
       {listings.map((l) => (
-        <Text key={l.id}>{l.state}</Text>
+        <Text key={l.id}>{l.publication_state}</Text>
       ))}
       <Text style={sub}>Payouts</Text>
       <Text>Available: {payable.funded_paise != null ? `₹${(payable.funded_paise / 100).toFixed(2)}` : '—'}</Text>

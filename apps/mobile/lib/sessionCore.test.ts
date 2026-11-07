@@ -176,17 +176,26 @@ test('session generation increments on every intent (upload guard contract)', as
   assert.ok(g1 > g0 && g2 > g1 && g3 > g2, 'each intent bumps the generation');
 });
 
-test('finalize-to-submit gap: generation change blocks the attach', async () => {
+test('workflow guard: assertLiveSession blocks stale work at every phase', async () => {
   const { store } = mem();
   const s = new SessionStore(store, () => NOW);
   await s.signIn(tok(NOW + 600));
-  // Upload phase captured this generation; finalize completes.
-  const genAtUpload = s.getSessionGeneration();
-  // Account switch between finalize and submit.
+  const gen = s.getSessionGeneration();
+
+  // Picker phase: same session passes.
+  assert.doesNotThrow(() => s.assertLiveSession(gen));
+
+  // Account switch while picker is open — the guard the screens call after
+  // pickImage() resolves must throw before the result is used.
   await s.signOut();
   await s.signIn(tok(NOW + 900));
-  // Submit-time guard the screens enforce: stale generation must not match.
-  assert.notEqual(s.getSessionGeneration(), genAtUpload,
-    'a generation captured before logout must not match the new session');
-  assert.notEqual(s.getToken(), null);
+  assert.throws(() => s.assertLiveSession(gen), /SESSION_SUPERSEDED/);
+
+  // A new workflow on the new session uses its own generation.
+  const gen2 = s.getSessionGeneration();
+  assert.doesNotThrow(() => s.assertLiveSession(gen2));
+
+  // Logout mid-submit — recheck after the response must also throw.
+  await s.signOut();
+  assert.throws(() => s.assertLiveSession(gen2), /SESSION_SUPERSEDED/);
 });

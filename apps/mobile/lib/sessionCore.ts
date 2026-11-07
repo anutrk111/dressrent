@@ -66,6 +66,11 @@ export class SessionStore {
   getSessionGeneration(): number {
     return this.generation;
   }
+
+  /** Workflow guard: throw if work captured `captured` is now superseded. */
+  assertLiveSession(captured: number): void {
+    if (this.generation !== captured) throw new Error('SESSION_SUPERSEDED');
+  }
   private hydrating: Promise<void> | null = null;
   private readonly subs = new Set<() => void>();
   private readonly key: string;

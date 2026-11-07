@@ -11,7 +11,7 @@ import {
 } from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import { createUploadIntent, finalizeMedia } from '@dressrent/api-client';
-import { getSessionGeneration } from './session';
+import { assertLiveSession, getSessionGeneration } from './session';
 
 export const ALLOWED_MIME: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
@@ -69,9 +69,7 @@ export function startUpload(
 ): UploadHandle {
   let task: UploadTask | null = null;
   const gen = getSessionGeneration();
-  const live = () => {
-    if (getSessionGeneration() !== gen) throw new Error('SESSION_SUPERSEDED');
-  };
+  const live = () => assertLiveSession(gen);
 
   const run = async (): Promise<string> => {
     live();
