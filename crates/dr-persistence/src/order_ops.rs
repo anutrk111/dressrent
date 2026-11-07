@@ -441,6 +441,18 @@ pub async fn my_partner(pool: &PgPool, user: Uuid) -> Result<serde_json::Value, 
     .bind(user)
     .fetch_one(pool)
     .await?;
+    let listing_applications: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT a.id,a.state,a.revision,c.name AS category FROM listing_applications a JOIN partner_profiles p ON p.id=a.partner_profile_id JOIN categories c ON c.id=a.category_id WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL) ORDER BY a.created_at DESC LIMIT 50) x",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await?;
+    let offers: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT o.id,o.application_id,o.state,o.rent_paise,o.deposit_paise,o.owner_share_bps,o.daily_late_paise,o.min_commitment_days,o.expires_at FROM offers o JOIN listing_applications a ON a.id=o.application_id JOIN partner_profiles p ON p.id=a.partner_profile_id WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL) ORDER BY o.created_at DESC LIMIT 50) x",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await?;
     let payable: serde_json::Value = sqlx::query_scalar(
         "SELECT COALESCE(jsonb_build_object('funded_paise',COALESCE(sum(m.funded_paise),0),'reserved_paise',COALESCE(sum(m.reserved_paise),0),'completed_paise',COALESCE(sum(m.completed_paise),0)),'{}') FROM money_balances m JOIN settlements s ON s.id=m.scope_id JOIN partner_profiles p ON p.id=s.owner_id WHERE m.scope_type='OWNER_PAYABLE' AND (p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL))",
     )
@@ -448,6 +460,6 @@ pub async fn my_partner(pool: &PgPool, user: Uuid) -> Result<serde_json::Value, 
     .fetch_one(pool)
     .await?;
     Ok(
-        serde_json::json!({"profile":profile,"applications":applications,"listings":listings,"payable":payable}),
+        serde_json::json!({"profile":profile,"applications":applications,"listing_applications":listing_applications,"listings":listings,"offers":offers,"payable":payable}),
     )
 }

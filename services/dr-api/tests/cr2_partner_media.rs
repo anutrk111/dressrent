@@ -211,3 +211,23 @@ async fn cr2b_my_partner_payable_shape(pool: PgPool) {
         assert!(payable.contains_key(k), "payable.{k} missing: {res}");
     }
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_my_partner_includes_listing_apps_and_offers(pool: PgPool) {
+    use dr_persistence::order_ops::my_partner;
+    let user = common::user(&pool).await;
+    let res = my_partner(&pool, user).await.unwrap();
+    for k in [
+        "listing_applications",
+        "offers",
+        "payable",
+        "applications",
+        "listings",
+    ] {
+        assert!(
+            res.as_object().unwrap().contains_key(k),
+            "my_partner.{k} missing"
+        );
+    }
+    assert!(res["listing_applications"].is_array() && res["offers"].is_array());
+}

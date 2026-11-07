@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput } from 'react-native';
 import { assertLiveSession, getSessionGeneration, getToken, subscribe } from '../lib/session';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
-import { createPartnerApplication, myPartner } from '@dressrent/api-client';
+import { acceptOffer, createPartnerApplication, myPartner } from '@dressrent/api-client';
 
 const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
 const box = { padding: 16 } as const;
@@ -153,15 +153,25 @@ export default function Boutique() {
       <Pressable accessibilityRole="button" onPress={() => void load()}>
         <Text>{busy ? 'Loading…' : 'Refresh partner data'}</Text>
       </Pressable>
-      <PartnerView data={data} />
+      <PartnerView data={data} onAccept={async (id) => {
+        const gen = getSessionGeneration();
+        try {
+          await acceptOffer(API, getToken() ?? '', id);
+          assertLiveSession(gen);
+          await load();
+        } catch (e) {
+          if (getSessionGeneration() === gen) setError(e instanceof Error ? e.message : 'ACCEPT_FAILED');
+        }
+      }} />
     </ScrollView>
   );
 }
 
-function PartnerView({ data }: { data: Record<string, unknown> | null }) {
+function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null; onAccept: (offerId: string) => Promise<void> }) {
   const partner = (data?.partner ?? {}) as Record<string, unknown>;
   const apps = (partner?.applications as { id: string; state: string }[] | undefined) ?? [];
   const listings = (partner?.listings as { id: string; state?: string; publication_state?: string }[] | undefined) ?? [];
+  const offers = (partner?.offers as { id: string; state: string; rent_paise: number; deposit_paise: number; owner_share_bps: number; min_commitment_days: number }[] | undefined) ?? [];
   const payable = (partner?.payable ?? {}) as { funded_paise?: number; reserved_paise?: number; completed_paise?: number };
   return (
     <>
@@ -172,6 +182,12 @@ function PartnerView({ data }: { data: Record<string, unknown> | null }) {
       <Text style={sub}>Listings</Text>
       {listings.map((l) => (
         <Text key={l.id}>{l.publication_state}</Text>
+      ))}
+      <Text style={sub}>Offers</Text>
+      {offers.map((o) => (
+        <Pressable key={o.id} accessibilityRole="button" onPress={() => o.state === 'OPEN' && void onAccept(o.id)}>
+          <Text>{`₹${o.rent_paise / 100} ₹${o.deposit_paise / 100} dep ${o.owner_share_bps / 100}% — ${o.state}${o.state === 'OPEN' ? ' (accept)' : ''}`}</Text>
+        </Pressable>
       ))}
       <Text style={sub}>Payouts</Text>
       <Text>Available: {payable.funded_paise != null ? `₹${(payable.funded_paise / 100).toFixed(2)}` : '—'}</Text>

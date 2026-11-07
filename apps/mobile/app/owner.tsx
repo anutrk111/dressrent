@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text } from 'react-native';
 import { assertLiveSession, getSessionGeneration, getToken, subscribe } from '../lib/session';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
-import { createPartnerApplication, myPartner } from '@dressrent/api-client';
+import { acceptOffer, createPartnerApplication, myPartner, submitEvidence } from '@dressrent/api-client';
 const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
 const box = { padding: 16 } as const;
 const sub = { fontWeight: '600' as const, marginTop: 8 };
@@ -158,18 +158,93 @@ export default function Owner() {
       >
         <Text>{stage === 'submitted' ? 'Submitted' : 'Submit application'}</Text>
       </Pressable>
+      <ResubmitBlock token={getToken() ?? ''} data={data} onDone={load} onError={setError} />
       <Pressable accessibilityRole="button" onPress={() => void load()}>
         <Text>{busy ? 'Loading…' : 'Refresh'}</Text>
       </Pressable>
-      <PartnerView data={data} />
+      <PartnerView data={data} onAccept={async (id) => {
+        const gen = getSessionGeneration();
+        try {
+          await acceptOffer(API, getToken() ?? '', id);
+          assertLiveSession(gen);
+          await load();
+        } catch (e) {
+          if (getSessionGeneration() === gen) setError(e instanceof Error ? e.message : 'ACCEPT_FAILED');
+        }
+      }} />
     </ScrollView>
   );
 }
 
-function PartnerView({ data }: { data: Record<string, unknown> | null }) {
+/// NEEDS_INFORMATION listing applications get an evidence-resubmission
+/// flow: pick images (reuse the verified adapter), submit, see state flip.
+function ResubmitBlock({
+  data, onDone, onError, token,
+}: {
+  data: Record<string, unknown> | null;
+  onDone: () => Promise<void>;
+  onError: (m: string) => void;
+  token: string;
+}) {
+  const partner = (data?.partner ?? {}) as Record<string, unknown>;
+  const apps = (partner?.listing_applications as { id: string; state: string; category: string }[] | undefined) ?? [];
+  const open = apps.filter((a) => a.state === 'NEEDS_INFORMATION');
+  const [evidence, setEvidence] = useState<string[]>([]);
+  const [busy2, setBusy2] = useState(false);
+  if (open.length === 0) return null;
+  const target = open[0];
+  const add = async () => {
+    const gen = getSessionGeneration();
+    try {
+      const p = await pickImage();
+      assertLiveSession(gen);
+      if (!p) return;
+      const h = startUpload(API, token, 'LISTING_EVIDENCE', p, () => {});
+      const id = await h.promise;
+      assertLiveSession(gen);
+      setEvidence((e) => [...e, id]);
+    } catch (e) {
+      if (getSessionGeneration() === gen) onError(e instanceof Error ? e.message : 'UPLOAD_FAILED');
+    }
+  };
+  const submit = async () => {
+    const gen = getSessionGeneration();
+    setBusy2(true);
+    try {
+      await submitEvidence(API, getToken() ?? '', target.id, evidence);
+      assertLiveSession(gen);
+      setEvidence([]);
+      await onDone();
+    } catch (e) {
+      if (getSessionGeneration() === gen) onError(e instanceof Error ? e.message : 'RESUBMIT_FAILED');
+    } finally {
+      if (getSessionGeneration() === gen) setBusy2(false);
+    }
+  };
+  return (
+    <>
+      <Text style={sub}>Evidence needed: {target.category}</Text>
+      <Text>{evidence.length} image(s) ready</Text>
+      <Pressable accessibilityRole="button" style={button} onPress={() => void add()}>
+        <Text>Add evidence photo</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        style={button}
+        onPress={() => void submit()}
+        disabled={evidence.length === 0 || busy2}
+      >
+        <Text>{busy2 ? 'Submitting…' : 'Resubmit evidence'}</Text>
+      </Pressable>
+    </>
+  );
+}
+
+function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null; onAccept: (offerId: string) => Promise<void> }) {
   const partner = (data?.partner ?? {}) as Record<string, unknown>;
   const apps = (partner?.applications as { id: string; state: string }[] | undefined) ?? [];
   const listings = (partner?.listings as { id: string; state?: string; publication_state?: string }[] | undefined) ?? [];
+  const offers = (partner?.offers as { id: string; state: string; rent_paise: number; deposit_paise: number; owner_share_bps: number; min_commitment_days: number; expires_at: string }[] | undefined) ?? [];
   const payable = (partner?.payable ?? {}) as { funded_paise?: number; reserved_paise?: number; completed_paise?: number };
   return (
     <>
@@ -180,6 +255,12 @@ function PartnerView({ data }: { data: Record<string, unknown> | null }) {
       <Text style={sub}>Listings</Text>
       {listings.map((l) => (
         <Text key={l.id}>{l.publication_state}</Text>
+      ))}
+      <Text style={sub}>Offers</Text>
+      {offers.map((o) => (
+        <Pressable key={o.id} accessibilityRole="button" onPress={() => o.state === 'OPEN' && void onAccept(o.id)}>
+          <Text>{`₹${o.rent_paise / 100}/rent ₹${o.deposit_paise / 100}/dep ${o.owner_share_bps / 100}% share ${o.min_commitment_days}d — ${o.state}${o.state === 'OPEN' ? ' (tap to accept)' : ''}`}</Text>
+        </Pressable>
       ))}
       <Text style={sub}>Payouts</Text>
       <Text>Available: {payable.funded_paise != null ? `₹${(payable.funded_paise / 100).toFixed(2)}` : '—'}</Text>
