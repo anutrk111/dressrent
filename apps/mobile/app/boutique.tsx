@@ -154,7 +154,7 @@ export default function Boutique() {
       <Pressable accessibilityRole="button" onPress={() => void load()}>
         <Text>{busy ? 'Loading…' : 'Refresh partner data'}</Text>
       </Pressable>
-      <ResubmitBlock token={getToken() ?? ''} data={data} onDone={load} onError={setError} />
+      <ResubmitBlock key={getSessionGeneration()} token={getToken() ?? ''} data={data} onDone={load} onError={setError} />
       <PartnerView key={data === null ? 'none' : 'loaded'} data={data} onAccept={async (id) => {
         const gen = getSessionGeneration();
         try {
@@ -200,6 +200,9 @@ function ResubmitBlock({
   }, []);
   if (open.length === 0) return null;
   const target = open.find((a) => a.id === targetId) ?? open[0];
+  useEffect(() => {
+    targetRef.current = target.id;
+  }, [target.id]);
   const need = (target.required_photos as number | undefined) ?? 0;
   const add = async () => {
     const gen = getSessionGeneration();
@@ -276,32 +279,39 @@ function ResubmitBlock({
 function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null; onAccept: (offerId: string) => Promise<void> }) {
   // Acknowledgment keyed to the exact offer + agreement identity —
   // a stale response or a different offer can't enable the checkbox.
+  // Acknowledgment is keyed to {offer, agreement, version, body_hash} and
+  // only enabled after that exact agreement fetched successfully.
   const [reviewed, setReviewed] = useState<Record<string, { agreementId: string; version: string; hash: string }>>({});
-  const [agreement, setAgreement] = useState<{ key: string; text: string } | null>(null);
+  const [agreement, setAgreement] = useState<{ key: string; text: string; hash: string } | null>(null);
+  const fetchSeq = useRef(0);
   const loadAgreement = async (offerId: string, agreementId: string, version: string) => {
     const gen = getSessionGeneration();
+    const seq = ++fetchSeq.current;
     const key = `${offerId}:${agreementId}:${version}`;
-    setAgreement({ key, text: 'Loading agreement…' });
+    setAgreement({ key, text: 'Loading agreement…', hash: '' });
     try {
       const { getAgreement } = await import('@dressrent/api-client');
       const a = await getAgreement(API, getToken() ?? '', agreementId);
-      if (getSessionGeneration() !== gen) return; // account changed mid-fetch
-      // Display keyed to the offer that requested it — a late response for a
-      // different offer's agreement is discarded.
-      setAgreement({ key, text: `Supplier Agreement v${version ?? a.version}\n\n${a.body}` });
-      return a;
+      // Discard stale responses: newer fetch or account switch wins.
+      if (getSessionGeneration() !== gen || seq !== fetchSeq.current) return;
+      setAgreement({
+        key,
+        text: `Supplier Agreement v${version ?? a.version}\n\n${a.body}`,
+        hash: a.body_hash,
+      });
     } catch {
-      if (getSessionGeneration() === gen) setAgreement({ key, text: 'Failed to load agreement — try again' });
+      if (getSessionGeneration() === gen && seq === fetchSeq.current) {
+        setAgreement({ key, text: 'Failed to load agreement — try again', hash: '' });
+      }
     }
-    return undefined;
   };
-  const toggleReviewed = (o: { id: string; agreement_id: string; agreement_version: string }, a?: { body_hash: string }) => {
-    const current = agreement;
-    const loadedForThisOffer = current?.key === `${o.id}:${o.agreement_id}:${o.agreement_version}` && current.text.includes('Supplier Agreement');
-    if (!loadedForThisOffer) return; // must fetch THIS offer's agreement first
+  const toggleReviewed = (o: { id: string; agreement_id: string; agreement_version: string }) => {
+    const key = `${o.id}:${o.agreement_id}:${o.agreement_version}`;
+    // Only after THIS offer's agreement fetched successfully (non-empty hash).
+    if (!agreement || agreement.key !== key || !agreement.hash || !agreement.text.includes('Supplier Agreement')) return;
     setReviewed({
       ...reviewed,
-      [o.id]: reviewed[o.id] ? undefined! : { agreementId: o.agreement_id, version: o.agreement_version, hash: a?.body_hash ?? '' },
+      [o.id]: reviewed[o.id] ? undefined! : { agreementId: o.agreement_id, version: o.agreement_version, hash: agreement.hash },
     });
   };
   const partner = (data?.partner ?? {}) as Record<string, unknown>;

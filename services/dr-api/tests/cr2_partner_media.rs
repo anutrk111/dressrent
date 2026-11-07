@@ -516,9 +516,19 @@ async fn cr2b_agreement_body_hash_consistent_and_immutable(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(bad, 0, "every agreement body_hash must match its body");
-    // Published versions are immutable — the trigger rejects updates.
-    let r = sqlx::query("UPDATE agreement_versions SET body='tampered' LIMIT 1")
+    // Published versions are immutable — the trigger rejects updates. The
+    // error must come from our trigger, not any SQL syntax issue.
+    let target: Uuid = sqlx::query_scalar("SELECT id FROM agreement_versions LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let r = sqlx::query("UPDATE agreement_versions SET body='tampered' WHERE id=$1")
+        .bind(target)
         .execute(&pool)
         .await;
-    assert!(r.is_err(), "published agreement content cannot be updated");
+    let e = r.expect_err("published agreement content cannot be updated");
+    assert!(
+        e.to_string().contains("immutable"),
+        "rejection must come from the immutability trigger, got: {e}"
+    );
 }
