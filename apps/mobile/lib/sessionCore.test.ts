@@ -152,3 +152,13 @@ test('missing/invalid/expired JWT rejected at sign-in', async () => {
   await assert.rejects(() => s.signIn(tok(NOW - 5)), /TOKEN_EXPIRED/);
   assert.equal(s.getToken(), null);
 });
+
+test('signIn reports committed=true, superseded=false', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  const a = s.signIn(tok(NOW + 500));
+  const b = s.signIn(tok(NOW + 700));
+  const [ra, rb] = await Promise.all([a, b]);
+  assert.equal(ra, false); // older intent superseded — caller must not act
+  assert.equal(rb, true);
+});

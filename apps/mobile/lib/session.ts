@@ -5,8 +5,9 @@ import { SessionStore } from './sessionCore';
 const store = new SessionStore(SecureStore);
 
 export function getToken() { return store.getToken(); }
-/** Persist-then-commit; throws on storage failure — catch and surface it. */
+/** Persist-then-commit; resolves false when superseded — never act on it. */
 export function setToken(t: string) { return store.signIn(t); }
 /** Clears local auth immediately; persistence delete is awaited + reported. */
 export function clearToken() { return store.signOut(); }
 export function subscribe(f: () => void) { return store.subscribe(f); }
+export { store as session };

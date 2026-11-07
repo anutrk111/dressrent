@@ -141,18 +141,21 @@ export class SessionStore {
   /** Persist first (queued), then commit — only if this intent is still the
    *  latest. The intent's version is captured at call time, so a logout or
    *  newer sign-in issued before the op runs (or mid-write) supersedes it:
-   *  superseded intents never write, never commit, never restore. */
-  signIn(token: string): Promise<void> {
+   *  superseded intents never write, never commit, never restore.
+   *  Resolves true when this intent committed the token, false when it was
+   *  superseded — callers must not act on a false result. */
+  signIn(token: string): Promise<boolean> {
     const exp = decodeExp(token);
     if (exp === null) return Promise.reject(new Error('TOKEN_INVALID'));
     if (exp <= this.now()) return Promise.reject(new Error('TOKEN_EXPIRED'));
     const version = ++this.generation;
     return this.enqueue(async () => {
-      if (this.generation !== version) return; // superseded before the write
+      if (this.generation !== version) return false; // superseded before the write
       await this.store.setItemAsync(this.key, token); // throws → no state change
-      if (this.generation !== version) return; // superseded while writing
+      if (this.generation !== version) return false; // superseded while writing
       this.token = token;
       this.notify();
+      return true;
     });
   }
 
