@@ -452,3 +452,33 @@ pub async fn get_listing(
         Err(e) => map(e, id),
     }
 }
+
+#[utoipa::path(get, path = "/api/v1/agreements/{id}",
+    responses((status = 200, body = serde_json::Value), (status = 404, body = ApiError)))]
+/// Read-only view of an immutable agreement version — the offer references
+/// it by id; the client displays the real version text + content hash.
+pub async fn agreement(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    _user: AuthUser,
+    Path(agreement_id): Path<Uuid>,
+) -> Response {
+    match sqlx::query_as::<_, (String, String, Vec<u8>, chrono::DateTime<chrono::Utc>)>(
+        "SELECT kind,version,body_hash,effective_at FROM agreement_versions WHERE id=$1",
+    )
+    .bind(agreement_id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some((kind, version, hash, effective))) => Json(serde_json::json!({
+            "kind": kind,
+            "version": version,
+            "body_hash": hash.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "effective_at": effective.to_rfc3339(),
+            "request_id": id.0,
+        }))
+        .into_response(),
+        Ok(None) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}

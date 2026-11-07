@@ -390,14 +390,63 @@ async fn cr2b_revoked_member_cannot_resubmit(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let ev = media_asset(&pool, member, "EVIDENCE", "FINALIZED").await;
+    // Post-revocation: a full set of unique finalized photos still fails —
+    // the rejection is authorization, not photo count or media validity.
+    let mut ev = Vec::new();
+    for _ in 0..need.max(1) {
+        ev.push(media_asset(&pool, member, "EVIDENCE", "FINALIZED").await);
+    }
+    let rev_before: i32 =
+        sqlx::query_scalar("SELECT revision FROM listing_applications WHERE id=$1")
+            .bind(app)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let ev_before: String =
+        sqlx::query_scalar("SELECT evidence::text FROM listing_applications WHERE id=$1")
+            .bind(app)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(
-        catalog::resubmit_evidence(&pool, app, member, &[ev])
+        catalog::resubmit_evidence(&pool, app, member, &ev)
             .await
             .is_err(),
         "a revoked boutique member must not resubmit evidence"
     );
-    // The owner still can (owner is always in scope).
-    let ev2 = media_asset(&pool, owner, "EVIDENCE", "FINALIZED").await;
-    let _ = catalog::resubmit_evidence(&pool, app, owner, &[ev2]).await;
+    let (rev_after, ev_after): (i32, String) =
+        sqlx::query_as("SELECT revision,evidence::text FROM listing_applications WHERE id=$1")
+            .bind(app)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        rev_after, rev_before,
+        "rejected resubmit must not bump revision"
+    );
+    assert_eq!(
+        ev_after, ev_before,
+        "rejected resubmit must not alter evidence"
+    );
+
+    // The partner owner recovers the member-submitted application — must
+    // succeed explicitly with state + revision advancing.
+    let mut oe = Vec::new();
+    for _ in 0..need.max(1) {
+        oe.push(media_asset(&pool, owner, "EVIDENCE", "FINALIZED").await);
+    }
+    assert!(
+        catalog::resubmit_evidence(&pool, app, owner, &oe)
+            .await
+            .is_ok(),
+        "partner owner must be able to correct a member-submitted application"
+    );
+    let (rev2, state2): (i32, String) =
+        sqlx::query_as("SELECT revision,state FROM listing_applications WHERE id=$1")
+            .bind(app)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(rev2, rev_after + 1, "owner recovery advances revision once");
+    assert_eq!(state2, "VALUATION_PENDING");
 }

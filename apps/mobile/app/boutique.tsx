@@ -184,6 +184,7 @@ function ResubmitBlock({
   const [evidence, setEvidence] = useState<string[]>([]);
   const [busy2, setBusy2] = useState(false);
   const [targetId, setTargetId] = useState('');
+  const pendingRef = useRef<{ cancel: () => Promise<void> } | null>(null);
   if (open.length === 0) return null;
   const target = open.find((a) => a.id === targetId) ?? open[0];
   const need = (target.required_photos as number | undefined) ?? 0;
@@ -194,7 +195,9 @@ function ResubmitBlock({
       assertLiveSession(gen);
       if (!p) return;
       const h = startUpload(API, token, 'LISTING_EVIDENCE', p, () => {});
+      pendingRef.current = h;
       const id = await h.promise;
+      pendingRef.current = null;
       assertLiveSession(gen);
       setEvidence((e) => [...e, id]);
     } catch (e) {
@@ -222,7 +225,12 @@ function ResubmitBlock({
         <Pressable
           key={a.id}
           accessibilityRole="button"
-          onPress={() => { setTargetId(a.id); setEvidence([]); }}
+          onPress={() => {
+            void pendingRef.current?.cancel();
+            pendingRef.current = null;
+            setTargetId(a.id);
+            setEvidence([]);
+          }}
         >
           <Text>{`${a.id === target.id ? '●' : '○'} ${a.category} — needs ${(a.required_photos as number | undefined) ?? '?'} photo(s)`}</Text>
         </Pressable>

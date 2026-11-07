@@ -390,6 +390,7 @@ async fn echo(
         catalog::create_valuation,
         catalog::create_offer,
         catalog::accept_offer,
+        catalog::agreement,
         catalog::publication_decision,
         catalog::renew_commitment,
         catalog::get_catalog,

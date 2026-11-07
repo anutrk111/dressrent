@@ -328,7 +328,7 @@ pub async fn resubmit_evidence(
     evidence: &[Uuid],
 ) -> Result<(), CatalogError> {
     let required: i64 = sqlx::query_scalar(
-        "SELECT COALESCE((c.measurement_rules->>'required_photos')::bigint,0) FROM listing_applications a JOIN categories c ON c.id=a.category_id WHERE a.id=$1 AND a.submitted_by=$2",
+        "SELECT COALESCE((c.measurement_rules->>'required_photos')::bigint,0) FROM listing_applications a JOIN categories c ON c.id=a.category_id JOIN partner_profiles p ON p.id=a.partner_profile_id WHERE a.id=$1 AND (p.owner_user_id=$2 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=(SELECT boutiques.id FROM boutiques WHERE boutiques.partner_profile_id=p.id) AND b.user_id=$2 AND b.revoked_at IS NULL))",
     )
     .bind(application)
     .bind(user)
