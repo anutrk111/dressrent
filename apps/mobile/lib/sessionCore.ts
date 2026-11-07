@@ -1,16 +1,19 @@
 // Race-safe auth session state machine (CR-2-07 stabilization of PR #27).
 // Pure logic, no Expo imports — tests inject a fake store + clock.
 //
-// Rules:
-// - Every mutation (signIn/signOut) bumps `generation`; an in-flight hydrate
-//   applies its result only if generation is unchanged when it resolves, so
-//   a stale store read can never resurrect a logged-out or switched token.
+// Ordering rules:
+// - A single FIFO queue serializes every SecureStore mutation (set/delete),
+//   so writes and deletes can never interleave out of order.
+// - Every logical mutation (signIn/signOut) also bumps `generation`; an
+//   in-flight hydrate or the queued expired-entry cleanup applies only if
+//   generation is unchanged, so nothing can resurrect or delete a newer
+//   session's credentials.
 // - signIn persists BEFORE committing memory: a failed write leaves the app
 //   signed out rather than showing a session nothing stored.
 // - signOut clears memory FIRST (UI goes unauthenticated immediately), then
-//   deletes persistence; a failed delete surfaces an error but local logout
-//   already happened.
-// - Expired access tokens (JWT exp) are rejected at hydrate and sign-in.
+//   enqueues the delete; a following signIn's write is ordered after it.
+// - Client-side JWT parsing is an expiry pre-check ONLY — the backend
+//   remains the authentication authority (signature is verified server-side).
 
 export interface SecureStoreLike {
   getItemAsync(key: string): Promise<string | null>;
@@ -18,13 +21,39 @@ export interface SecureStoreLike {
   deleteItemAsync(key: string): Promise<void>;
 }
 
+// Pure-JS base64url decode — no Buffer/atob (not guaranteed on Hermes).
+// Used only to read the `exp` claim; mangling of non-ASCII string values is
+// irrelevant to the numeric claim we parse.
+function b64urlDecode(input: string): string | null {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  let buf = 0;
+  let bits = 0;
+  for (const c of input.replace(/-/g, '+').replace(/_/g, '/')) {
+    if (c === '=') break;
+    const v = chars.indexOf(c);
+    if (v < 0) return null;
+    buf = (buf << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += String.fromCharCode((buf >> bits) & 0xff);
+    }
+  }
+  return out;
+}
+
+/** JWT expiry in seconds, or null when the payload/exp is missing or invalid. */
 export function decodeExp(token: string): number | null {
   try {
-    const payload = token.split('.')[1];
-    const json = JSON.parse(
-      Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'),
-    );
-    return typeof json.exp === 'number' ? json.exp : null;
+    const parts = token.split('.');
+    if (parts.length !== 3 || parts[1].length === 0) return null;
+    const raw = b64urlDecode(parts[1]);
+    if (raw === null) return null;
+    const json: unknown = JSON.parse(raw);
+    if (typeof json !== 'object' || json === null) return null;
+    const exp = (json as { exp?: unknown }).exp;
+    return typeof exp === 'number' && Number.isFinite(exp) ? exp : null;
   } catch {
     return null;
   }
@@ -38,6 +67,8 @@ export class SessionStore {
   private readonly key: string;
   private readonly store: SecureStoreLike;
   private readonly now: () => number;
+  // FIFO queue serializing every persistent mutation (set/delete).
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     store: SecureStoreLike,
@@ -65,23 +96,39 @@ export class SessionStore {
     this.subs.forEach((f) => f());
   }
 
-  /** Restore persisted session once; a concurrent mutation wins. */
+  private enqueue<T>(op: () => Promise<T>): Promise<T> {
+    const p = this.queue.then(op);
+    this.queue = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    return p;
+  }
+
+  /** Restore persisted session once; a concurrent mutation always wins. */
   hydrate(): Promise<void> {
     if (!this.hydrating) {
       const gen = this.generation;
       this.hydrating = this.store
         .getItemAsync(this.key)
         .then((stored) => {
-          if (gen !== this.generation) return; // a mutation superseded this read
+          if (gen !== this.generation) return; // superseded by a mutation
           const exp = stored ? decodeExp(stored) : null;
           if (stored && exp !== null && exp > this.now()) {
             this.token = stored;
             this.notify();
-          } else if (stored) {
-            // Expired/garbage entry: drop it from the store too.
-            this.token = null;
-            void this.store.deleteItemAsync(this.key).catch(() => {});
-            this.notify();
+            return;
+          }
+          this.token = null;
+          this.notify();
+          if (stored) {
+            // Expired/invalid entry: clean it up, but ONLY if no newer
+            // session committed credentials since this read.
+            void this.enqueue(async () => {
+              if (gen === this.generation && this.token === null) {
+                await this.store.deleteItemAsync(this.key).catch(() => {});
+              }
+            });
           }
         })
         .finally(() => {
@@ -91,23 +138,28 @@ export class SessionStore {
     return this.hydrating;
   }
 
-  /** Persist first, then commit. Throws on storage failure — caller must surface it. */
-  async signIn(token: string): Promise<void> {
+  /** Persist first (queued), then commit. Throws on storage failure. */
+  signIn(token: string): Promise<void> {
     const exp = decodeExp(token);
-    if (exp !== null && exp <= this.now()) {
-      throw new Error('TOKEN_EXPIRED');
-    }
-    await this.store.setItemAsync(this.key, token); // throws → no state change
-    this.generation += 1;
-    this.token = token;
-    this.notify();
+    if (exp === null) return Promise.reject(new Error('TOKEN_INVALID'));
+    if (exp <= this.now()) return Promise.reject(new Error('TOKEN_EXPIRED'));
+    return this.enqueue(async () => {
+      const startGen = this.generation;
+      await this.store.setItemAsync(this.key, token); // throws → no state change
+      // A signOut/newer signIn issued while this write was in flight wins:
+      // the write completed but its commit is discarded.
+      if (this.generation !== startGen) return;
+      this.generation += 1;
+      this.token = token;
+      this.notify();
+    });
   }
 
-  /** Clear local auth immediately, then best-effort persistence delete. */
-  async signOut(): Promise<void> {
+  /** Clear local auth immediately, then queue the persistence delete. */
+  signOut(): Promise<void> {
     this.generation += 1;
     this.token = null;
     this.notify();
-    await this.store.deleteItemAsync(this.key); // failure reported to caller
+    return this.enqueue(() => this.store.deleteItemAsync(this.key));
   }
 }

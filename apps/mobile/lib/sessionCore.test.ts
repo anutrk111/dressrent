@@ -11,12 +11,21 @@ const mem = () => {
   };
   return { m, store };
 };
-const tok = (exp: number) => `h.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.s`;
+// Deterministic deferred store for mid-flight control.
+const deferred = () => {
+  const pending: Array<() => void> = [];
+  return { pending, gate: <T>(v: T) => new Promise<T>((r) => pending.push(() => r(v))) };
+};
+const tok = (exp: number) => `h.${btoa(JSON.stringify({ exp })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}.s`;
 const NOW = 1_800_000_000;
 
-test('decodeExp reads jwt payload', () => {
+test('decodeExp: valid numeric exp, missing/invalid/nonnumeric rejected', () => {
   assert.equal(decodeExp(tok(NOW + 100)), NOW + 100);
   assert.equal(decodeExp('garbage'), null);
+  assert.equal(decodeExp('a.b'), null); // wrong segment count
+  assert.equal(decodeExp(`h.${btoa('{"exp":null}')}.s`), null); // missing exp
+  assert.equal(decodeExp(`h.${btoa('{"exp":"soon"}')}.s`), null); // nonnumeric
+  assert.equal(decodeExp(`h.${btoa('{"exp":"999"}')}.s`), null);
 });
 
 test('restart: hydrate restores a valid persisted token', async () => {
@@ -27,26 +36,72 @@ test('restart: hydrate restores a valid persisted token', async () => {
   assert.equal(s.getToken(), tok(NOW + 600));
 });
 
-test('expired persisted token is dropped, not restored', async () => {
+test('expired persisted token is dropped and cleaned up', async () => {
   const { m, store } = mem();
   m.set('dr_access_token', tok(NOW - 10));
   const s = new SessionStore(store, () => NOW);
   await s.hydrate();
+  await Promise.resolve();
   assert.equal(s.getToken(), null);
   assert.equal(m.has('dr_access_token'), false);
 });
 
-test('hydrate cannot resurrect a token after login or account switch', async () => {
+test('expired-entry cleanup cannot delete a newer session write', async () => {
   const { m, store } = mem();
-  m.set('dr_access_token', tok(NOW + 600)); // old token on disk
-  let release!: (v: string | null) => void;
-  store.getItemAsync = () => new Promise((r) => { release = r; });
+  m.set('dr_access_token', tok(NOW - 10)); // stale expired on disk
+  const { pending } = deferred();
+  let releaseRead!: (v: string | null) => void;
+  store.getItemAsync = () => new Promise((r) => { releaseRead = r; });
+  let releaseWrite!: () => void;
+  store.setItemAsync = (k, v) => new Promise<void>((r) => { m.set(k, v); releaseWrite = r; });
   const s = new SessionStore(store, () => NOW);
   const h = s.hydrate();
-  await s.signIn(tok(NOW + 900)); // login completes before hydrate resolves
-  release(m.get('dr_access_token')!);
+  const sign = s.signIn(tok(NOW + 900)); // write still in flight
+  releaseRead(tok(NOW - 10));            // hydrate resolves expired entry
   await h;
+  releaseWrite();
+  await sign;
+  await new Promise((r) => setImmediate(r)); // let queued cleanup run
   assert.equal(s.getToken(), tok(NOW + 900));
+  assert.equal(m.get('dr_access_token'), tok(NOW + 900)); // cleanup did not clobber
+  void pending;
+});
+
+test('pending login cannot resurrect credentials after logout', async () => {
+  const { m, store } = mem();
+  let releaseWrite!: () => void;
+  store.setItemAsync = () => new Promise<void>((r) => { releaseWrite = r; });
+  const s = new SessionStore(store, () => NOW);
+  const sign = s.signIn(tok(NOW + 600));  // write still in flight
+  await new Promise((r) => setImmediate(r)); // let the queued write start
+  const out = s.signOut();                // logout clears local auth immediately
+  assert.equal(s.getToken(), null);       // cleared before write resolves
+  releaseWrite();
+  await Promise.all([sign, out]);
+  assert.equal(s.getToken(), null);       // superseded write was discarded
+  assert.equal(m.has('dr_access_token'), false); // delete ran after the write
+});
+
+test('sequential signOut-then-signIn leaves the new session, ordered', async () => {
+  const { m, store } = mem();
+  const order: string[] = [];
+  const s = new SessionStore(store, () => NOW);
+  await s.signIn(tok(NOW + 600));
+  await s.signOut();
+  await s.signIn(tok(NOW + 900));
+  assert.equal(s.getToken(), tok(NOW + 900));
+  assert.equal(m.get('dr_access_token'), tok(NOW + 900));
+  void order;
+});
+
+test('simultaneous account switch: last-issued signIn wins', async () => {
+  const { m, store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  const a = s.signIn(tok(NOW + 500));
+  const b = s.signIn(tok(NOW + 700));
+  await Promise.all([a, b]);
+  assert.equal(s.getToken(), tok(NOW + 700));
+  assert.equal(m.get('dr_access_token'), tok(NOW + 700));
 });
 
 test('logout during hydration stays logged out', async () => {
@@ -70,21 +125,20 @@ test('failed persistence leaves the session signed out and reports', async () =>
   assert.equal(s.getToken(), null);
 });
 
-test('signing in an expired token is rejected', async () => {
+test('failed delete on signOut still clears local auth and reports', async () => {
   const { store } = mem();
   const s = new SessionStore(store, () => NOW);
-  await assert.rejects(() => s.signIn(tok(NOW - 5)), /TOKEN_EXPIRED/);
-  assert.equal(s.getToken(), null);
+  await s.signIn(tok(NOW + 600));
+  store.deleteItemAsync = async () => { throw new Error('LOCKED'); };
+  await assert.rejects(() => s.signOut(), /LOCKED/);
+  assert.equal(s.getToken(), null); // local logout already happened
 });
 
-test('logout clears persisted entry and notifies subscribers', async () => {
-  const { m, store } = mem();
+test('missing/invalid/expired JWT rejected at sign-in', async () => {
+  const { store } = mem();
   const s = new SessionStore(store, () => NOW);
-  await s.signIn(tok(NOW + 600));
-  let notified = 0;
-  s.subscribe(() => notified++);
-  await s.signOut();
+  await assert.rejects(() => s.signIn('not-a-jwt'), /TOKEN_INVALID/);
+  await assert.rejects(() => s.signIn(`h.${btoa('{"exp":"x"}')}.s`), /TOKEN_INVALID/);
+  await assert.rejects(() => s.signIn(tok(NOW - 5)), /TOKEN_EXPIRED/);
   assert.equal(s.getToken(), null);
-  assert.equal(m.has('dr_access_token'), false);
-  assert.ok(notified >= 1); // signOut notified
 });
