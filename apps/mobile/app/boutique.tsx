@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput } from 'react-native';
 import { assertLiveSession, getSessionGeneration, getToken, subscribe } from '../lib/session';
 import { attachmentIsCurrent } from '../lib/attachmentGuard';
+import { canAcceptOffer, defaultTarget } from '../lib/offerGuard';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
 import { acceptOffer, createPartnerApplication, myPartner, submitEvidence } from '@dressrent/api-client';
 
@@ -198,11 +199,11 @@ function ResubmitBlock({
       opRef.current += 1; // unmount invalidates in-flight uploads
     };
   }, []);
-  if (open.length === 0) return null;
-  const target = open.find((a) => a.id === targetId) ?? open[0];
+  const target = defaultTarget(apps, targetId) ?? ({} as never);
   useEffect(() => {
-    targetRef.current = target.id;
-  }, [target.id]);
+    if (target) targetRef.current = target.id;
+  }, [target?.id]);
+  if (open.length === 0) return null;
   const need = (target.required_photos as number | undefined) ?? 0;
   const add = async () => {
     const gen = getSessionGeneration();
@@ -314,6 +315,10 @@ function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null;
       [o.id]: reviewed[o.id] ? undefined! : { agreementId: o.agreement_id, version: o.agreement_version, hash: agreement.hash },
     });
   };
+  // Acceptance is eligible only when the stored acknowledgment matches the
+  // currently displayed agreement's exact identity (id + version + hash).
+  const eligible = (o: { id: string; agreement_id: string; agreement_version: string }) =>
+    canAcceptOffer(reviewed[o.id], agreement, o);
   const partner = (data?.partner ?? {}) as Record<string, unknown>;
   const apps = (partner?.applications as { id: string; state: string }[] | undefined) ?? [];
   const listings = (partner?.listings as { id: string; state?: string; publication_state?: string }[] | undefined) ?? [];
@@ -331,7 +336,7 @@ function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null;
       ))}
       <Text style={sub}>Offers</Text>
       {offers.map((o) => (
-        <Pressable key={o.id} accessibilityRole="button" disabled={o.can_accept !== true || o.state !== 'OPEN' || !reviewed[o.id]} onPress={() => void onAccept(o.id)}>
+        <Pressable key={o.id} accessibilityRole="button" disabled={o.can_accept !== true || o.state !== 'OPEN' || !eligible(o)} onPress={() => void onAccept(o.id)}>
           <Text>{`₹${o.rent_paise / 100} ₹${o.deposit_paise / 100} dep ${o.owner_share_bps / 100}% ${o.min_commitment_days}d late ₹${o.daily_late_paise / 100}/d — ${o.state}`}</Text>
           {o.can_accept === true && o.state === 'OPEN' ? (
             <>
