@@ -20,6 +20,34 @@ pub enum CatalogError {
     OfferExpired,
 }
 
+/// Every referenced media id must be a FINALIZED asset of the expected
+/// classification owned by the submitting user — never trust client input.
+async fn media_owned_finalized(
+    pool: &PgPool,
+    user: Uuid,
+    ids: &[Uuid],
+    classifications: &[&str],
+) -> Result<(), CatalogError> {
+    let mut seen = std::collections::HashSet::new();
+    for m in ids {
+        if !seen.insert(*m) {
+            return Err(CatalogError::Validation); // repeated id cannot fill two slots
+        }
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=$1 AND owner_user_id=$2 AND classification = ANY($3) AND state='FINALIZED')",
+        )
+        .bind(m)
+        .bind(user)
+        .bind(classifications)
+        .fetch_one(pool)
+        .await?;
+        if !ok {
+            return Err(CatalogError::Validation);
+        }
+    }
+    Ok(())
+}
+
 pub async fn create_registration(
     pool: &PgPool,
     user: Uuid,
@@ -27,6 +55,7 @@ pub async fn create_registration(
     boutique_name: Option<&str>,
     documents: &[Uuid],
 ) -> Result<Uuid, CatalogError> {
+    media_owned_finalized(pool, user, documents, &["IDENTITY", "EVIDENCE"]).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO registration_applications (applicant_user_id,type,boutique_name,documents,state) VALUES ($1,$2,$3,$4,'SUBMITTED') RETURNING id",
     )
@@ -231,9 +260,10 @@ pub async fn submit_listing_application(
     if evidence.len() < required as usize {
         return Err(CatalogError::Evidence);
     }
-    // Every evidence photo must be a finalized asset owned by the submitter.
+    // Every evidence photo must be a finalized EVIDENCE-classified asset
+    // owned by the submitter.
     let ok: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM media_assets WHERE id = ANY($1) AND owner_user_id=$2 AND state='FINALIZED'",
+        "SELECT count(*) FROM media_assets WHERE id = ANY($1) AND owner_user_id=$2 AND state='FINALIZED' AND classification='EVIDENCE'",
     )
     .bind(evidence)
     .bind(user)
@@ -297,6 +327,18 @@ pub async fn resubmit_evidence(
     user: Uuid,
     evidence: &[Uuid],
 ) -> Result<(), CatalogError> {
+    let required: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((c.measurement_rules->>'required_photos')::bigint,0) FROM listing_applications a JOIN categories c ON c.id=a.category_id WHERE a.id=$1 AND a.submitted_by=$2",
+    )
+    .bind(application)
+    .bind(user)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(CatalogError::NotFound)?;
+    if evidence.len() < required as usize {
+        return Err(CatalogError::Evidence);
+    }
+    media_owned_finalized(pool, user, evidence, &["EVIDENCE"]).await?;
     let changed = sqlx::query(
         "UPDATE listing_applications SET evidence=$2,revision=revision+1,state='VALUATION_PENDING' WHERE id=$1 AND submitted_by=$3 AND state='NEEDS_INFORMATION'",
     )

@@ -71,3 +71,38 @@ test('contract exposes the current surface only', () => {
   assert.ok(schema.components.schemas.Health);
   assert.ok(schema.components.schemas.ApiError);
 });
+
+// PR #30: real request-level tests — invoke the actual helpers through a
+// stubbed global fetch and assert URL, method, body and auth headers.
+test('partner client sends backend-exact requests', async () => {
+  const calls = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    return new Response('{"application_id":"a1"}', { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const { createPartnerApplication, createListingApplication, submitEvidence, submitIdentity } = await import('../src/index.ts');
+    const base = 'https://api.example.com';
+    const tok = 'tok123';
+    await createPartnerApplication(base, tok, { kind: 'INDIVIDUAL', documents: ['d1'] });
+    await createListingApplication(base, tok, { partner_profile_id: 'p1', category_id: 'c1', evidence: ['e1'] });
+    await submitEvidence(base, tok, 'app1', ['e1', 'e2']);
+    await submitIdentity(base, tok, 'm1', 'SUPPLIER_APPLICATION');
+    await submitIdentity(base, tok, 'm2', 'CUSTOMER_BOOKING', 'order9');
+  } finally {
+    globalThis.fetch = real;
+  }
+  const [reg, listing, evid, idsub, idsubOrder] = calls;
+  assert.equal(reg.url, 'https://api.example.com/api/v1/partner-applications');
+  assert.equal(reg.init.method, 'POST');
+  assert.deepEqual(JSON.parse(reg.init.body), { kind: 'INDIVIDUAL', documents: ['d1'] });
+  assert.equal(reg.init.headers.authorization, `Bearer tok123`);
+  assert.equal(listing.url, 'https://api.example.com/api/v1/listing-applications');
+  assert.deepEqual(JSON.parse(listing.init.body), { partner_profile_id: 'p1', category_id: 'c1', evidence: ['e1'] });
+  assert.equal(evid.url, 'https://api.example.com/api/v1/listing-applications/app1/evidence');
+  assert.deepEqual(JSON.parse(evid.init.body), { evidence: ['e1', 'e2'] });
+  assert.equal(idsub.url, 'https://api.example.com/api/v1/me/identity-submissions');
+  assert.deepEqual(JSON.parse(idsub.init.body), { purpose: 'SUPPLIER_APPLICATION', media_id: 'm1' });
+  assert.deepEqual(JSON.parse(idsubOrder.init.body), { purpose: 'CUSTOMER_BOOKING', media_id: 'm2', order_id: 'order9' });
+});
