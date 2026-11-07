@@ -3,8 +3,6 @@ import { useState } from 'react';
 import { getMe, requestOtp } from '@dressrent/api-client';
 import { BFF, signOut } from '../../lib/session';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
-
 export default function Login() {
   const [mobile, setMobile] = useState('');
   const [challenge, setChallenge] = useState('');
