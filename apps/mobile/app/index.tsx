@@ -38,7 +38,7 @@ export default function Home() {
               <TextInput style={input} placeholder="Code" value={code} onChangeText={setCode} keyboardType="number-pad" />
               <Pressable accessibilityRole="button" onPress={() => void run(async () => {
                 const tokens = await verifyOtp(API, challenge, code);
-                setToken(tokens.access_token);
+                await setToken(tokens.access_token);
                 setMe(await getMe(API, tokens.access_token));
               })}>
                 <Text>Verify</Text>

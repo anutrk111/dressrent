@@ -1,33 +1,12 @@
 import * as SecureStore from 'expo-secure-store';
+import { SessionStore } from './sessionCore';
 
-// Session token lives in the OS secure store (Keychain/Keystore) — never in
-// AsyncStorage or module state alone. A synchronous in-memory mirror keeps
-// reads cheap; it is hydrated from the store on first subscribe.
-const KEY = 'dr_access_token';
-let token = '';
-const subs = new Set<() => void>();
-let hydrated = false;
+// OS-backed (Keychain/Keystore) race-safe session — see sessionCore.ts.
+const store = new SessionStore(SecureStore);
 
-function hydrate() {
-  if (hydrated) return;
-  hydrated = true;
-  void SecureStore.getItemAsync(KEY).then((v) => {
-    if (v) {
-      token = v;
-      subs.forEach((f) => f());
-    }
-  }).catch(() => {});
-}
-
-export function getToken() { return token; }
-export function setToken(t: string) {
-  token = t;
-  if (t) void SecureStore.setItemAsync(KEY, t).catch(() => {});
-  else void SecureStore.deleteItemAsync(KEY).catch(() => {});
-  subs.forEach((f) => f());
-}
-export function subscribe(f: () => void) {
-  hydrate();
-  subs.add(f);
-  return () => { subs.delete(f); };
-}
+export function getToken() { return store.getToken(); }
+/** Persist-then-commit; throws on storage failure — catch and surface it. */
+export function setToken(t: string) { return store.signIn(t); }
+/** Clears local auth immediately; persistence delete is awaited + reported. */
+export function clearToken() { return store.signOut(); }
+export function subscribe(f: () => void) { return store.subscribe(f); }

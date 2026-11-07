@@ -26,7 +26,7 @@ export default function Staff() {
 
   async function complete(id: string) {
     try {
-      await completeTask(API, token, id, custody[id] || 'CUSTOMER');
+      await completeTask(API, token ?? '', id, custody[id] || 'CUSTOMER');
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }
   }
