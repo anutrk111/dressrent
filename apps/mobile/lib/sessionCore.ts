@@ -62,6 +62,15 @@ export function decodeExp(token: string): number | null {
 export class SessionStore {
   private token: string | null = null;
   private generation = 0;
+  /** Monotonic intent version — bumped by every signIn/signOut. */
+  getSessionGeneration(): number {
+    return this.generation;
+  }
+
+  /** Workflow guard: throw if work captured `captured` is now superseded. */
+  assertLiveSession(captured: number): void {
+    if (this.generation !== captured) throw new Error('SESSION_SUPERSEDED');
+  }
   private hydrating: Promise<void> | null = null;
   private readonly subs = new Set<() => void>();
   private readonly key: string;

@@ -162,3 +162,68 @@ test('signIn reports committed=true, superseded=false', async () => {
   assert.equal(ra, false); // older intent superseded — caller must not act
   assert.equal(rb, true);
 });
+
+test('session generation increments on every intent (upload guard contract)', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  const g0 = s.getSessionGeneration();
+  await s.signIn(tok(NOW + 600));
+  const g1 = s.getSessionGeneration();
+  await s.signOut();
+  const g2 = s.getSessionGeneration();
+  await s.signIn(tok(NOW + 700));
+  const g3 = s.getSessionGeneration();
+  assert.ok(g1 > g0 && g2 > g1 && g3 > g2, 'each intent bumps the generation');
+});
+
+test('workflow guard: assertLiveSession blocks stale work at every phase', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  await s.signIn(tok(NOW + 600));
+  const gen = s.getSessionGeneration();
+
+  // Picker phase: same session passes.
+  assert.doesNotThrow(() => s.assertLiveSession(gen));
+
+  // Account switch while picker is open — the guard the screens call after
+  // pickImage() resolves must throw before the result is used.
+  await s.signOut();
+  await s.signIn(tok(NOW + 900));
+  assert.throws(() => s.assertLiveSession(gen), /SESSION_SUPERSEDED/);
+
+  // A new workflow on the new session uses its own generation.
+  const gen2 = s.getSessionGeneration();
+  assert.doesNotThrow(() => s.assertLiveSession(gen2));
+
+  // Logout mid-submit — recheck after the response must also throw.
+  await s.signOut();
+  assert.throws(() => s.assertLiveSession(gen2), /SESSION_SUPERSEDED/);
+});
+
+test('workflow simulation: account switch stops the attach/submit pipeline', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  await s.signIn(tok(NOW + 600));
+  const gen = s.getSessionGeneration();
+
+  // Mirror the screens' handler order: picker -> guard -> upload ->
+  // guard -> finalize -> guard -> attach -> submit -> guard.
+  const ui: { docs: string[]; stage: string; error: string } = { docs: [], stage: 'idle', error: '' };
+  const attach = (id: string) => {
+    s.assertLiveSession(gen); // the guard the handler calls before setDocs
+    ui.docs.push(id);
+  };
+  const submitComplete = () => {
+    s.assertLiveSession(gen); // the guard after the submit response
+    ui.stage = 'submitted';
+  };
+
+  // Account switch between finalize and attach.
+  await s.signOut();
+  await s.signIn(tok(NOW + 900));
+
+  assert.throws(() => attach('media-1'), /SESSION_SUPERSEDED/);
+  assert.throws(() => submitComplete(), /SESSION_SUPERSEDED/);
+  assert.deepEqual(ui, { docs: [], stage: 'idle', error: '' },
+    'no stale media attached and no UI mutation after the switch');
+});

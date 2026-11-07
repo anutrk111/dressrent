@@ -120,6 +120,8 @@ pub async fn mark_uploaded(
 }
 
 pub async fn finalize(pool: &PgPool, id: Uuid) -> Result<(), MediaError> {
+    // Idempotent: a lost response or retry on an already-FINALIZED asset is
+    // a success, not a conflict — finalization is a one-way transition.
     let changed = sqlx::query(
         "UPDATE media_assets SET state='FINALIZED',finalized_at=now() WHERE id=$1 AND state='UPLOADED'",
     )
@@ -127,8 +129,18 @@ pub async fn finalize(pool: &PgPool, id: Uuid) -> Result<(), MediaError> {
     .execute(pool)
     .await?
     .rows_affected();
-    match changed {
-        1 => Ok(()),
-        _ => Err(MediaError::BadState),
+    if changed == 1 {
+        return Ok(());
+    }
+    let already: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=$1 AND state='FINALIZED')",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
+    if already {
+        Ok(())
+    } else {
+        Err(MediaError::BadState)
     }
 }

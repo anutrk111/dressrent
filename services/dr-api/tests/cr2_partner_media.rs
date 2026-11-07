@@ -131,3 +131,83 @@ async fn seed_listing_needs_info(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     .unwrap();
     (partner, user, app)
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_concurrent_resubmit_single_winner(pool: PgPool) {
+    let (_p, user, application) = seed_listing_needs_info(&pool).await;
+    let need: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((c.measurement_rules->>'required_photos')::bigint,0) FROM listing_applications a JOIN categories c ON c.id=a.category_id WHERE a.id=$1",
+    )
+    .bind(application)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // Enough unique finalized assets for a valid resubmission.
+    let mut ids = Vec::new();
+    for _ in 0..need.max(1) {
+        ids.push(media_asset(&pool, user, "EVIDENCE", "FINALIZED").await);
+    }
+    let rev_before: i32 =
+        sqlx::query_scalar("SELECT revision FROM listing_applications WHERE id=$1")
+            .bind(application)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (a, b) = tokio::join!(
+        catalog::resubmit_evidence(&pool, application, user, &ids),
+        catalog::resubmit_evidence(&pool, application, user, &ids),
+    );
+    let wins = a.is_ok() as i32 + b.is_ok() as i32;
+    assert_eq!(wins, 1, "exactly one resubmit wins ({a:?}, {b:?})");
+    let rev_after: i32 =
+        sqlx::query_scalar("SELECT revision FROM listing_applications WHERE id=$1")
+            .bind(application)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        rev_after,
+        rev_before + 1,
+        "revision increments exactly once"
+    );
+    let state: String = sqlx::query_scalar("SELECT state FROM listing_applications WHERE id=$1")
+        .bind(application)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "VALUATION_PENDING");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_finalize_idempotent_repeat_ok(pool: PgPool) {
+    let user = common::user(&pool).await;
+    let m = media::create_asset(&pool, user, "LISTING_EVIDENCE", "EVIDENCE", "image/jpeg")
+        .await
+        .unwrap();
+    // Upload then finalize twice — repeated finalize must succeed.
+    sqlx::query("UPDATE media_assets SET state='UPLOADED' WHERE id=$1")
+        .bind(m.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    media::finalize(&pool, m.id).await.unwrap();
+    media::finalize(&pool, m.id).await.unwrap();
+    let state: String = sqlx::query_scalar("SELECT state FROM media_assets WHERE id=$1")
+        .bind(m.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "FINALIZED");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_my_partner_payable_shape(pool: PgPool) {
+    use dr_persistence::order_ops::my_partner;
+    let user = common::user(&pool).await;
+    let res = my_partner(&pool, user).await.unwrap();
+    // payable carries the three money buckets, listings publication_state.
+    let payable = res["payable"].as_object().unwrap();
+    for k in ["funded_paise", "reserved_paise", "completed_paise"] {
+        assert!(payable.contains_key(k), "payable.{k} missing: {res}");
+    }
+}
