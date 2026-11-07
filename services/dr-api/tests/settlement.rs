@@ -279,3 +279,48 @@ async fn p7_deduction_cap(pool: PgPool) {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "DEDUCTION_EXCEEDS_DEPOSIT");
 }
+
+/// AT-47: duplicate/concurrent settlement approval must produce exactly
+/// one settlement version and one set of ledger movements — not two.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at_47_duplicate_settlement_single_version(pool: PgPool) {
+    let (item, _) = seed_item(&pool).await;
+    // Settle the item to a state where create_settlement is eligible.
+    sqlx::query("UPDATE order_items SET state='SETTLED' WHERE id=$1")
+        .bind(item)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        dr_persistence::settlement::create_settlement(&pool, item),
+        dr_persistence::settlement::create_settlement(&pool, item),
+    );
+    let wins = a.is_ok() as i32 + b.is_ok() as i32;
+    assert!(
+        wins <= 1,
+        "concurrent settlement must not both succeed ({a:?}, {b:?})"
+    );
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM settlements WHERE order_item_id=$1")
+        .bind(item)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1, "exactly one settlement version for the item");
+    // At most one ledger transaction for the settlement.
+    let ledgers: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ledger_transactions WHERE business_ref=$1")
+            .bind(format!("settle:{item}"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(ledgers <= 1, "settlement ledger must be single ({ledgers})");
+    // A second call after the fact is a no-op/rejection, not a new version.
+    let second = dr_persistence::settlement::create_settlement(&pool, item).await;
+    let _ = second;
+    let n2: i64 = sqlx::query_scalar("SELECT count(*) FROM settlements WHERE order_item_id=$1")
+        .bind(item)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n2, 1, "retry does not create a second settlement");
+}

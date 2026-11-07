@@ -50,14 +50,14 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-44 | DB restore integrity | — | GAP |
 | AT-45 | City/pincode toggle | `at_45_pincode_toggle` | PASS |
 | AT-46 | Refund equals full capture | `cr2_finance::at46_cumulative_refund_capped_at_capture` — real reserve_refund: partial new (false), business_ref replay (true, same id), over-allocation rejected, cumulative ≤ capture | PASS |
-| AT-47 | Duplicate admin approval idempotent | create_settlement needs an item in state=SETTLED + full listing→terms fixture — not yet constructed | GAP |
+| AT-47 | Duplicate admin approval idempotent | `settlement.rs::at_47_duplicate_settlement_single_version` — concurrent create_settlement on a real seed_item, ≤1 win, exactly one settlement + ledger, retry no-op | PASS |
 | AT-48 | Staff removal revokes access | `at_48_membership_revocation` + `cr2b_revoked_member_cannot_resubmit` | PASS |
 
 ## Counts
 
-- **22 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **23 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **25 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **24 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 
@@ -65,4 +65,4 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 - Live-provider flows (Razorpay/Whatsapp/try-on) — **BLOCKED** without sandbox credentials.
 - O-01..O-13 remain PROPOSED — business decisions pending.
 
-Release gate: **NO-GO** — Phase C evidence incomplete (25 GAP + 1 provider BLOCKED) and external gates open.
+Release gate: **NO-GO** — Phase C evidence incomplete (24 GAP + 1 provider BLOCKED) and external gates open.

@@ -8,14 +8,23 @@ use sqlx::PgPool;
 async fn at46_cumulative_refund_capped_at_capture(pool: PgPool) {
     let (payment, items, amount) = common::captured_order(&pool, 1).await;
     let item = items[0];
-    // First partial refund: false = NEW reservation (not replay).
-    let first = amount / 4;
-    let (r1, was_replay) =
-        checkout::reserve_refund(&pool, payment, first, "AT46-P1", (item, "RENT"))
-            .await
-            .unwrap();
-    assert!(!was_replay, "first refund is new");
-    // Replay the same business_ref: true = idempotent replay, same id.
+    // The refundable ceiling is the item's RENT allocation, not the full
+    // captured amount (which also covers DEPOSIT).
+    let rent_alloc: i64 = sqlx::query_scalar(
+        "SELECT allocated_paise::bigint FROM payment_allocations WHERE payment_id=$1 AND order_item_id=$2 AND component='RENT'",
+    )
+    .bind(payment)
+    .bind(item)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let first = rent_alloc / 4;
+    // First partial refund: false = NEW reservation.
+    let (r1, replay) = checkout::reserve_refund(&pool, payment, first, "AT46-P1", (item, "RENT"))
+        .await
+        .unwrap();
+    assert!(!replay, "first refund is new");
+    // Same business_ref replays: true, same id — no new ledger/provider work.
     let (r1b, replay2) = checkout::reserve_refund(&pool, payment, first, "AT46-P1", (item, "RENT"))
         .await
         .unwrap();
@@ -23,11 +32,18 @@ async fn at46_cumulative_refund_capped_at_capture(pool: PgPool) {
         replay2 && r1b == r1,
         "same business_ref replays idempotently"
     );
-    // A refund beyond the remaining allocation is capped.
-    let over = checkout::reserve_refund(&pool, payment, amount, "AT46-P3", (item, "RENT")).await;
+    // Reserve the exact remaining refundable balance.
+    let remaining = rent_alloc - first;
+    let (_r2, replay3) =
+        checkout::reserve_refund(&pool, payment, remaining, "AT46-P2", (item, "RENT"))
+            .await
+            .unwrap();
+    assert!(!replay3, "remaining refund is new");
+    // Any further refund must fail with exactly RefundCap.
+    let over = checkout::reserve_refund(&pool, payment, 1, "AT46-P3", (item, "RENT")).await;
     assert!(
-        matches!(over, Err(checkout::CheckoutError::RefundCap)) || over.is_err(),
-        "over-allocation refund must be rejected"
+        matches!(over, Err(checkout::CheckoutError::RefundCap)),
+        "further refund must be RefundCap, got {over:?}"
     );
     // Cumulative refunds never exceed the captured allocation.
     let total: i64 = sqlx::query_scalar(
