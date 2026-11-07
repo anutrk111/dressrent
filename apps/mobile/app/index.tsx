@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { getMe, requestOtp, verifyOtp } from '@dressrent/api-client';
+import { setToken } from '../lib/session';
 
 const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
 const input = { borderWidth: 1, padding: 8, minWidth: 220 } as const;
@@ -37,6 +38,7 @@ export default function Home() {
               <TextInput style={input} placeholder="Code" value={code} onChangeText={setCode} keyboardType="number-pad" />
               <Pressable accessibilityRole="button" onPress={() => void run(async () => {
                 const tokens = await verifyOtp(API, challenge, code);
+                setToken(tokens.access_token);
                 setMe(await getMe(API, tokens.access_token));
               })}>
                 <Text>Verify</Text>

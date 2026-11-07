@@ -383,3 +383,71 @@ pub async fn my_orders(pool: &PgPool, user: Uuid) -> Result<Vec<MyOrder>, sqlx::
         })
         .collect())
 }
+
+/// Staff Mode: tasks assigned to the caller (docs/06 — assigned work list,
+/// only operationally necessary fields).
+#[derive(Debug, serde::Serialize)]
+pub struct MyTask {
+    pub task_id: Uuid,
+    pub kind: String,
+    pub state: String,
+    pub order_item_id: Option<Uuid>,
+    pub unit_id: Option<Uuid>,
+    pub visit_id: Option<Uuid>,
+    pub notes: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn my_tasks(pool: &PgPool, user: Uuid) -> Result<Vec<MyTask>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id,kind,state,order_item_id,unit_id,visit_id,notes,created_at FROM staff_tasks WHERE assigned_to=$1 AND state<>'CANCELLED' ORDER BY created_at DESC LIMIT 100",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| MyTask {
+            task_id: r.get("id"),
+            kind: r.get("kind"),
+            state: r.get("state"),
+            order_item_id: r.get("order_item_id"),
+            unit_id: r.get("unit_id"),
+            visit_id: r.get("visit_id"),
+            notes: r.get("notes"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+/// Owner/Boutique workspace: caller's profile, applications, offers,
+/// listings and payable totals (docs/06 — registration → payout status).
+pub async fn my_partner(pool: &PgPool, user: Uuid) -> Result<serde_json::Value, sqlx::Error> {
+    let profile: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('profile_id',p.id,'type',p.type,'state',p.status) FROM partner_profiles p WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL) LIMIT 1",
+    )
+    .bind(user)
+    .fetch_optional(pool)
+    .await?;
+    let applications: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT id,type,state,revision,boutique_name FROM registration_applications WHERE applicant_user_id=$1 ORDER BY created_at DESC LIMIT 20) x",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await?;
+    let listings: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_agg(x),'[]') FROM (SELECT l.id,l.publication_state,c.name AS category,t.rent_paise,t.deposit_paise FROM listings l JOIN partner_profiles p ON p.id=l.partner_profile_id JOIN categories c ON c.id=l.category_id JOIN listing_terms t ON t.listing_id=l.id AND t.revision=1 WHERE p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL) LIMIT 50) x",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await?;
+    let payable: serde_json::Value = sqlx::query_scalar(
+        "SELECT COALESCE(jsonb_build_object('funded_paise',COALESCE(sum(m.funded_paise),0),'reserved_paise',COALESCE(sum(m.reserved_paise),0),'completed_paise',COALESCE(sum(m.completed_paise),0)),'{}') FROM money_balances m JOIN settlements s ON s.id=m.scope_id JOIN partner_profiles p ON p.id=s.owner_id WHERE m.scope_type='OWNER_PAYABLE' AND (p.owner_user_id=$1 OR EXISTS(SELECT 1 FROM boutique_memberships b WHERE b.boutique_id=p.id AND b.user_id=$1 AND b.revoked_at IS NULL))",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await?;
+    Ok(
+        serde_json::json!({"profile":profile,"applications":applications,"listings":listings,"payable":payable}),
+    )
+}

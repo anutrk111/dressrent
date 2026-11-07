@@ -483,3 +483,16 @@ pub async fn current_agreement(
         Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }
+
+/// Owner/Boutique workspace: caller's profile, applications, listings, payable.
+#[utoipa::path(get, path = "/api/v1/me/partner")]
+pub async fn my_partner(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    match dr_persistence::order_ops::my_partner(&state.pool, user.0).await {
+        Ok(v) => Json(serde_json::json!({"partner":v,"request_id":id.0})).into_response(),
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}

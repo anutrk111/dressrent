@@ -218,6 +218,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/listings/{id}", get(catalog::get_listing))
         .route("/api/v1/slots", get(availability::list_slots))
         .route("/api/v1/me/orders", get(checkout::my_orders))
+        .route("/api/v1/me/staff-tasks", get(ops::my_tasks))
+        .route("/api/v1/me/partner", get(checkout::my_partner))
         .route(
             "/api/v1/agreements/{kind}/current",
             get(checkout::current_agreement),
@@ -399,6 +401,8 @@ async fn echo(
         checkout::cancel_item,
         checkout::my_orders,
         checkout::current_agreement,
+        checkout::my_partner,
+        ops::my_tasks,
         availability::list_slots,
         catalog::get_listing,
         ops::assign_task,

@@ -685,6 +685,26 @@
         "responses": {}
       }
     },
+    "/api/v1/me/partner": {
+      "get": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Owner/Boutique workspace: caller's profile, applications, listings, payable.",
+        "operationId": "my_partner",
+        "responses": {}
+      }
+    },
+    "/api/v1/me/staff-tasks": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Staff Mode: tasks assigned to the caller only.",
+        "operationId": "my_tasks",
+        "responses": {}
+      }
+    },
     "/api/v1/media/upload-intents": {
       "post": {
         "tags": [
