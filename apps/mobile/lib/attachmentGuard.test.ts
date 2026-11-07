@@ -13,3 +13,20 @@ test('upload for A cannot attach to B after target switch', () => {
   // A newer upload on the same app (op id advanced) rejects the old one.
   assert.ok(!attachmentIsCurrent(a, { gen: 1, targetId: 'app-A', opId: 6 }));
 });
+
+test('deferred upload for A never attaches after switching to B', async () => {
+  // Simulates ResubmitBlock: capture at upload start, live refs at resolve.
+  let live = { gen: 1, targetId: 'A', opId: 1 };
+  const evidenceB: string[] = [];
+  const captured = { gen: 1, targetId: 'A', opId: 1 };
+  // Upload A still in flight; user switches to app B.
+  live = { gen: 1, targetId: 'B', opId: 2 };
+  // Upload A resolves — the guard must reject attaching it anywhere.
+  const tryAttach = (id: string) => {
+    if (!attachmentIsCurrent(captured, live)) return false;
+    evidenceB.push(id);
+    return true;
+  };
+  assert.equal(tryAttach('media-A'), false);
+  assert.deepEqual(evidenceB, [], 'A media must never appear in B evidence');
+});

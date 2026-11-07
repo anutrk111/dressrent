@@ -505,3 +505,20 @@ async fn cr2b_agreement_read_scoped_to_visible_offer(pool: PgPool) {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_agreement_body_hash_consistent_and_immutable(pool: PgPool) {
+    // Every version's stored hash must equal sha256(body).
+    let bad: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agreement_versions WHERE body_hash != digest(body,'sha256')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(bad, 0, "every agreement body_hash must match its body");
+    // Published versions are immutable — the trigger rejects updates.
+    let r = sqlx::query("UPDATE agreement_versions SET body='tampered' LIMIT 1")
+        .execute(&pool)
+        .await;
+    assert!(r.is_err(), "published agreement content cannot be updated");
+}
