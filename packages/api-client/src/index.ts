@@ -147,3 +147,36 @@ export const requestTransferOtp = (b: string, t: string, task: string, toCustody
   req<{ challenge_id: string; expires_at: string }>(b, 'POST', `/api/v1/staff-tasks/${task}/transfer-otp`, t, { to_custody: toCustody });
 export const completeTaskWithOtp = (b: string, t: string, task: string, toCustody: string, challengeId: string, otpCode: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/staff-tasks/${task}/complete`, t, { to_custody: toCustody, otp_challenge_id: challengeId, otp_code: otpCode });
+
+export interface UploadIntentResult { media_id: string; url: string; expires_at: string }
+export const createUploadIntent = (b: string, t: string, purpose: string, mime: string, sizeBytes: number) =>
+  req<UploadIntentResult>(b, 'POST', '/api/v1/media/upload-intents', t, { purpose, declared_mime: mime, size_bytes: sizeBytes });
+export const finalizeMedia = (b: string, t: string, id: string) =>
+  req<{ media_id: string; state: string }>(b, 'POST', `/api/v1/media/${id}/finalize`, t, {});
+export const createPartnerApplication = (b: string, t: string, body: { type: 'INDIVIDUAL' | 'BOUTIQUE'; boutique_name?: string; documents?: string[] }) =>
+  req<{ application_id: string }>(b, 'POST', '/api/v1/partner-applications', t, body);
+export const createListingApplication = (b: string, t: string, body: { category_id: string; variant?: Record<string, unknown>; evidence_media_ids?: string[] }) =>
+  req<{ application_id: string }>(b, 'POST', '/api/v1/listing-applications', t, body);
+export const submitEvidence = (b: string, t: string, application: string, mediaIds: string[]) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${application}/evidence`, t, { media_ids: mediaIds });
+export const acceptOffer = (b: string, t: string, offer: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/offers/${offer}/acceptances`, t, {});
+export const submitIdentity = (b: string, t: string, mediaIds: string[], purpose = 'SUPPLIER') =>
+  req<Record<string, unknown>>(b, 'POST', '/api/v1/me/identity-submissions', t, { media_ids: mediaIds, purpose });
+
+// Full upload: intent -> PUT bytes to signed URL -> finalize. Returns the
+// finalized media id; caller must still attach it to an application.
+export async function uploadMedia(
+  base: string, token: string, purpose: string, bytes: Uint8Array, mime: string,
+): Promise<string> {
+  const intent = await createUploadIntent(base, token, purpose, mime, bytes.byteLength);
+  const put = await fetch(`${base.replace(/\/$/, '')}${intent.url}`, {
+    method: 'PUT',
+    headers: { 'content-type': mime },
+    body: bytes as unknown as BodyInit,
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!put.ok) throw new Error('UPLOAD_FAILED');
+  await finalizeMedia(base, token, intent.media_id);
+  return intent.media_id;
+}
