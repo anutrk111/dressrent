@@ -403,3 +403,125 @@ async fn cr2_my_partner_returns_own_workspaces(pool: PgPool) {
     let (s, _) = call(&app, "GET", "/api/v1/me/partner", None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2_logout_revokes_refresh_and_blocks_rotation(pool: PgPool) {
+    let app = app(&pool);
+    let mobile = format!(
+        "+9188{:08}",
+        (Uuid::new_v4().as_u128() % 100_000_000) as u64
+    );
+    sqlx::query("INSERT INTO users (mobile) VALUES ($1)")
+        .bind(&mobile)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/otp/request")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"mobile":mobile}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let ch: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/otp/verify")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"challenge_id":ch["challenge_id"],"code":"123456"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let t: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let refresh = t["refresh_token"].as_str().unwrap().to_owned();
+    // Logout revokes.
+    let (s, body) = {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/logout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"refresh_token":refresh}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        (
+            resp.status(),
+            serde_json::from_slice::<Value>(
+                &axum::body::to_bytes(resp.into_body(), 1 << 20)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap(),
+        )
+    };
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(body["revoked"], json!(true));
+    // Second logout: nothing left to revoke.
+    let (s, body) = {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/logout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"refresh_token":refresh}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        (
+            resp.status(),
+            serde_json::from_slice::<Value>(
+                &axum::body::to_bytes(resp.into_body(), 1 << 20)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap(),
+        )
+    };
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(body["revoked"], json!(false));
+    // Rotation is blocked for the revoked token.
+    let (s, _) = {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/refresh")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"refresh_token":refresh}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        (resp.status(), ())
+    };
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}

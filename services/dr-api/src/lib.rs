@@ -151,6 +151,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/auth/otp/verify", post(auth::otp_verify))
         .route("/api/v1/auth/admin-factor", post(auth::admin_factor))
         .route("/api/v1/auth/refresh", post(auth::refresh))
+        .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/me", get(auth::me))
         .route("/api/v1/media/upload-intents", post(media::upload_intent))
         .route(
@@ -369,6 +370,7 @@ async fn echo(
         auth::otp_verify,
         auth::admin_factor,
         auth::refresh,
+        auth::logout,
         auth::me,
         media::upload_intent,
         media::finalize,

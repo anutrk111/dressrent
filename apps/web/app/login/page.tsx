@@ -1,8 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { adminFactor, getMe, requestOtp, verifyOtp } from '@dressrent/api-client';
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
+import { getMe, requestOtp } from '@dressrent/api-client';
+import { BFF, signOut } from '../../lib/session';
 
 export default function Login() {
   const [mobile, setMobile] = useState('');
@@ -23,20 +22,22 @@ export default function Login() {
       <h1>Sign in</h1>
       {me ? (
         <section>
-          <p>Signed in as {me.mobile}</p>
+          <p>Signed in as {me.mobile} <button onClick={() => void signOut().then(() => setMe(null))}>Sign out</button></p>
           <p>Capabilities: {me.permissions.length ? me.permissions.join(', ') : 'customer'}</p>
         </section>
       ) : (
         <section style={{ display: 'grid', gap: 12 }}>
           <label>Mobile number<input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" /></label>
-          <button onClick={() => void run(async () => setChallenge((await requestOtp(API, mobile)).challenge_id))}>Send code</button>
+          <button onClick={() => void run(async () => setChallenge((await requestOtp(BFF, '')).challenge_id))}>Send code</button>
           {challenge ? (
             <>
               <label>Code<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /></label>
               <button onClick={() => void run(async () => {
-                const tokens = await verifyOtp(API, challenge, code);
-                if (tokens.admin_factor_required && tokens.factor_token) { setFactor(tokens.factor_token); return; }
-                setMe(await getMe(API, tokens.access_token));
+                const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ challenge_id: challenge, code }) });
+                const v = await r.json();
+                if (!r.ok) throw new Error(v.code ?? 'FAILED');
+                if (v.admin_factor_required) { setFactor(v.factor_token); return; }
+                setMe(await getMe(BFF, ''));
               })}>Verify</button>
             </>
           ) : null}
@@ -44,8 +45,9 @@ export default function Login() {
             <>
               <label>Admin PIN<input type="password" value={pin} onChange={(e) => setPin(e.target.value)} /></label>
               <button onClick={() => void run(async () => {
-                const tokens = await adminFactor(API, factor, pin);
-                setMe(await getMe(API, tokens.access_token));
+                const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ factor_token: factor, pin }) });
+                if (!r.ok) throw new Error(((await r.json()) as { code?: string }).code ?? 'FAILED');
+                setMe(await getMe(BFF, ''));
               })}>Continue</button>
             </>
           ) : null}

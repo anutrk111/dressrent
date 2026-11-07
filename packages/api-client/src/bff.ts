@@ -1,0 +1,207 @@
+// BFF session + proxy core (CR-2-07). Server-side only call sites — safe to
+// import in client bundles (no Node-only APIs), but designed to run inside
+// Next.js route handlers where secrets never reach the browser.
+
+export const SESSION_COOKIE = 'dr_session';
+export const REFRESH_COOKIE = 'dr_refresh';
+const MAX_BODY_BYTES = 1_048_576;
+const UPSTREAM_TIMEOUT_MS = 10_000;
+const REFRESH_COOKIE_AGE = 60 * 60 * 24 * 30; // 30d — server session TTL wins
+
+export interface CookieOp { name: string; value: string; maxAge: number }
+export interface BffDeps { apiUrl: string; fetchImpl?: typeof fetch }
+
+// Pure-JS base64url decode (no Buffer/atob — shared with the mobile core's
+// approach; exp claim only).
+function b64urlDecode(input: string): string | null {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  let buf = 0;
+  let bits = 0;
+  for (const c of input.replace(/-/g, '+').replace(/_/g, '/')) {
+    if (c === '=') break;
+    const v = chars.indexOf(c);
+    if (v < 0) return null;
+    buf = (buf << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += String.fromCharCode((buf >> bits) & 0xff);
+    }
+  }
+  return out;
+}
+
+export function decodeExp(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3 || parts[1].length === 0) return null;
+    const raw = b64urlDecode(parts[1]);
+    if (raw === null) return null;
+    const json: unknown = JSON.parse(raw);
+    if (typeof json !== 'object' || json === null) return null;
+    const exp = (json as { exp?: unknown }).exp;
+    return typeof exp === 'number' && Number.isFinite(exp) ? exp : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface SessionOutcome {
+  status: number;
+  body: Record<string, unknown>;
+  cookies: CookieOp[];
+}
+
+async function call(deps: BffDeps, path: string, init: RequestInit): Promise<Response> {
+  const f = deps.fetchImpl ?? fetch;
+  return f(`${deps.apiUrl}${path}`, { ...init, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+}
+
+// Server-side credential exchange: the backend token pair is read only by the
+// route handler and stored in httpOnly cookies — it is never serialized into
+// the response the browser receives.
+export async function sessionLogin(
+  deps: BffDeps,
+  credentials: { challenge_id: string; code: string } | { factor_token: string; pin: string },
+): Promise<SessionOutcome> {
+  const isOtp = 'challenge_id' in credentials;
+  const upstream = await call(deps, isOtp ? '/api/v1/auth/otp/verify' : '/api/v1/auth/admin-factor', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(isOtp
+      ? { challenge_id: credentials.challenge_id, code: credentials.code }
+      : { factor_token: credentials.factor_token, pin: credentials.pin }),
+  }).catch(() => null);
+  if (!upstream) return { status: 502, body: { code: 'UPSTREAM' }, cookies: [] };
+  const value: unknown = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) {
+    return { status: upstream.status, body: value as Record<string, unknown>, cookies: [] };
+  }
+  const tokens = value as {
+    access_token?: string;
+    refresh_token?: string;
+    admin_factor_required?: boolean;
+    factor_token?: string;
+  };
+  // Second-factor step required: relay the factor challenge (not a session).
+  if (tokens.admin_factor_required === true && typeof tokens.factor_token === 'string') {
+    return {
+      status: 200,
+      body: { ok: true, admin_factor_required: true, factor_token: tokens.factor_token },
+      cookies: [],
+    };
+  }
+  if (
+    typeof tokens.access_token !== 'string' ||
+    tokens.access_token.length === 0 ||
+    typeof tokens.refresh_token !== 'string' ||
+    tokens.refresh_token.length === 0
+  ) {
+    return { status: 502, body: { code: 'UPSTREAM' }, cookies: [] };
+  }
+  // Validate the access token against the backend before trusting it.
+  const me = await call(deps, '/api/v1/me', {
+    headers: { authorization: `Bearer ${tokens.access_token}` },
+  }).catch(() => null);
+  if (!me || !me.ok) {
+    return { status: 401, body: { code: 'UNAUTHORIZED' }, cookies: [] };
+  }
+  const exp = decodeExp(tokens.access_token);
+  const now = Math.floor(Date.now() / 1000);
+  if (exp === null || exp <= now) {
+    return { status: 401, body: { code: 'TOKEN_EXPIRED' }, cookies: [] };
+  }
+  const profile = (await me.json().catch(() => ({}))) as { is_admin?: boolean };
+  return {
+    status: 200,
+    body: { ok: true, is_admin: profile.is_admin === true },
+    cookies: [
+      // Cookie never outlives the token.
+      { name: SESSION_COOKIE, value: tokens.access_token, maxAge: exp - now },
+      { name: REFRESH_COOKIE, value: tokens.refresh_token, maxAge: REFRESH_COOKIE_AGE },
+    ],
+  };
+}
+
+export async function sessionLogout(
+  deps: BffDeps,
+  refreshToken: string | null,
+): Promise<SessionOutcome> {
+  let revoked = false;
+  if (refreshToken) {
+    const r = await call(deps, '/api/v1/auth/logout', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    }).catch(() => null);
+    revoked = r?.ok === true;
+  }
+  // Access tokens are stateless: any already-issued JWT stays valid until its
+  // own exp — revocation stops refresh rotation, not in-flight tokens.
+  return {
+    status: 200,
+    body: { ok: true, session_revoked: revoked },
+    cookies: [
+      { name: SESSION_COOKIE, value: '', maxAge: 0 },
+      { name: REFRESH_COOKIE, value: '', maxAge: 0 },
+    ],
+  };
+}
+
+export interface ProxyArgs {
+  method: string;
+  path: string[];
+  search: string;
+  token?: string;
+  origin: string | null;
+  host: string | null;
+  csrf: string | null;
+  contentLength: number;
+  contentType: string;
+  body?: string;
+}
+
+export interface ProxyResult {
+  status: number;
+  contentType: string;
+  body: string;
+}
+
+function sameOrigin(origin: string | null, host: string | null): boolean {
+  if (!origin || !host) return origin === null; // no Origin header → non-browser; allow with x-csrf
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyResult> {
+  const safe = args.method === 'GET' || args.method === 'HEAD';
+  if (!safe) {
+    // Layered CSRF: SameSite=Lax cookie + same-origin Origin header + marker.
+    if (!sameOrigin(args.origin, args.host) || args.csrf !== '1') {
+      return { status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'CSRF' }) };
+    }
+    if (args.contentLength > MAX_BODY_BYTES) {
+      return { status: 413, contentType: 'application/json', body: JSON.stringify({ code: 'TOO_LARGE' }) };
+    }
+  }
+  const headers: Record<string, string> = {};
+  if (args.contentType) headers['content-type'] = args.contentType;
+  if (args.token) headers.authorization = `Bearer ${args.token}`;
+  const upstream = await call(deps, `/${args.path.join('/')}${args.search}`, {
+    method: args.method,
+    headers,
+    body: safe ? undefined : args.body,
+  }).catch(() => null);
+  if (!upstream) {
+    return { status: 502, contentType: 'application/json', body: JSON.stringify({ code: 'UPSTREAM' }) };
+  }
+  return {
+    status: upstream.status,
+    contentType: upstream.headers.get('content-type') ?? 'application/json',
+    body: await upstream.text(),
+  };
+}

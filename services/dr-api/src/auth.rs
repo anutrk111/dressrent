@@ -252,3 +252,21 @@ pub async fn me(
     })
     .into_response()
 }
+
+#[utoipa::path(post, path = "/api/v1/auth/logout", request_body = RefreshRequest,
+    responses((status = 200), (status = 400, body = ApiError)))]
+/// Revoke the refresh session for the presented token (logout).
+/// Stateless access JWTs already issued stay valid until expiry — revocation
+/// stops future refresh rotations only.
+pub async fn logout(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    Json(body): Json<RefreshRequest>,
+) -> Response {
+    match identity::revoke_refresh(&state.pool, &body.refresh_token).await {
+        Ok(revoked) => {
+            Json(serde_json::json!({"revoked":revoked,"request_id":id.0})).into_response()
+        }
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}

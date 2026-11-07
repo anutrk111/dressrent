@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  bffProxy,
+  decodeExp,
+  sessionLogin,
+  sessionLogout,
+} from '../src/bff.ts';
+
+const API = 'http://api.test';
+const NOW = Math.floor(Date.now() / 1000);
+const tok = (exp) =>
+  `h.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.s`;
+
+// Fetch stub: handlers keyed on "METHOD /path".
+const stubFetch = (handlers, log = []) => async (url, init = {}) => {
+  const u = new URL(url);
+  const key = `${init.method ?? 'GET'} ${u.pathname}`;
+  log.push({ key, search: u.search, headers: init.headers, body: init.body });
+  const h = handlers[key];
+  if (!h) return new Response('{}', { status: 404 });
+  return typeof h === 'function' ? h(init) : new Response(JSON.stringify(h.body ?? {}), { status: h.status ?? 200, headers: { 'content-type': 'application/json' } });
+};
+
+test('decodeExp: valid/expired/invalid', () => {
+  assert.equal(decodeExp(tok(NOW + 100)), NOW + 100);
+  assert.equal(decodeExp('garbage'), null);
+  assert.equal(decodeExp(`h.${Buffer.from('{"exp":"x"}').toString('base64url')}.s`), null);
+});
+
+test('login: server-side OTP exchange sets cookies, never returns tokens', async () => {
+  const log = [];
+  const deps = { apiUrl: API, fetchImpl: stubFetch({
+    'POST /api/v1/auth/otp/verify': { body: { access_token: tok(NOW + 900), refresh_token: 'rt' } },
+    'GET /api/v1/me': { body: { is_admin: false } },
+  }, log) };
+  const r = await sessionLogin(deps, { challenge_id: 'c1', code: '123456' });
+  assert.equal(r.status, 200);
+  assert.equal(r.cookies.length, 2);
+  const session = r.cookies.find((c) => c.name === 'dr_session');
+  assert.ok(session.value.startsWith('h.'));
+  assert.ok(session.maxAge > 0 && session.maxAge <= 900); // cookie never outlives token
+  assert.equal(JSON.stringify(r.body).includes('h.'), false); // no token in body
+  assert.equal(log[0].key, 'POST /api/v1/auth/otp/verify');   // exchange ran server-side
+});
+
+test('login: admin-factor challenge relays factor_token, no cookies', async () => {
+  const deps = { apiUrl: API, fetchImpl: stubFetch({
+    'POST /api/v1/auth/otp/verify': { body: { admin_factor_required: true, factor_token: 'fx' } },
+  }) };
+  const r = await sessionLogin(deps, { challenge_id: 'c1', code: '123456' });
+  assert.equal(r.body.factor_token, 'fx');
+  assert.equal(r.cookies.length, 0);
+});
+
+test('login: bad OTP propagates 401 with no cookies', async () => {
+  const deps = { apiUrl: API, fetchImpl: stubFetch({
+    'POST /api/v1/auth/otp/verify': { status: 401, body: { code: 'OTP_INVALID' } },
+  }) };
+  const r = await sessionLogin(deps, { challenge_id: 'c', code: 'bad' });
+  assert.equal(r.status, 401);
+  assert.equal(r.cookies.length, 0);
+});
+
+test('login: expired access token from backend rejected (token validation)', async () => {
+  const deps = { apiUrl: API, fetchImpl: stubFetch({
+    'POST /api/v1/auth/admin-factor': { body: { access_token: tok(NOW - 5), refresh_token: 'rt' } },
+    'GET /api/v1/me': { body: { is_admin: true } },
+  }) };
+  const r = await sessionLogin(deps, { factor_token: 'f', pin: '0000' });
+  assert.equal(r.status, 401);
+  assert.equal(r.body.code, 'TOKEN_EXPIRED');
+  assert.equal(r.cookies.length, 0);
+});
+
+test('login: backend-issued token that /me rejects gets no cookie', async () => {
+  const deps = { apiUrl: API, fetchImpl: stubFetch({
+    'POST /api/v1/auth/otp/verify': { body: { access_token: tok(NOW + 900), refresh_token: 'rt' } },
+    'GET /api/v1/me': { status: 401, body: { code: 'UNAUTHORIZED' } },
+  }) };
+  const r = await sessionLogin(deps, { challenge_id: 'c', code: '1' });
+  assert.equal(r.status, 401);
+  assert.equal(r.cookies.length, 0);
+});
+
+test('logout: revokes refresh session and clears both cookies', async () => {
+  const log = [];
+  const deps = { apiUrl: API, fetchImpl: stubFetch({ 'POST /api/v1/auth/logout': { body: { revoked: true } } }, log) };
+  const r = await sessionLogout(deps, 'rt-value');
+  assert.equal(r.body.session_revoked, true);
+  assert.equal(log[0].body, JSON.stringify({ refresh_token: 'rt-value' }));
+  assert.ok(r.cookies.every((c) => c.maxAge === 0));
+});
+
+test('proxy: GET forwards query params and Bearer token', async () => {
+  const log = [];
+  const deps = { apiUrl: API, fetchImpl: stubFetch({ 'GET /api/v1/slots': { body: { slots: [] } } }, log) };
+  const r = await bffProxy(deps, {
+    method: 'GET', path: ['api', 'v1', 'slots'], search: '?kind=DELIVERY&days=7',
+    token: 'abc', origin: null, host: 'app.test', csrf: null, contentLength: 0, contentType: '',
+  });
+  assert.equal(r.status, 200);
+  assert.equal(log[0].search, '?kind=DELIVERY&days=7');
+  assert.equal(log[0].headers.authorization, 'Bearer abc');
+});
+
+test('proxy: mutation without x-csrf → 403, never forwarded', async () => {
+  const log = [];
+  const deps = { apiUrl: API, fetchImpl: stubFetch({}, log) };
+  const r = await bffProxy(deps, {
+    method: 'POST', path: ['api', 'v1', 'quotes'], search: '', token: 'abc',
+    origin: 'http://app.test', host: 'app.test', csrf: null, contentLength: 5, contentType: 'application/json', body: '{}',
+  });
+  assert.equal(r.status, 403);
+  assert.equal(log.length, 0);
+});
+
+test('proxy: cross-origin mutation → 403 even with x-csrf', async () => {
+  const deps = { apiUrl: API, fetchImpl: stubFetch({}) };
+  const r = await bffProxy(deps, {
+    method: 'POST', path: ['api'], search: '', token: 'abc',
+    origin: 'https://evil.test', host: 'app.test', csrf: '1', contentLength: 5, contentType: 'application/json', body: '{}',
+  });
+  assert.equal(r.status, 403);
+});
+
+test('proxy: same-origin mutation with marker forwards', async () => {
+  const log = [];
+  const deps = { apiUrl: API, fetchImpl: stubFetch({ 'POST /api/v1/quotes': { body: { quote_id: 'q' } } }, log) };
+  const r = await bffProxy(deps, {
+    method: 'POST', path: ['api', 'v1', 'quotes'], search: '', token: 'abc',
+    origin: 'http://app.test', host: 'app.test', csrf: '1', contentLength: 5, contentType: 'application/json', body: '{"x":1}',
+  });
+  assert.equal(r.status, 200);
+  assert.equal(log[0].body, '{"x":1}');
+});
+
+test('proxy: oversized body → 413', async () => {
+  const deps = { apiUrl: API, fetchImpl: stubFetch({}) };
+  const r = await bffProxy(deps, {
+    method: 'POST', path: ['api'], search: '', token: 'abc',
+    origin: 'http://app.test', host: 'app.test', csrf: '1', contentLength: 2_000_000, contentType: 'application/json', body: 'x',
+  });
+  assert.equal(r.status, 413);
+});
+
+test('proxy: upstream failure → 502', async () => {
+  const deps = { apiUrl: API, fetchImpl: async () => { throw new Error('ECONNREFUSED'); } };
+  const r = await bffProxy(deps, {
+    method: 'GET', path: ['healthz'], search: '', token: undefined,
+    origin: null, host: 'app.test', csrf: null, contentLength: 0, contentType: '',
+  });
+  assert.equal(r.status, 502);
+});
