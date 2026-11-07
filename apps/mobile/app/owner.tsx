@@ -14,7 +14,7 @@ const errText = { color: '#a00' } as const;
 type Stage = 'idle' | 'picking' | 'uploading' | 'submitting' | 'submitted';
 
 export default function Owner() {
-  const [token, setTok] = useState(getToken());
+  const [, setTok] = useState(getToken());
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,6 +28,7 @@ export default function Owner() {
   const reset = useCallback(() => {
     void taskRef.current?.cancel();
     taskRef.current = null;
+    setTask(null);
     setDocs([]);
     setPending(null);
     setProgress(0);
@@ -51,7 +52,7 @@ export default function Owner() {
         setError(e instanceof Error ? e.message : 'FAILED');
       }
     } finally {
-      setBusy(false);
+      if (getSessionGeneration() === gen) setBusy(false);
     }
   }, []);
 
@@ -79,9 +80,9 @@ export default function Owner() {
       }
       setPending(p);
       setStage('uploading');
-      const h = startUpload(API, getToken() ?? '', 'IDENTITY_DOCUMENT', p, (s, t) =>
-        setProgress(t > 0 ? s / t : 0),
-      );
+      const h = startUpload(API, getToken() ?? '', 'IDENTITY_DOCUMENT', p, (s, t) => {
+        if (getSessionGeneration() === gen) setProgress(t > 0 ? s / t : 0);
+      });
       taskRef.current = h;
       setTask(h);
       const id = await h.promise; // finalized media id
@@ -115,8 +116,11 @@ export default function Owner() {
       setStage('submitted');
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'SUBMIT_FAILED');
-      setStage('idle');
+      // A stale handler may not move the new account's error/stage.
+      if (getSessionGeneration() === gen) {
+        setError(e instanceof Error ? e.message : 'SUBMIT_FAILED');
+        setStage('idle');
+      }
     }
   }
 

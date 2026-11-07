@@ -13,7 +13,7 @@ const errText = { color: '#a00' } as const;
 const input = { borderWidth: 1, padding: 8 } as const;
 
 export default function Boutique() {
-  const [token, setTok] = useState(getToken());
+  const [, setTok] = useState(getToken());
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState('');
   const [name, setName] = useState('');
@@ -28,6 +28,7 @@ export default function Boutique() {
   const reset = useCallback(() => {
     void taskRef.current?.cancel();
     taskRef.current = null;
+    setTask(null);
     setDocs([]);
     setPending(null);
     setProgress(0);
@@ -52,7 +53,7 @@ export default function Boutique() {
         setError(e instanceof Error ? e.message : 'FAILED');
       }
     } finally {
-      setBusy(false);
+      if (getSessionGeneration() === gen) setBusy(false);
     }
   }, []);
 
@@ -75,9 +76,9 @@ export default function Boutique() {
       assertLiveSession(gen);
       if (!p) return;
       setPending(p);
-      const h = startUpload(API, getToken() ?? '', 'IDENTITY_DOCUMENT', p, (s, t) =>
-        setProgress(t > 0 ? s / t : 0),
-      );
+      const h = startUpload(API, getToken() ?? '', 'IDENTITY_DOCUMENT', p, (s, t) => {
+        if (getSessionGeneration() === gen) setProgress(t > 0 ? s / t : 0);
+      });
       taskRef.current = h;
       setTask(h);
       const id = await h.promise;
@@ -111,7 +112,9 @@ export default function Boutique() {
       setSubmitted(true);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'SUBMIT_FAILED');
+      if (getSessionGeneration() === gen) {
+        setError(e instanceof Error ? e.message : 'SUBMIT_FAILED');
+      }
     }
   }
 

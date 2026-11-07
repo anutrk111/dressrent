@@ -199,3 +199,31 @@ test('workflow guard: assertLiveSession blocks stale work at every phase', async
   await s.signOut();
   assert.throws(() => s.assertLiveSession(gen2), /SESSION_SUPERSEDED/);
 });
+
+test('workflow simulation: account switch stops the attach/submit pipeline', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  await s.signIn(tok(NOW + 600));
+  const gen = s.getSessionGeneration();
+
+  // Mirror the screens' handler order: picker -> guard -> upload ->
+  // guard -> finalize -> guard -> attach -> submit -> guard.
+  const ui: { docs: string[]; stage: string; error: string } = { docs: [], stage: 'idle', error: '' };
+  const attach = (id: string) => {
+    s.assertLiveSession(gen); // the guard the handler calls before setDocs
+    ui.docs.push(id);
+  };
+  const submitComplete = () => {
+    s.assertLiveSession(gen); // the guard after the submit response
+    ui.stage = 'submitted';
+  };
+
+  // Account switch between finalize and attach.
+  await s.signOut();
+  await s.signIn(tok(NOW + 900));
+
+  assert.throws(() => attach('media-1'), /SESSION_SUPERSEDED/);
+  assert.throws(() => submitComplete(), /SESSION_SUPERSEDED/);
+  assert.deepEqual(ui, { docs: [], stage: 'idle', error: '' },
+    'no stale media attached and no UI mutation after the switch');
+});
