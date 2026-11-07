@@ -85,6 +85,27 @@ async fn cr2b_resubmit_rejects_wrong_class_short_checklist_and_foreign(pool: PgP
     let _ = partner;
 }
 
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_duplicate_evidence_id_cannot_fill_two_slots(pool: PgPool) {
+    let (_p, user, application) = seed_listing_needs_info(&pool).await;
+    let need: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((c.measurement_rules->>'required_photos')::bigint,0) FROM listing_applications a JOIN categories c ON c.id=a.category_id WHERE a.id=$1",
+    )
+    .bind(application)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let ev = media_asset(&pool, user, "EVIDENCE", "FINALIZED").await;
+    // Fill the required count with the same id repeated — must not pass.
+    let dup = vec![ev; need.max(1) as usize];
+    assert!(
+        catalog::resubmit_evidence(&pool, application, user, &dup)
+            .await
+            .is_err(),
+        "repeated media id must not satisfy the required-photo count"
+    );
+}
+
 /// Listing application in NEEDS_INFORMATION state.
 async fn seed_listing_needs_info(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     let user = common::user(pool).await;
