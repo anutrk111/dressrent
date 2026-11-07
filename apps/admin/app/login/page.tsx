@@ -21,6 +21,7 @@ export default function Login() {
   async function finish(access: string) {
     const profile = await getMe(API, access);
     if (!profile.is_admin && !profile.permissions.length) throw new Error('FORBIDDEN');
+    setToken(access);
     setMe(profile);
   }
 
