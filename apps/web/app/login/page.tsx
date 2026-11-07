@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { adminFactor, getMe, requestOtp, verifyOtp } from '@dressrent/api-client';
+import { BFF, signIn, signOut } from '../../lib/session';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
 
@@ -23,7 +24,7 @@ export default function Login() {
       <h1>Sign in</h1>
       {me ? (
         <section>
-          <p>Signed in as {me.mobile}</p>
+          <p>Signed in as {me.mobile} <button onClick={() => void signOut().then(() => setMe(null))}>Sign out</button></p>
           <p>Capabilities: {me.permissions.length ? me.permissions.join(', ') : 'customer'}</p>
         </section>
       ) : (
@@ -36,7 +37,7 @@ export default function Login() {
               <button onClick={() => void run(async () => {
                 const tokens = await verifyOtp(API, challenge, code);
                 if (tokens.admin_factor_required && tokens.factor_token) { setFactor(tokens.factor_token); return; }
-                setMe(await getMe(API, tokens.access_token));
+                await signIn(tokens.access_token); setMe(await getMe(BFF, ''));
               })}>Verify</button>
             </>
           ) : null}
@@ -45,7 +46,7 @@ export default function Login() {
               <label>Admin PIN<input type="password" value={pin} onChange={(e) => setPin(e.target.value)} /></label>
               <button onClick={() => void run(async () => {
                 const tokens = await adminFactor(API, factor, pin);
-                setMe(await getMe(API, tokens.access_token));
+                await signIn(tokens.access_token); setMe(await getMe(BFF, ''));
               })}>Continue</button>
             </>
           ) : null}

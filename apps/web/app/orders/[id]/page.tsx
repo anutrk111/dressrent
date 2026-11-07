@@ -2,26 +2,27 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { cancelItem, getOrder } from '@dressrent/api-client';
+import { cancelItem, getMe, getOrder } from '@dressrent/api-client';
 import type { OrderView } from '@dressrent/api-client';
-import { API, day, getToken, paise } from '../../../lib/session';
+import { BFF, day, paise } from '../../../lib/session';
 
 export default function OrderPage() {
   const { id } = useParams<{ id: string }>();
-  const token = getToken();
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [order, setOrder] = useState<OrderView | null>(null);
   const [error, setError] = useState('');
 
+  useEffect(() => { void getMe(BFF, '').then(() => setSignedIn(true)).catch(() => setSignedIn(false)); }, []);
   const load = useCallback(() => {
-    if (!token) { setError('SIGN_IN_REQUIRED'); return; }
-    void getOrder(API, token, id).then(setOrder).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
-  }, [id, token]);
+    if (signedIn !== true) { setError('SIGN_IN_REQUIRED'); return; }
+    void getOrder(BFF, '', id).then(setOrder).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
+  }, [id, signedIn]);
   useEffect(load, [load]);
 
   async function cancel(item: string) {
     setError('');
     try {
-      await cancelItem(API, token ?? '', item);
+      await cancelItem(BFF, '', item);
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'FAILED');

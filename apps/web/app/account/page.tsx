@@ -1,30 +1,33 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { myOrders } from '@dressrent/api-client';
+import { getMe, myOrders } from '@dressrent/api-client';
 import type { MyOrder } from '@dressrent/api-client';
-import { API, day, getToken, setToken } from '../../lib/session';
+import { BFF, day, signOut } from '../../lib/session';
 
 export default function Account() {
-  const token = getToken();
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [orders, setOrders] = useState<MyOrder[] | null>(null);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    void getMe(BFF, '').then(() => setSignedIn(true)).catch(() => setSignedIn(false));
+  }, []);
   const load = useCallback(() => {
-    if (!token) { setError('SIGN_IN_REQUIRED'); return; }
-    void myOrders(API, token).then((r) => setOrders(r.orders)).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
-  }, [token]);
+    if (signedIn !== true) { setError('SIGN_IN_REQUIRED'); return; }
+    void myOrders(BFF, '').then((r) => setOrders(r.orders)).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
+  }, [signedIn]);
   useEffect(load, [load]);
 
   return (
     <main style={{ padding: 24, maxWidth: 640, margin: '0 auto' }}>
       <p><Link href="/">← Catalog</Link></p>
       <h1>My orders</h1>
-      {!token ? (
+      {signedIn === false ? (
         <p><Link href="/login">Sign in</Link> to see your orders.</p>
-      ) : (
-        <p><button onClick={() => { setToken(null); location.reload(); }}>Sign out</button></p>
-      )}
+      ) : signedIn ? (
+        <p><button onClick={() => void signOut().then(() => location.reload())}>Sign out</button></p>
+      ) : null}
       {orders ? (
         orders.length === 0 ? <p>No orders yet.</p> : (
           <ul style={{ display: 'grid', gap: 12, padding: 0, listStyle: 'none' }}>
@@ -37,7 +40,7 @@ export default function Account() {
           </ul>
         )
       ) : null}
-      {error && token ? <p role="alert">Error: {error}</p> : null}
+      {error && signedIn ? <p role="alert">Error: {error}</p> : null}
     </main>
   );
 }

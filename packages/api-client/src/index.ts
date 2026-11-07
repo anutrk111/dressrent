@@ -8,7 +8,10 @@ export type MemberResponse = components['schemas']['MemberResponse'];
 async function post<T>(baseUrl: string, path: string, body: unknown, token?: string): Promise<T> {
   const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {})
+    },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(5000)
   });
@@ -72,7 +75,12 @@ export interface MyOrder { order_id: string; order_ref: string; state: string; i
 async function req<T>(baseUrl: string, method: string, path: string, token?: string, body?: unknown): Promise<T> {
   const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
     method,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      // BFF proxy (relative baseUrl) requires the CSRF marker on mutations.
+      ...(baseUrl.startsWith('/') && method !== 'GET' && method !== 'HEAD' ? { 'x-csrf': '1' } : {})
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
     cache: 'no-store'
