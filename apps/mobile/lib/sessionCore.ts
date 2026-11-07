@@ -138,18 +138,19 @@ export class SessionStore {
     return this.hydrating;
   }
 
-  /** Persist first (queued), then commit. Throws on storage failure. */
+  /** Persist first (queued), then commit — only if this intent is still the
+   *  latest. The intent's version is captured at call time, so a logout or
+   *  newer sign-in issued before the op runs (or mid-write) supersedes it:
+   *  superseded intents never write, never commit, never restore. */
   signIn(token: string): Promise<void> {
     const exp = decodeExp(token);
     if (exp === null) return Promise.reject(new Error('TOKEN_INVALID'));
     if (exp <= this.now()) return Promise.reject(new Error('TOKEN_EXPIRED'));
+    const version = ++this.generation;
     return this.enqueue(async () => {
-      const startGen = this.generation;
+      if (this.generation !== version) return; // superseded before the write
       await this.store.setItemAsync(this.key, token); // throws → no state change
-      // A signOut/newer signIn issued while this write was in flight wins:
-      // the write completed but its commit is discarded.
-      if (this.generation !== startGen) return;
-      this.generation += 1;
+      if (this.generation !== version) return; // superseded while writing
       this.token = token;
       this.notify();
     });
@@ -157,7 +158,7 @@ export class SessionStore {
 
   /** Clear local auth immediately, then queue the persistence delete. */
   signOut(): Promise<void> {
-    this.generation += 1;
+    this.generation += 1; // invalidates every earlier intent
     this.token = null;
     this.notify();
     return this.enqueue(() => this.store.deleteItemAsync(this.key));

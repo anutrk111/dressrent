@@ -67,18 +67,28 @@ test('expired-entry cleanup cannot delete a newer session write', async () => {
   void pending;
 });
 
-test('pending login cannot resurrect credentials after logout', async () => {
+test('signIn issued then signOut before op runs: nothing persists or restores', async () => {
+  const { m, store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  const a = s.signIn(tok(NOW + 600));
+  const b = s.signOut();
+  await Promise.all([a, b]);
+  assert.equal(s.getToken(), null);
+  assert.equal(m.has('dr_access_token'), false);
+});
+
+test('in-flight write superseded by logout never commits', async () => {
   const { m, store } = mem();
   let releaseWrite!: () => void;
   store.setItemAsync = () => new Promise<void>((r) => { releaseWrite = r; });
   const s = new SessionStore(store, () => NOW);
   const sign = s.signIn(tok(NOW + 600));  // write still in flight
-  await new Promise((r) => setImmediate(r)); // let the queued write start
+  await new Promise((r) => setImmediate(r)); // op starts, write pending
   const out = s.signOut();                // logout clears local auth immediately
-  assert.equal(s.getToken(), null);       // cleared before write resolves
+  assert.equal(s.getToken(), null);
   releaseWrite();
   await Promise.all([sign, out]);
-  assert.equal(s.getToken(), null);       // superseded write was discarded
+  assert.equal(s.getToken(), null);       // superseded commit discarded
   assert.equal(m.has('dr_access_token'), false); // delete ran after the write
 });
 

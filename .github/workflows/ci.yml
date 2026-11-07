@@ -51,6 +51,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r lint && pnpm -r typecheck
       - run: pnpm --filter @dressrent/api-client test
+      - run: pnpm --filter @dressrent/mobile test
       - run: bash scripts/openapi-check.sh
       - run: pnpm --filter @dressrent/web build && pnpm --filter @dressrent/admin build
       - run: pnpm --filter @dressrent/mobile exec expo export --platform android --output-dir dist-android
