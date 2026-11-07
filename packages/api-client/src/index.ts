@@ -141,3 +141,4 @@ export const myTasks = (b: string, t: string) => req<{ tasks: MyTask[] }>(b, 'GE
 export const myPartner = (b: string, t: string) => req<{ partner: Record<string, unknown> }>(b, 'GET', '/api/v1/me/partner', t);
 export const completeTask = (b: string, t: string, id: string, toCustody: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/staff-tasks/${id}/complete`, t, { to_custody: toCustody });
+export * from './bff';

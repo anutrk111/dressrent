@@ -199,3 +199,16 @@ pub async fn rotate_refresh(pool: &PgPool, token: &str) -> Result<Session, Ident
         refresh_token: new_token,
     })
 }
+
+/// Revoke the refresh session matching this token (logout). Returns true
+/// when a live session was revoked.
+pub async fn revoke_refresh(pool: &PgPool, refresh_token: &str) -> Result<bool, sqlx::Error> {
+    let n = sqlx::query(
+        "UPDATE sessions SET revoked_at=now() WHERE refresh_hash=$1 AND revoked_at IS NULL",
+    )
+    .bind(&crate::crypto::sha256(refresh_token.as_bytes())[..])
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n > 0)
+}

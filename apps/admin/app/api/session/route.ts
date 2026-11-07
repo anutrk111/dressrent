@@ -1,32 +1,49 @@
 import { cookies } from 'next/headers';
+import {
+  REFRESH_COOKIE,
+  SESSION_COOKIE,
+  sessionLogin,
+  sessionLogout,
+} from '@dressrent/api-client';
 
-// BFF session cookie: holds the access token where client JS cannot read it.
-// SameSite=Lax blocks cross-site sends on the mutation methods we care about;
-// proxy mutations additionally require an x-csrf header (see api/bff route).
-const COOKIE = 'dr_session';
-const MAX_AGE = 900; // match the 15-minute access-token TTL
+const API = process.env.API_URL ?? 'http://127.0.0.1:8787';
+const SECURE = process.env.NODE_ENV === 'production';
+const OPTS = { httpOnly: true, sameSite: 'lax' as const, secure: SECURE, path: '/' };
 
+// POST /api/session — server-side credential exchange: accepts the OTP
+// challenge+code or admin factor+pin, exchanges them with the backend,
+// validates the resulting token, and stores it in httpOnly cookies. The
+// access token never reaches browser JavaScript.
 export async function POST(req: Request) {
-  let access: unknown;
+  let body: unknown;
   try {
-    access = (await req.json()).access_token;
+    body = await req.json();
   } catch {
     return Response.json({ code: 'BAD_REQUEST' }, { status: 400 });
   }
-  if (typeof access !== 'string' || access.length < 10) {
-    return Response.json({ code: 'BAD_REQUEST' }, { status: 400 });
+  const b = body as Record<string, unknown>;
+  const creds =
+    typeof b.challenge_id === 'string' && typeof b.code === 'string'
+      ? { challenge_id: b.challenge_id, code: b.code }
+      : typeof b.factor_token === 'string' && typeof b.pin === 'string'
+        ? { factor_token: b.factor_token, pin: b.pin }
+        : null;
+  if (!creds) return Response.json({ code: 'BAD_REQUEST' }, { status: 400 });
+  const result = await sessionLogin({ apiUrl: API }, creds);
+  const jar = await cookies();
+  for (const c of result.cookies) {
+    jar.set(c.name, c.value, { ...OPTS, maxAge: c.maxAge });
   }
-  (await cookies()).set(COOKIE, access, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: MAX_AGE,
-  });
-  return Response.json({ ok: true });
+  return Response.json(result.body, { status: result.status });
 }
 
+// DELETE /api/session — revoke the refresh session server-side, then clear
+// both cookies. Stateless access JWTs stay valid until their own expiry.
 export async function DELETE() {
-  (await cookies()).delete(COOKIE);
-  return Response.json({ ok: true });
+  const jar = await cookies();
+  const refresh = jar.get(REFRESH_COOKIE)?.value ?? null;
+  const result = await sessionLogout({ apiUrl: API }, refresh);
+  jar.delete(SESSION_COOKIE);
+  jar.delete(REFRESH_COOKIE);
+  return Response.json(result.body, { status: result.status });
 }
