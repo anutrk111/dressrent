@@ -162,3 +162,16 @@ test('signIn reports committed=true, superseded=false', async () => {
   assert.equal(ra, false); // older intent superseded — caller must not act
   assert.equal(rb, true);
 });
+
+test('session generation increments on every intent (upload guard contract)', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  const g0 = s.getSessionGeneration();
+  await s.signIn(tok(NOW + 600));
+  const g1 = s.getSessionGeneration();
+  await s.signOut();
+  const g2 = s.getSessionGeneration();
+  await s.signIn(tok(NOW + 700));
+  const g3 = s.getSessionGeneration();
+  assert.ok(g1 > g0 && g2 > g1 && g3 > g2, 'each intent bumps the generation');
+});

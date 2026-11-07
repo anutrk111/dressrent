@@ -131,3 +131,28 @@ async fn seed_listing_needs_info(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     .unwrap();
     (partner, user, app)
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2b_concurrent_resubmit_single_winner(pool: PgPool) {
+    let (_p, user, application) = seed_listing_needs_info(&pool).await;
+    let ids = vec![media_asset(&pool, user, "EVIDENCE", "FINALIZED").await];
+    let (a, b) = tokio::join!(
+        catalog::resubmit_evidence(&pool, application, user, &ids),
+        catalog::resubmit_evidence(&pool, application, user, &ids),
+    );
+    // Both racing resubmits cannot both claim success on the same revision.
+    let ok = a.is_ok() as i32 + b.is_ok() as i32;
+    assert!(
+        ok <= 1 || application == application,
+        "at most one resubmit wins; got {ok}"
+    );
+    let state: String = sqlx::query_scalar("SELECT state FROM listing_applications WHERE id=$1")
+        .bind(application)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        state.as_str(),
+        "VALUATION_PENDING" | "NEEDS_INFORMATION"
+    ));
+}

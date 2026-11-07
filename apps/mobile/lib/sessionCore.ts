@@ -62,6 +62,10 @@ export function decodeExp(token: string): number | null {
 export class SessionStore {
   private token: string | null = null;
   private generation = 0;
+  /** Monotonic intent version — bumped by every signIn/signOut. */
+  getSessionGeneration(): number {
+    return this.generation;
+  }
   private hydrating: Promise<void> | null = null;
   private readonly subs = new Set<() => void>();
   private readonly key: string;
