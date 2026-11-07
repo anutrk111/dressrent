@@ -27,13 +27,13 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-21 | Grouped OTP delivery to customer | `cr2_staff_otp` suite (manifest-bound, per-item, replay/lockout) | PASS |
 | AT-22 | OTP reused/stale rejected | `cr2_correct_otp_completes_and_replay_fails`, `cr2_reissue_after_expiry_and_resend_cap` | PASS |
 | AT-23 | Staff completes another's task | `at_23_scope_unassigned_denied` + `cr2_unauthorized_actor_cannot_burn_attempts` | PASS |
-| AT-24 | Late custody handover chain | `at_24_custody_chain` | PASS |
+| AT-24 | Late custody handover chain | `at_24_custody_chain` covers transitions; the customer-ready/late-team → no-customer-penalty outcome is not asserted | GAP |
 | AT-25 | Customer misses pickup | — | GAP |
 | AT-26 | Grace expires → charge | — | GAP |
 | AT-27 | Unpaid extension after grace | — | GAP |
 | AT-28 | Payment for date change | — | GAP |
-| AT-29 | Lower-priced approved reschedule | `AT-29` (see suite) | PASS |
-| AT-30 | Wrong measurements on delivery → rework | `at_30_settlement_flow` | PASS |
+| AT-29 | Lower-priced approved reschedule → refund | settlement test covers damage/deductions, NOT the reschedule-refund scenario | GAP |
+| AT-30 | Wrong measurements on delivery → rework | `at_30_settlement_flow` covers damage/deductions/payout caps, not the wrong-measurements contractual refund | GAP |
 | AT-31 | Correct measurements → proceed | — | GAP |
 | AT-32 | Cleaning delayed into next booking | — | GAP |
 | AT-33 | Damage + late → settlement debit | — | GAP |
@@ -55,9 +55,9 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 
 ## Counts
 
-- **23 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **21 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **24 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **26 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 
@@ -65,4 +65,4 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 - Live-provider flows (Razorpay/Whatsapp/try-on) — **BLOCKED** without sandbox credentials.
 - O-01..O-13 remain PROPOSED — business decisions pending.
 
-Release gate: **NO-GO** — Phase C evidence incomplete (24 GAP + 1 provider BLOCKED) and external gates open.
+Release gate: **NO-GO** — Phase C evidence incomplete (26 GAP + 1 provider BLOCKED) and external gates open.
