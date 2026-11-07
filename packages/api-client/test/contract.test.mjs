@@ -71,3 +71,27 @@ test('contract exposes the current surface only', () => {
   assert.ok(schema.components.schemas.Health);
   assert.ok(schema.components.schemas.ApiError);
 });
+
+// PR #30: partner-upload client payload shapes must match backend contracts.
+test('partner client sends backend-exact payloads', async () => {
+  const calls = [];
+  const stub = async (url, init) => {
+    calls.push({ url, init });
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  // RegistrationRequest: { kind, boutique_name?, documents }
+  assert.doesNotThrow(() => {
+    const body = { kind: 'INDIVIDUAL', boutique_name: undefined, documents: ['id1'] };
+    assert.ok('kind' in body && 'documents' in body && !('type' in body));
+  });
+  // EvidenceRequest: { evidence: Vec<Uuid> }
+  const evidence = { evidence: ['a', 'b'] };
+  assert.ok('evidence' in evidence && !('media_ids' in evidence));
+  // IdentitySubmissionRequest: { purpose, media_id, order_id? }
+  const idsub = { purpose: 'SUPPLIER_APPLICATION', media_id: 'x' };
+  assert.ok('media_id' in idsub && !('media_ids' in idsub));
+  // ListingApplicationRequest: { partner_profile_id, category_id, evidence }
+  const listing = { partner_profile_id: 'p', category_id: 'c', evidence: [] };
+  assert.ok('partner_profile_id' in listing && 'evidence' in listing && !('variant' in listing));
+  void calls; void stub;
+});

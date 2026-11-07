@@ -153,16 +153,16 @@ export const createUploadIntent = (b: string, t: string, purpose: string, mime: 
   req<UploadIntentResult>(b, 'POST', '/api/v1/media/upload-intents', t, { purpose, declared_mime: mime, size_bytes: sizeBytes });
 export const finalizeMedia = (b: string, t: string, id: string) =>
   req<{ media_id: string; state: string }>(b, 'POST', `/api/v1/media/${id}/finalize`, t, {});
-export const createPartnerApplication = (b: string, t: string, body: { type: 'INDIVIDUAL' | 'BOUTIQUE'; boutique_name?: string; documents?: string[] }) =>
+export const createPartnerApplication = (b: string, t: string, body: { kind: 'INDIVIDUAL' | 'BOUTIQUE'; boutique_name?: string; documents: string[] }) =>
   req<{ application_id: string }>(b, 'POST', '/api/v1/partner-applications', t, body);
-export const createListingApplication = (b: string, t: string, body: { category_id: string; variant?: Record<string, unknown>; evidence_media_ids?: string[] }) =>
+export const createListingApplication = (b: string, t: string, body: { partner_profile_id: string; category_id: string; evidence: string[] }) =>
   req<{ application_id: string }>(b, 'POST', '/api/v1/listing-applications', t, body);
 export const submitEvidence = (b: string, t: string, application: string, mediaIds: string[]) =>
-  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${application}/evidence`, t, { media_ids: mediaIds });
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${application}/evidence`, t, { evidence: mediaIds });
 export const acceptOffer = (b: string, t: string, offer: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/offers/${offer}/acceptances`, t, {});
-export const submitIdentity = (b: string, t: string, mediaIds: string[], purpose = 'SUPPLIER') =>
-  req<Record<string, unknown>>(b, 'POST', '/api/v1/me/identity-submissions', t, { media_ids: mediaIds, purpose });
+export const submitIdentity = (b: string, t: string, mediaId: string, purpose: 'SUPPLIER_APPLICATION' | 'CUSTOMER_BOOKING', orderId?: string) =>
+  req<Record<string, unknown>>(b, 'POST', '/api/v1/me/identity-submissions', t, { purpose, media_id: mediaId, ...(orderId ? { order_id: orderId } : {}) });
 
 // Full upload: intent -> PUT bytes to signed URL -> finalize. Returns the
 // finalized media id; caller must still attach it to an application.

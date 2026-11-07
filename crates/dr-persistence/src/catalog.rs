@@ -28,7 +28,11 @@ async fn media_owned_finalized(
     ids: &[Uuid],
     classifications: &[&str],
 ) -> Result<(), CatalogError> {
+    let mut seen = std::collections::HashSet::new();
     for m in ids {
+        if !seen.insert(*m) {
+            return Err(CatalogError::Validation); // repeated id cannot fill two slots
+        }
         let ok: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=$1 AND owner_user_id=$2 AND classification = ANY($3) AND state='FINALIZED')",
         )
