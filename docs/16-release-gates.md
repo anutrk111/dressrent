@@ -5,9 +5,9 @@ its current state, required evidence and specific blocker.
 
 | Gate | Status | Required evidence | Blocker |
 | --- | --- | --- | --- |
-| Financial correctness | PARTIAL | AT-10/11/12/13/16/17/29/30/33/36/37/46/47 workflow tests; refund/payout/settlement idempotency; ledger balance | 9 financial ATs still GAP (AT-14/15/29/30/33/35/37/40/44) |
+| Financial correctness | PARTIAL | AT-10/11/12/13/16/17/29/30/33/36/37/46/47 workflow tests; refund/payout/settlement idempotency; ledger balance | 10 financial ATs still GAP (AT-29/30/33/35/37/38/39/40/44/46-deposit-side) |
 | Access control & abuse | PARTIAL | AT-03/18/23/48 scope tests; revoked/unrelated rejection; OTP custody | AT-19/20/25/26/27/38 untested |
-| Inventory & operational | PARTIAL | AT-04/05/06/07/08/09/10/16/24/45 capacity/occupancy/state | AT-07/14/15/25-28/31/32/34 untested |
+| Inventory & operational | PARTIAL | AT-04/05/06/07/08/09/10/16/24/45 capacity/occupancy/state | AT-07/14-requote/19/20/25-28/31/32/34 untested |
 | Backup/restore | NOT-VERIFIED | AT-44 disposable-environment restore drill: bookings, ledger, pending commands, idempotency, audit, FK integrity | Mechanism proven (pg_dump/pg_restore + FK integrity on users/sessions/cities); financial fixture coverage pending — partially tested |
 | Native device validation | BLOCKED | EAS dev-build install on physical Android/iOS: Keychain/Keystore session, native upload, OTP custody, logout/account-switch | No device + no store/EAS account |
 | External providers | BLOCKED | Razorpay capture/refund, WhatsApp send/deliver, UPI payout, try-on render — sandbox credentials + webhooks | No provider credentials |

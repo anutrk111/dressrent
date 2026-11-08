@@ -145,7 +145,70 @@ async fn at15_multi_item_single_payment_atomic(pool: PgPool) {
             "item {it} must have RENT and DEPOSIT allocations"
         );
     }
+    // Independent occupied ranges per item (its own rental window).
+    let ranges: Vec<String> = sqlx::query_scalar(
+        "SELECT occupied_range::text FROM order_items WHERE id=ANY($1) ORDER BY id",
+    )
+    .bind(&items)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ranges.len(), 2, "each item has its own occupied range");
     let _ = who;
+}
+
+/// AT-15 atomicity: a fault on the second item's reservation must roll
+/// back the entire checkout — no partial occupancy, capacity or payment.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at15_second_item_fault_rolls_back_checkout(pool: PgPool) {
+    let who = common::user(&pool).await;
+    let (u1, u2) = (common::unit(&pool).await, common::unit(&pool).await);
+    let d = common::slot(&pool, "DELIVERY", 5).await;
+    let occ0: i64 = sqlx::query_scalar("SELECT count(*) FROM unit_occupancy WHERE state='HELD'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    // Fault on the SECOND item's unit_occupancy insert — a trigger that
+    // fails on the unit_id of the second item.
+    sqlx::query(
+        &format!("CREATE OR REPLACE FUNCTION at15_fault() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.unit_id='{u2}' THEN RAISE EXCEPTION 'at15_second_item_fault'; END IF; RETURN NEW; END; $f$"),
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("CREATE TRIGGER at15_fault BEFORE INSERT ON unit_occupancy FOR EACH ROW EXECUTE FUNCTION at15_fault()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = common::checkout_for(
+        &pool,
+        who,
+        &[
+            common::item(u1, "2026-11-10", "2026-11-12", Some((d, "v1")), None),
+            common::item(u2, "2026-11-10", "2026-11-12", Some((d, "v2")), None),
+        ],
+    )
+    .await;
+    assert!(r.is_err(), "second-item fault must fail the whole checkout");
+    // Nothing partial survived: no held occupancy beyond baseline.
+    sqlx::query("DROP TRIGGER IF EXISTS at15_fault ON unit_occupancy")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DROP FUNCTION IF EXISTS at15_fault")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let occ1: i64 = sqlx::query_scalar("SELECT count(*) FROM unit_occupancy WHERE state='HELD'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(occ1, occ0, "atomic rollback: no partial occupancy left");
+    let payments: i64 = sqlx::query_scalar("SELECT count(*) FROM payments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(payments, 0, "no payment on rolled-back checkout");
 }
 
 /// AT-14: a pre-payment item that becomes unavailable cannot produce a
