@@ -40,7 +40,7 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-34 | Admin changes rules → recompute | — | GAP |
 | AT-35 | Customer returns one item early | — | GAP |
 | AT-36 | UPI payout response lost → reconcile once | `at_36_lost_payout_response_reconciles_once` | PASS |
-| AT-37 | Customer cancellation refund | `cr2_finance::at37_cancel_item_reserves_refund_once` — cancel_item reserves component refunds under one refund-cancel:{item} ref; refunded total = item's paid allocation; retry rejected, no new refund | PASS |
+| AT-37 | Customer cancellation refund | `cr2_finance::at37_cancel_item_reserves_refund_once` — item CANCELLED, full paid amount refunded, retry rejected; BUT no CANCELLATION_FEE/owner-share is computed (refund path verified, earned-charge policy not implemented — O-decision pending) | GAP |
 | AT-38 | Non-return after prior → block | — | GAP |
 | AT-39 | Lost clothing liability | — | GAP |
 | AT-40 | Repair cost below threshold | — | GAP |
@@ -55,9 +55,9 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 
 ## Counts
 
-- **28 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **27 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **19 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **20 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 
@@ -65,4 +65,4 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 - Live-provider flows (Razorpay/Whatsapp/try-on) — **BLOCKED** without sandbox credentials.
 - O-01..O-13 remain PROPOSED — business decisions pending.
 
-Release gate: **NO-GO** — Phase C evidence incomplete (19 GAP + 1 provider BLOCKED) and external gates open.
+Release gate: **NO-GO** — Phase C evidence incomplete (20 GAP + 1 provider BLOCKED) and external gates open.
