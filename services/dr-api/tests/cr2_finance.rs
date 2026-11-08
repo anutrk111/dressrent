@@ -166,14 +166,12 @@ async fn at14_unavailable_item_cannot_checkout(pool: PgPool) {
     assert_eq!(payments, 0);
 }
 
-/// AT-37: customer cancellation — the item transitions to CANCELLED, a
-/// cancellation refund is reserved against the item's allocations, and a
-/// replayed reservation replays idempotently.
+/// AT-37: customer cancellation — cancel_item reserves the cancellation
+/// refund atomically; a retry must not create additional refunds.
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn at37_cancellation_reserves_refund_idempotently(pool: PgPool) {
-    let (payment, items, _amount) = common::captured_order(&pool, 1).await;
+async fn at37_cancel_item_reserves_refund_once(pool: PgPool) {
+    let (_payment, items, _amount) = common::captured_order(&pool, 1).await;
     let item = items[0];
-    // The order owner cancels the confirmed item.
     let owner: uuid::Uuid = sqlx::query_scalar(
         "SELECT o.user_id FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE oi.id=$1",
     )
@@ -184,33 +182,49 @@ async fn at37_cancellation_reserves_refund_idempotently(pool: PgPool) {
     dr_persistence::order_ops::cancel_item(&pool, item, owner)
         .await
         .unwrap();
-    let state: String = sqlx::query_scalar("SELECT state FROM order_items WHERE id=$1")
-        .bind(item)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(state, "CANCELLED");
-    // Reserve the cancellation refund inside a committed tx.
-    let mut tx = pool.begin().await.unwrap();
-    let r1 = checkout::reserve_cancellation_refund_tx(&mut tx, payment, item, "AT37-C1")
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    // Replay: same business_ref must return the same refund id, not a second.
-    let mut tx2 = pool.begin().await.unwrap();
-    let r2 = checkout::reserve_cancellation_refund_tx(&mut tx2, payment, item, "AT37-C1")
-        .await
-        .unwrap();
-    tx2.commit().await.unwrap();
-    assert_eq!(r1, r2, "cancel refund replay must be idempotent");
-    // Only one refund_request for this item.
-    let n: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM refund_requests WHERE payment_id=$1 AND EXISTS(SELECT 1 FROM refund_allocations ra WHERE ra.refund_request_id=refund_requests.id AND ra.order_item_id=$2)",
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT state FROM order_items WHERE id=$1")
+            .bind(item)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "CANCELLED"
+    );
+    // cancel_item reserves component-level refunds under refund-cancel:{item}
+    // — total refunded equals the item's allocated payment.
+    let alloc_total: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(allocated_paise),0)::bigint FROM payment_allocations WHERE order_item_id=$1",
     )
-    .bind(payment)
     .bind(item)
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(n, 1, "exactly one cancellation refund");
+    let refunded: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(ra.paise),0)::bigint FROM refund_allocations ra JOIN refund_requests r ON r.id=ra.refund_request_id WHERE ra.order_item_id=$1 AND r.reason='CUSTOMER_CANCELLATION'",
+    )
+    .bind(item)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        refunded, alloc_total,
+        "cancellation refunds the item's paid amount"
+    );
+    // Retry via the real path is rejected (already CANCELLED) — no new refunds.
+    assert!(
+        dr_persistence::order_ops::cancel_item(&pool, item, owner)
+            .await
+            .is_err()
+    );
+    let refunded2: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(ra.paise),0)::bigint FROM refund_allocations ra JOIN refund_requests r ON r.id=ra.refund_request_id WHERE ra.order_item_id=$1 AND r.reason='CUSTOMER_CANCELLATION'",
+    )
+    .bind(item)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        refunded2, refunded,
+        "retry must not change the refunded total"
+    );
 }
