@@ -1,7 +1,9 @@
 // Non-blocking analytics adapter interface + no-op/fake implementations.
 import type { AnalyticsEvent, AnalyticsPlatform } from './events.ts';
-import { EVENTS } from './events.ts';
+import { AUTHORITATIVE_EVENTS, EVENTS } from './events.ts';
+import type { ClientEventName } from './events.ts';
 import { allowlistProperties, isAllowedActorId } from './privacy.ts';
+import { validateEvent } from './validate.ts';
 
 export interface AnalyticsAdapter {
   capture(event: AnalyticsEvent): void;
@@ -21,7 +23,7 @@ export function fakeCollector(): AnalyticsAdapter & { captured: AnalyticsEvent[]
   const captured: AnalyticsEvent[] = [];
   return {
     captured,
-    capture: (e) => captured.push(e),
+    capture: (e) => captured.push(validateEvent(e)),
     identify: () => {},
     reset: () => captured.splice(0),
   };
@@ -30,17 +32,18 @@ export function fakeCollector(): AnalyticsAdapter & { captured: AnalyticsEvent[]
 /// Build a validated event — scrubs privacy-prohibited properties, validates
 /// actor_id is an internal UUID (never phone/email/OTP).
 export function buildEvent(
-  name: keyof typeof import('./events').EVENTS,
+  name: ClientEventName,
   platform: AnalyticsPlatform,
   actorId?: string,
   properties?: Record<string, string | number | boolean>,
   correlationId?: string,
 ): AnalyticsEvent {
+  if (AUTHORITATIVE_EVENTS.has(name)) throw new Error('authoritative events are backend-only');
   return {
     name,
     category: EVENTS[name].category,
     schema_version: 1,
-    event_id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `evt-${Math.random().toString(36).slice(2)}`,
+    event_id: crypto.randomUUID(),
     occurred_at: new Date().toISOString(),
     actor_id: actorId && isAllowedActorId(actorId) ? actorId : undefined,
     platform,
