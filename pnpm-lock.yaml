@@ -148,6 +148,9 @@ importers:
       '@fontsource-variable/inter':
         specifier: 5.2.5
         version: 5.2.5
+      lucide-react:
+        specifier: 1.70.0
+        version: 1.70.0(@types/react@19.1.16)(react@19.1.0)
       next:
         specifier: 16.0.10
         version: 16.0.10(@babel/core@7.29.13(supports-color@10.2.2))(babel-plugin-react-compiler@1.0.0)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
