@@ -328,12 +328,12 @@ async fn at37_cancel_item_reserves_refund_once(pool: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
     let who = common::user(&pool).await;
+    // Customer A's quote holds two units on two slots.
     let (u1, u2) = (common::unit(&pool).await, common::unit(&pool).await);
     let (d1, d2) = (
         common::slot(&pool, "DELIVERY", 1).await,
         common::slot(&pool, "DELIVERY", 1).await,
     );
-    // Initial two-item quote — each item on its own slot.
     let q1 = dr_persistence::checkout::create_quote(
         &pool,
         who,
@@ -344,7 +344,7 @@ async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
     )
     .await
     .unwrap();
-    // A bystander exhausts d1's only capacity before payment.
+    // Customer B takes u1 — it's now unavailable to A regardless of slot.
     let other = common::user(&pool).await;
     common::checkout_for(
         &pool,
@@ -359,17 +359,14 @@ async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
     )
     .await
     .unwrap();
-    // The ORIGINAL quote's checkout must fail — reserved capacity is gone.
     let agreement: uuid::Uuid =
         sqlx::query_scalar("SELECT id FROM agreement_versions WHERE kind='CUSTOMER' LIMIT 1")
             .fetch_one(&pool)
             .await
             .unwrap();
+    // Original quote (still contains unavailable u1) must fail.
     let orig = dr_persistence::checkout::create_checkout(&pool, who, q1, agreement).await;
-    assert!(
-        orig.is_err(),
-        "original quote must fail when capacity is exhausted"
-    );
+    assert!(orig.is_err(), "quote with unavailable u1 must not checkout");
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM payments")
             .fetch_one(&pool)
@@ -378,23 +375,51 @@ async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
         0,
         "no payment on the rejected quote"
     );
-    // Revised quote: same items, a fresh available delivery slot.
-    let d3 = common::slot(&pool, "DELIVERY", 5).await;
+    // Revised quote: only the still-available u2 — a genuinely different,
+    // recalculated quote the customer must explicitly accept.
     let q2 = dr_persistence::checkout::create_quote(
         &pool,
         who,
-        &[
-            common::item(u1, "2026-11-10", "2026-11-12", Some((d3, "v1")), None),
-            common::item(u2, "2026-11-10", "2026-11-12", Some((d3, "v2")), None),
-        ],
+        &[common::item(
+            u2,
+            "2026-11-10",
+            "2026-11-12",
+            Some((d2, "v2")),
+            None,
+        )],
     )
     .await
     .unwrap();
-    // Explicit acceptance — only the revised quote proceeds to payment.
+    let accepted = dr_persistence::checkout::create_checkout(&pool, who, q2, agreement).await;
     assert!(
-        dr_persistence::checkout::create_checkout(&pool, who, q2, agreement)
+        accepted.is_ok(),
+        "revised quote must be payable on acceptance"
+    );
+    // Only the revised quote produced a checkout session for customer A.
+    let sessions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM checkout_sessions WHERE user_id=$1")
+            .bind(who)
+            .fetch_one(&pool)
             .await
-            .is_ok(),
-        "revised quote must be payable after acceptance"
+            .unwrap();
+    assert_eq!(
+        sessions, 1,
+        "only the accepted revised quote creates a session"
+    );
+    // Customer B's hold is unaffected.
+    let b_sessions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM checkout_sessions WHERE user_id=$1")
+            .bind(other)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(b_sessions, 1, "bystander's hold is preserved");
+    // A different customer cannot accept A's quote.
+    let stranger = common::user(&pool).await;
+    assert!(
+        dr_persistence::checkout::create_checkout(&pool, stranger, q2, agreement)
+            .await
+            .is_err(),
+        "another customer's quote must not be acceptable"
     );
 }
