@@ -16,16 +16,16 @@ bad_status=$(grep -E "^\| AT-[0-9]+" "$f" | grep -vcE "^\| AT-[0-9]+ \|[^|]+\|[^
 [ "$bad_status" = 0 ] || { echo "FAIL: $bad_status rows have invalid status"; grep -E "^\| AT-[0-9]+" "$f" | grep -vE "^\| AT-[0-9]+ \|[^|]+\|[^|]+\| (PASS|GAP|BLOCKED) +\|" | head -5; exit 1; }
 
 # 3. Counts.
-pass=$(grep -cE "^\| AT-[0-9]+ .* \| PASS +\|" "$f")
-gap=$(grep -cE "^\| AT-[0-9]+ .* \| GAP +\|" "$f")
-blocked=$(grep -cE "^\| AT-[0-9]+ .* \| BLOCKED +\|" "$f")
+pass=$(grep -cE "^\| AT-[0-9]+ .* \| PASS +\|" "$f" || true)
+gap=$(grep -cE "^\| AT-[0-9]+ .* \| GAP +\|" "$f" || true)
+blocked=$(grep -cE "^\| AT-[0-9]+ .* \| BLOCKED +\|" "$f" || true)
 total=$((pass + gap + blocked))
 [ "$total" = 48 ] || { echo "FAIL: totals $pass+$gap+$blocked=$total, expected 48"; exit 1; }
 
 # 4. Summary must match rows.
-claimed_pass=$(grep -oE "[0-9]+ / 48 automated PASS" "$f" | grep -oE "^[0-9]+")
-claimed_gap=$(grep -oE "\*\*[0-9]+ GAP\*\*" "$f" | grep -oE "[0-9]+" | head -1)
-claimed_blocked=$(grep -cE "^\| AT-[0-9]+ .* \| BLOCKED +\|" "$f")
+claimed_pass=$(grep -oE "[0-9]+ / 48 automated PASS" "$f" | grep -oE "^[0-9]+" || echo 0)
+claimed_gap=$(grep -oE "\*\*[0-9]+ GAP\*\*" "$f" | grep -oE "[0-9]+" | head -1 || echo 0)
+claimed_blocked=$(grep -cE "^\| AT-[0-9]+ .* \| BLOCKED +\|" "$f" || true)
 [ "$pass" = "$claimed_pass" ] || { echo "FAIL: PASS rows ($pass) != claimed ($claimed_pass)"; exit 1; }
 [ "$gap" = "$claimed_gap" ] || { echo "FAIL: GAP rows ($gap) != claimed ($claimed_gap)"; exit 1; }
 echo "OK: $pass PASS / $gap GAP / $claimed_blocked BLOCKED = 48"
