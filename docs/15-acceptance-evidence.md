@@ -17,8 +17,8 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-11 | Payment succeeds while confirming → capture | `at_11_capture_confirms` | PASS |
 | AT-12 | Duplicate/out-of-order payment webhook | `at_12_duplicate_event` | PASS |
 | AT-13 | Late capture after confirmation | `at_13_late_capture` | PASS |
-| AT-14 | One pre-payment item fails → no charge | — | GAP |
-| AT-15 | Multi-item order atomic | — | GAP |
+| AT-14 | One pre-payment item fails → no charge | `cr2_finance::at14_unavailable_item_cannot_checkout` — fully-held slot rejects checkout, zero payments created | PASS |
+| AT-15 | Multi-item order atomic | `cr2_finance::at15_multi_item_single_payment_atomic` — captured_order(2): independent items/deposits, one payment, allocations sum ≤ capture | PASS |
 | AT-16 | Cancel one item | `at_16_cancel_item` | PASS |
 | AT-17 | Pending refund retried once | `crp0_lost_refund_response_no_duplicate` + `crp0_unknown_keeps_reservation` + `crp0_parallel_refunds_never_exceed_capture` — lost response → UNKNOWN, reservation retained, reconcile queued, no duplicate | PASS |
 | AT-18 | ID rejected after review → blocked | `at_18_identity_gate` | PASS |
@@ -40,7 +40,7 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-34 | Admin changes rules → recompute | — | GAP |
 | AT-35 | Customer returns one item early | — | GAP |
 | AT-36 | UPI payout response lost → reconcile once | `at_36_lost_payout_response_reconciles_once` | PASS |
-| AT-37 | Customer cancellation refund | — | GAP |
+| AT-37 | Customer cancellation refund | `cr2_finance::at37` — cancel_item transitions correctly but reserve_cancellation_refund_tx returns RefundCap on first call; reserve_balances_tx semantics for the captured fixture under investigation | GAP |
 | AT-38 | Non-return after prior → block | — | GAP |
 | AT-39 | Lost clothing liability | — | GAP |
 | AT-40 | Repair cost below threshold | — | GAP |
@@ -55,9 +55,9 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 
 ## Counts
 
-- **25 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **27 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **22 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **20 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 
@@ -65,4 +65,4 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 - Live-provider flows (Razorpay/Whatsapp/try-on) — **BLOCKED** without sandbox credentials.
 - O-01..O-13 remain PROPOSED — business decisions pending.
 
-Release gate: **NO-GO** — Phase C evidence incomplete (22 GAP + 1 provider BLOCKED) and external gates open.
+Release gate: **NO-GO** — Phase C evidence incomplete (20 GAP + 1 provider BLOCKED) and external gates open.
