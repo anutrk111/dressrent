@@ -111,6 +111,7 @@ async fn at15_multi_item_single_payment_atomic(pool: PgPool) {
         .unwrap();
     assert_eq!(npay, 1);
     // Payment amount equals the sum of the captured items' allocations.
+    // Exact equality: payment amount equals the sum of its allocations.
     let alloc: i64 = sqlx::query_scalar(
         "SELECT COALESCE(sum(allocated_paise),0)::bigint FROM payment_allocations WHERE payment_id=$1",
     )
@@ -118,7 +119,32 @@ async fn at15_multi_item_single_payment_atomic(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(alloc > 0 && alloc <= amount);
+    assert_eq!(alloc, amount, "payment must equal the allocation sum");
+    // Both items belong to the SAME order.
+    let orders: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT order_id FROM order_items WHERE id=ANY($1)")
+            .bind(&items)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(
+        orders.windows(2).all(|w| w[0] == w[1]),
+        "items share one order"
+    );
+    // Independent RENT and DEPOSIT allocations per item.
+    for it in &items {
+        let comps: Vec<String> = sqlx::query_scalar(
+            "SELECT component FROM payment_allocations WHERE order_item_id=$1 ORDER BY component",
+        )
+        .bind(it)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(
+            comps.contains(&"RENT".to_string()) && comps.contains(&"DEPOSIT".to_string()),
+            "item {it} must have RENT and DEPOSIT allocations"
+        );
+    }
     let _ = who;
 }
 

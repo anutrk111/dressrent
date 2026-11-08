@@ -18,7 +18,7 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-12 | Duplicate/out-of-order payment webhook | `at_12_duplicate_event` | PASS |
 | AT-13 | Late capture after confirmation | `at_13_late_capture` | PASS |
 | AT-14 | One pre-payment item fails → no charge | `cr2_finance::at14_unavailable_item_cannot_checkout` — fully-held slot rejects checkout, zero payments created | PASS |
-| AT-15 | Multi-item order atomic | `cr2_finance::at15_multi_item_single_payment_atomic` — captured_order(2): independent items/deposits, one payment, allocations sum ≤ capture | PASS |
+| AT-15 | Multi-item order atomic | `cr2_finance::at15_multi_item_single_payment_atomic` — captured_order(2): same order, one payment, alloc sum = capture (exact), each item has RENT+DEPOSIT | PASS |
 | AT-16 | Cancel one item | `at_16_cancel_item` | PASS |
 | AT-17 | Pending refund retried once | `crp0_lost_refund_response_no_duplicate` + `crp0_unknown_keeps_reservation` + `crp0_parallel_refunds_never_exceed_capture` — lost response → UNKNOWN, reservation retained, reconcile queued, no duplicate | PASS |
 | AT-18 | ID rejected after review → blocked | `at_18_identity_gate` | PASS |
