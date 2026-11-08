@@ -707,3 +707,34 @@ pub async fn slot_instances_list(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct InspectionsResponse {
+    pub inspections: Vec<admin_ops::InspectionRow>,
+    pub request_id: Uuid,
+}
+#[derive(Deserialize)]
+pub struct OutcomeFilter {
+    pub outcome: Option<String>,
+}
+
+/// Assessment module: recorded inspections with deduction rollups.
+#[utoipa::path(get, path = "/api/v1/admin/inspections", responses((status = 200, body = InspectionsResponse)))]
+pub async fn inspections_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<OutcomeFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "inspection.review", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_inspections(&state.pool, f.outcome.as_deref()).await {
+        Ok(inspections) => Json(InspectionsResponse {
+            inspections,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

@@ -101,6 +101,27 @@
         }
       }
     },
+    "/api/v1/admin/inspections": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Assessment module: recorded inspections with deduction rollups.",
+        "operationId": "inspections_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/listing-applications": {
       "get": {
         "tags": [
@@ -2290,6 +2311,77 @@
           "inspection_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "InspectionRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "order_item_id",
+          "inspector_id",
+          "outcome",
+          "deduction_paise",
+          "deduction_count",
+          "evidence_count",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deduction_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deduction_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "evidence_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "inspector_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        }
+      },
+      "InspectionsResponse": {
+        "type": "object",
+        "required": [
+          "inspections",
+          "request_id"
+        ],
+        "properties": {
+          "inspections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InspectionRow"
+            }
           },
           "request_id": {
             "type": "string",

@@ -469,6 +469,7 @@ async fn echo(
         admin::pincodes_list,
         admin::slot_templates_list,
         admin::slot_instances_list,
+        admin::inspections_list,
     ),
     components(schemas(
         Health,
@@ -508,6 +509,7 @@ async fn echo(
         admin::PincodesResponse,
         admin::SlotTemplatesResponse,
         admin::SlotInstancesResponse,
+        admin::InspectionsResponse,
         boutiques::MemberGrant,
         boutiques::MemberResponse,
         catalog::RegistrationRequest,
