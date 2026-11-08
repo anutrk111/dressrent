@@ -1,5 +1,6 @@
 // Individual Owner workspace: registration + document upload + submission.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { cssInterop } from 'nativewind';
 import { Pressable, ScrollView, Text } from 'react-native';
 import { assertLiveSession, getSessionGeneration, getToken, subscribe } from '../lib/session';
 import { attachmentIsCurrent } from '../lib/attachmentGuard';
@@ -7,11 +8,13 @@ import { canAcceptOffer, defaultTarget } from '../lib/offerGuard';
 import { pickImage, startUpload, type Picked, type UploadHandle } from '../lib/nativeUpload';
 import { acceptOffer, createPartnerApplication, myPartner, submitEvidence } from '@dressrent/api-client';
 const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
-const box = { padding: 16 } as const;
-const sub = { fontWeight: '600' as const, marginTop: 8 };
-const button = { borderWidth: 1, padding: 8, marginTop: 8 } as const;
-const errText = { color: '#a00' } as const;
-const input = { borderWidth: 1, padding: 8 } as const;
+const Btn = cssInterop(Pressable, { className: 'style' });
+const Txt = cssInterop(Text, { className: 'style' });
+const box = undefined;
+const sub = 'font-semibold mt-2';
+const button = 'mt-2 rounded-md border border-border bg-secondary px-3 py-2';
+const errText = 'text-destructive';
+const input = 'rounded-md border border-input px-3 py-2 text-foreground';
 
 
 type Stage = 'idle' | 'picking' | 'uploading' | 'submitting' | 'submitted';
@@ -130,41 +133,41 @@ export default function Owner() {
 
   return (
     <ScrollView contentContainerStyle={box}>
-      <Text style={sub}>Individual Owner</Text>
-      {error ? <Text style={errText}>{error}</Text> : null}
-      <Text style={sub}>Application documents ({docs.length})</Text>
+      <Txt className={sub}>Individual Owner</Txt>
+      {error ? <Txt className={errText}>{error}</Txt> : null}
+      <Txt className={sub}>Application documents ({docs.length})</Txt>
       {docs.map((d) => (
-        <Text key={d}>Finalized media: {d.slice(0, 8)}…</Text>
+        <Txt key={d}>Finalized media: {d.slice(0, 8)}…</Txt>
       ))}
       {stage === 'uploading' ? (
-        <Text>Uploading… {Math.round(progress * 100)}%</Text>
+        <Txt>Uploading… {Math.round(progress * 100)}%</Txt>
       ) : null}
-      {pending ? <Text>Selected: {pending.fileName}</Text> : null}
+      {pending ? <Txt>Selected: {pending.fileName}</Txt> : null}
       {stage === 'uploading' && task ? (
-        <Pressable accessibilityRole="button" onPress={() => void task.cancel()}>
-          <Text style={errText}>Cancel upload</Text>
-        </Pressable>
+        <Btn accessibilityRole="button" onPress={() => void task.cancel()}>
+          <Txt className={errText}>Cancel upload</Txt>
+        </Btn>
       ) : null}
-      <Pressable
+      <Btn
         accessibilityRole="button"
-        style={button}
+        className={button}
         onPress={() => void addDocument()}
         disabled={stage === 'uploading' || stage === 'submitting'}
       >
-        <Text>Add identity document</Text>
-      </Pressable>
-      <Pressable
+        <Txt>Add identity document</Txt>
+      </Btn>
+      <Btn
         accessibilityRole="button"
-        style={button}
+        className={button}
         onPress={() => void submit()}
         disabled={docs.length === 0 || stage !== 'idle'}
       >
-        <Text>{stage === 'submitted' ? 'Submitted' : 'Submit application'}</Text>
-      </Pressable>
+        <Txt>{stage === 'submitted' ? 'Submitted' : 'Submit application'}</Txt>
+      </Btn>
       <ResubmitBlock key={getSessionGeneration()} token={getToken() ?? ''} data={data} onDone={load} onError={setError} />
-      <Pressable accessibilityRole="button" onPress={() => void load()}>
-        <Text>{busy ? 'Loading…' : 'Refresh'}</Text>
-      </Pressable>
+      <Btn accessibilityRole="button" onPress={() => void load()}>
+        <Txt>{busy ? 'Loading…' : 'Refresh'}</Txt>
+      </Btn>
       <PartnerView key={data === null ? 'none' : 'loaded'} data={data} onAccept={async (id) => {
         const gen = getSessionGeneration();
         try {
@@ -253,9 +256,9 @@ function ResubmitBlock({
   };
   return (
     <>
-      <Text style={sub}>Evidence needed</Text>
+      <Txt className={sub}>Evidence needed</Txt>
       {open.map((a) => (
-        <Pressable
+        <Btn
           key={a.id}
           accessibilityRole="button"
           onPress={() => {
@@ -267,21 +270,21 @@ function ResubmitBlock({
             setEvidence([]);
           }}
         >
-          <Text>{`${a.id === target.id ? '●' : '○'} ${a.category} — needs ${(a.required_photos as number | undefined) ?? '?'} photo(s)`}</Text>
-        </Pressable>
+          <Txt>{`${a.id === target.id ? '●' : '○'} ${a.category} — needs ${(a.required_photos as number | undefined) ?? '?'} photo(s)`}</Txt>
+        </Btn>
       ))}
-      <Text>{evidence.length}/{need || '?'} image(s) ready</Text>
-      <Pressable accessibilityRole="button" style={button} onPress={() => void add()}>
-        <Text>Add evidence photo</Text>
-      </Pressable>
-      <Pressable
+      <Txt>{evidence.length}/{need || '?'} image(s) ready</Txt>
+      <Btn accessibilityRole="button" className={button} onPress={() => void add()}>
+        <Txt>Add evidence photo</Txt>
+      </Btn>
+      <Btn
         accessibilityRole="button"
-        style={button}
+        className={button}
         onPress={() => void submit()}
         disabled={evidence.length < Math.max(need, 1) || busy2}
       >
-        <Text>{busy2 ? 'Submitting…' : `Resubmit evidence for ${target.category}`}</Text>
-      </Pressable>
+        <Txt>{busy2 ? 'Submitting…' : `Resubmit evidence for ${target.category}`}</Txt>
+      </Btn>
     </>
   );
 }
@@ -335,31 +338,31 @@ function PartnerView({ data, onAccept }: { data: Record<string, unknown> | null;
   const payable = (partner?.payable ?? {}) as { funded_paise?: number; reserved_paise?: number; completed_paise?: number };
   return (
     <>
-      <Text style={sub}>Applications</Text>
+      <Txt className={sub}>Applications</Txt>
       {apps.map((a) => (
-        <Text key={a.id}>{a.state}</Text>
+        <Txt key={a.id}>{a.state}</Txt>
       ))}
-      <Text style={sub}>Listings</Text>
+      <Txt className={sub}>Listings</Txt>
       {listings.map((l) => (
-        <Text key={l.id}>{l.publication_state}</Text>
+        <Txt key={l.id}>{l.publication_state}</Txt>
       ))}
-      <Text style={sub}>Offers</Text>
+      <Txt className={sub}>Offers</Txt>
       {offers.map((o) => (
-        <Pressable key={o.id} accessibilityRole="button" disabled={o.can_accept !== true || o.state !== 'OPEN' || !eligible(o)} onPress={() => void onAccept(o.id)}>
-          <Text>{`₹${o.rent_paise / 100}/rent ₹${o.deposit_paise / 100}/dep ${o.owner_share_bps / 100}% share ${o.min_commitment_days}d late ₹${o.daily_late_paise / 100}/d agmt v${o.agreement_version ?? '?'} exp ${o.expires_at?.slice(0, 10)} — ${o.state}`}</Text>
+        <Btn key={o.id} accessibilityRole="button" disabled={o.can_accept !== true || o.state !== 'OPEN' || !eligible(o)} onPress={() => void onAccept(o.id)}>
+          <Txt>{`₹${o.rent_paise / 100}/rent ₹${o.deposit_paise / 100}/dep ${o.owner_share_bps / 100}% share ${o.min_commitment_days}d late ₹${o.daily_late_paise / 100}/d agmt v${o.agreement_version ?? '?'} exp ${o.expires_at?.slice(0, 10)} — ${o.state}`}</Txt>
           {o.can_accept === true && o.state === 'OPEN' ? (
             <>
-              <Text onPress={() => void loadAgreement(o.id, o.agreement_id, o.agreement_version)}>{`agreement v${o.agreement_version ?? '?'} — tap to read`}</Text>
-              <Text onPress={() => toggleReviewed(o)}>{`${reviewed[o.id] ? '[x]' : '[ ]'} I read agreement v${o.agreement_version ?? '?'} and accept these terms`}</Text>
+              <Txt onPress={() => void loadAgreement(o.id, o.agreement_id, o.agreement_version)}>{`agreement v${o.agreement_version ?? '?'} — tap to read`}</Txt>
+              <Txt onPress={() => toggleReviewed(o)}>{`${reviewed[o.id] ? '[x]' : '[ ]'} I read agreement v${o.agreement_version ?? '?'} and accept these terms`}</Txt>
             </>
           ) : null}
-        </Pressable>
+        </Btn>
       ))}
-      {agreement ? <Text style={input}>{agreement.text}</Text> : null}
-      <Text style={sub}>Payouts</Text>
-      <Text>Available: {payable.funded_paise != null ? `₹${(payable.funded_paise / 100).toFixed(2)}` : '—'}</Text>
-      <Text>Reserved: {payable.reserved_paise != null ? `₹${(payable.reserved_paise / 100).toFixed(2)}` : '—'}</Text>
-      <Text>Paid out: {payable.completed_paise != null ? `₹${(payable.completed_paise / 100).toFixed(2)}` : '—'}</Text>
+      {agreement ? <Txt className={input}>{agreement.text}</Txt> : null}
+      <Txt className={sub}>Payouts</Txt>
+      <Txt>Available: {payable.funded_paise != null ? `₹${(payable.funded_paise / 100).toFixed(2)}` : '—'}</Txt>
+      <Txt>Reserved: {payable.reserved_paise != null ? `₹${(payable.reserved_paise / 100).toFixed(2)}` : '—'}</Txt>
+      <Txt>Paid out: {payable.completed_paise != null ? `₹${(payable.completed_paise / 100).toFixed(2)}` : '—'}</Txt>
     </>
   );
 }
