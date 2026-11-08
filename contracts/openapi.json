@@ -59,6 +59,27 @@
         }
       }
     },
+    "/api/v1/admin/identity-submissions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Identity-review queue: submissions pending/approved/rejected.",
+        "operationId": "identity_submissions_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentitySubmissionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/metrics": {
       "get": {
         "tags": [
@@ -112,6 +133,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrdersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/partner-applications": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Compliance queue: partner registration applications.",
+        "operationId": "partner_applications_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerApplicationsResponse"
                 }
               }
             }
@@ -1935,6 +1977,74 @@
           }
         }
       },
+      "IdentitySubmissionRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "purpose",
+          "revision",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "media_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trigger_order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IdentitySubmissionsResponse": {
+        "type": "object",
+        "required": [
+          "submissions",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdentitySubmissionRow"
+            }
+          }
+        }
+      },
       "InspectionRequest": {
         "type": "object",
         "required": [
@@ -2349,6 +2459,79 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "PartnerApplicationRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "applicant_user_id",
+          "kind",
+          "state",
+          "revision",
+          "created_at"
+        ],
+        "properties": {
+          "applicant_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "boutique_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decision_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "PartnerApplicationsResponse": {
+        "type": "object",
+        "required": [
+          "applications",
+          "request_id"
+        ],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerApplicationRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

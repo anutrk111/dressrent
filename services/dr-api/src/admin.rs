@@ -447,3 +447,56 @@ scoped_list!(
     "/api/v1/admin/orders",
     admin_ops::list_orders_admin
 );
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct PartnerApplicationsResponse {
+    pub applications: Vec<admin_ops::PartnerApplicationRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct IdentitySubmissionsResponse {
+    pub submissions: Vec<admin_ops::IdentitySubmissionRow>,
+    pub request_id: Uuid,
+}
+
+/// Compliance queue: partner registration applications.
+#[utoipa::path(get, path = "/api/v1/admin/partner-applications", responses((status = 200, body = PartnerApplicationsResponse)))]
+pub async fn partner_applications_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "compliance.review", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_partner_applications(&state.pool, f.state.as_deref()).await {
+        Ok(applications) => Json(PartnerApplicationsResponse {
+            applications,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Identity-review queue: submissions pending/approved/rejected.
+#[utoipa::path(get, path = "/api/v1/admin/identity-submissions", responses((status = 200, body = IdentitySubmissionsResponse)))]
+pub async fn identity_submissions_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "identity.review", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_identity_submissions(&state.pool, f.state.as_deref()).await {
+        Ok(submissions) => Json(IdentitySubmissionsResponse {
+            submissions,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
