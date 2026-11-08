@@ -109,3 +109,11 @@ Living tracker for the Revision-3 implementation. One row per deliverable; statu
 | Security & audit | `/settings/security` | users, role-bindings, roles, audit-events | DONE |
 
 Phase-2 PRs: #37 metrics · #38 dispatch · #39 finance · #40 compliance · #41 valuation · #42 catalog · #43 planning · #44 assessment · #45 agreements · #46 engagement · #47 content · #48 security. Gate 2: all 15 modules have scoped reads + screens; remaining per-module detail/actions evolve in Phase 3/4.
+## Phase 3 status — customer web slices
+
+- #49 discovery: SiteHeader + CatalogBrowser (search/category chips/cards) + listing detail
+- #50 booking: /checkout quote→agreement→hold→payment; CheckoutResponse.server_now added (C-3 closed — countdown is server-skew-corrected)
+- #51 orders: /account list + /orders/[id] detail (cancel w/ server refund copy, identity upload)
+- #52 try-on: consent-gated upload + QUEUED→RENDERED polling; quota/feature states mapped
+
+Gate 3 pending items: e2e for paid/unpaid/expiry race, partial-item cancel, identity resubmit — flagged for Phase 5 hardening PRs.
