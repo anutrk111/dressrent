@@ -246,3 +246,10 @@ export interface Inspection { id: string; order_item_id: string; inspector_id: s
 export const listInspections = (b: string, t: string, outcome?: string) => req<{ inspections: Inspection[] }>(b, 'GET', `/api/v1/admin/inspections${outcome ? `?outcome=${outcome}` : ''}`, t);
 export const recordInspection = (b: string, t: string, itemId: string, body: { outcome: string; evidence?: string[]; deductions: { component: string; paise: number }[] }) =>
   req<{ inspection_id: string }>(b, 'POST', `/api/v1/order-items/${itemId}/inspections`, t, { evidence: [], ...body });
+
+export interface AgreementVersion { id: string; kind: string; version: string; effective_at: string }
+export interface PolicyVersion { id: string; policy_key: string; revision: number; scope: string; effective_at: string; provisional: boolean }
+export interface Renewal { id: string; commitment_id: string; actor_user_id: string; state: string; requested_at: string; decided_at: string | null }
+export const listAgreementVersions = (b: string, t: string) => req<{ agreements: AgreementVersion[] }>(b, 'GET', '/api/v1/admin/agreements', t);
+export const listPolicyVersions = (b: string, t: string) => req<{ versions: PolicyVersion[] }>(b, 'GET', '/api/v1/admin/policy-versions', t);
+export const listRenewals = (b: string, t: string, state?: string) => req<{ renewals: Renewal[] }>(b, 'GET', `/api/v1/admin/renewals${state ? `?state=${state}` : ''}`, t);

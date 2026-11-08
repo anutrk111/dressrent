@@ -10,6 +10,27 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/admin/agreements": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Agreements module: immutable accepted-terms versions.",
+        "operationId": "agreements_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementVersionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/booking-policy": {
       "get": {
         "tags": [
@@ -327,6 +348,27 @@
         "responses": {}
       }
     },
+    "/api/v1/admin/policy-versions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Rules module: policy version history incl. provisional rows.",
+        "operationId": "policy_versions_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyVersionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/refunds": {
       "get": {
         "tags": [
@@ -340,6 +382,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RefundsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/renewals": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Renewals module: commitment renewal requests.",
+        "operationId": "renewals_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenewalsResponse"
                 }
               }
             }
@@ -1769,6 +1832,50 @@
           },
           "pin": {
             "type": "string"
+          }
+        }
+      },
+      "AgreementVersionRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "effective_at"
+        ],
+        "properties": {
+          "effective_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "AgreementVersionsResponse": {
+        "type": "object",
+        "required": [
+          "agreements",
+          "request_id"
+        ],
+        "properties": {
+          "agreements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgreementVersionRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -3269,6 +3376,59 @@
           }
         }
       },
+      "PolicyVersionRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "policy_key",
+          "revision",
+          "scope",
+          "effective_at",
+          "provisional"
+        ],
+        "properties": {
+          "effective_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policy_key": {
+            "type": "string"
+          },
+          "provisional": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scope": {
+            "type": "string"
+          }
+        }
+      },
+      "PolicyVersionsResponse": {
+        "type": "object",
+        "required": [
+          "versions",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyVersionRow"
+            }
+          }
+        }
+      },
       "PublicationDecision": {
         "type": "object",
         "required": [
@@ -3547,6 +3707,63 @@
           },
           "kind": {
             "type": "string"
+          }
+        }
+      },
+      "RenewalRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "commitment_id",
+          "actor_user_id",
+          "state",
+          "requested_at"
+        ],
+        "properties": {
+          "actor_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "commitment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "RenewalsResponse": {
+        "type": "object",
+        "required": [
+          "renewals",
+          "request_id"
+        ],
+        "properties": {
+          "renewals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RenewalRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
