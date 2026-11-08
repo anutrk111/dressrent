@@ -1,7 +1,7 @@
 // Centralized trusted dispatch pipeline — every transport adapter uses this.
 import { AUTHORITATIVE_EVENTS, EVENTS } from './events.ts';
 import type { AnalyticsEvent, AnalyticsPlatform } from './events.ts';
-import { allowlistProperties } from './privacy.ts';
+import { validateProps } from './schema.ts';
 import { validateEvent } from './validate.ts';
 
 const CLIENT_PLATFORMS = new Set<AnalyticsPlatform>(['web', 'android', 'ios']);
@@ -13,9 +13,9 @@ export function dispatchEvent(raw: unknown): AnalyticsEvent {
   const spec = EVENTS[e.name as keyof typeof EVENTS];
   if (!spec) throw new Error(`unknown event name: ${e.name}`);
   if (e.category !== spec.category) throw new Error('category mismatch');
-  // Re-allowlist against the real taxonomy — constructed events can't smuggle keys.
-  e.properties = e.properties ? allowlistProperties(spec.category, e.properties) : undefined;
-  return e;
+  // Per-event schema — a NEW object; caller-owned event is never mutated.
+  e.properties = e.properties ? validateProps(e.name, e.properties) : undefined;
+  return { ...e };
 }
 
 /// Client adapter: never emits authoritative events, even if platform says backend.

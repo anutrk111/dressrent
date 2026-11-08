@@ -165,3 +165,21 @@ test('createClientAnalytics: real transport receives identify/reset through the 
   a.capture(buildEvent('outfit_viewed', 'web'));
   assert.equal(transport.captured.length, 0, 'consent revoked on disable');
 });
+
+test('per-event schemas reject out-of-bounds values and unknown keys', () => {
+// item_count out of range → dropped; unknown key → dropped.
+  const e = dispatchEvent({
+    name: 'quote_created', category: 'checkout', schema_version: 1,
+    event_id: 'x-1', occurred_at: new Date().toISOString(), platform: 'web',
+    properties: { item_count: 999, secret: 'x' },
+  });
+  assert.equal(e.properties?.item_count, undefined);
+  assert.equal(e.properties?.secret, undefined);
+  // NaN/Infinity rejected.
+  const e2 = dispatchEvent({
+    name: 'tryon_completed', category: 'tryon', schema_version: 1,
+    event_id: 'x-2', occurred_at: new Date().toISOString(), platform: 'web',
+    properties: { session_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', latency_ms: Number.NaN },
+  });
+  assert.equal(e2.properties?.latency_ms, undefined);
+});
