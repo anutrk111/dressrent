@@ -11,6 +11,7 @@ type PropSpec =
 const ID = { kind: 'uuid' } as const;
 const STR64 = { kind: 'string', maxLen: 64 } as const;
 const ENUM_STATE = { kind: 'enum', values: ['PENDING', 'CONFIRMED', 'CANCELLED', 'SETTLED', 'FAILED'] } as const;
+const ENUM_REASON = { kind: 'enum', values: ['CAPACITY_EXHAUSTED', 'UNIT_UNAVAILABLE', 'VALIDATION', 'POLICY_REJECTED', 'PROVIDER_FAILED', 'MODERATION'] } as const;
 
 /// Approved properties per event — absent key = event takes no properties.
 export const EVENT_SCHEMAS: Record<string, Record<string, PropSpec>> = {
@@ -23,15 +24,15 @@ export const EVENT_SCHEMAS: Record<string, Record<string, PropSpec>> = {
   wishlist_item_added: {},
   availability_checked: {},
   tryon_started: { session_id: ID }, tryon_completed: { session_id: ID, latency_ms: { kind: 'number', min: 0, max: 300000 } },
-  tryon_failed: { session_id: ID, result: ENUM_STATE },
+  tryon_failed: { session_id: ID, result: ENUM_REASON },
   quote_created: { item_count: { kind: 'int', min: 1, max: 50 }, city_id: ID },
   quote_revised: { item_count: { kind: 'int', min: 1, max: 50 } },
   quote_accepted: { item_count: { kind: 'int', min: 1, max: 50 } },
   checkout_started: { item_count: { kind: 'int', min: 1, max: 50 } },
-  checkout_validation_failed: { reason_code: ENUM_STATE },
+  checkout_validation_failed: { reason_code: ENUM_REASON },
   payment_initiated: { item_count: { kind: 'int', min: 1, max: 50 } },
   booking_confirmed: { order_id: ID, item_id: ID, state: ENUM_STATE },
-  booking_cancelled: { order_id: ID, item_id: ID, reason_code: ENUM_STATE },
+  booking_cancelled: { order_id: ID, item_id: ID, reason_code: ENUM_REASON },
   refund_reserved: { order_id: ID, item_id: ID },
   refund_completed: { order_id: ID, item_id: ID, state: ENUM_STATE },
   order_settled: { order_id: ID, item_id: ID, state: ENUM_STATE },
@@ -39,7 +40,7 @@ export const EVENT_SCHEMAS: Record<string, Record<string, PropSpec>> = {
   supplier_application_submitted: { partner_id: ID, application_id: ID },
   listing_submitted: { partner_id: ID },
   listing_published: { partner_id: ID },
-  listing_rejected: { partner_id: ID, reason_code: ENUM_STATE },
+  listing_rejected: { partner_id: ID, reason_code: ENUM_REASON },
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

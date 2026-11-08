@@ -183,3 +183,26 @@ test('per-event schemas reject out-of-bounds values and unknown keys', () => {
   });
   assert.equal(e2.properties?.latency_ms, undefined);
 });
+
+test('dispatchEvent does not mutate caller input and strips unknown top-level fields', () => {
+const unsafe = Object.freeze({
+    name: 'outfit_viewed', category: 'discovery', schema_version: 1,
+    event_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+    occurred_at: new Date().toISOString(), platform: 'web',
+    phone: '+919900000000',           // unknown sensitive top-level field
+    internal_note: 'leak',            // unknown top-level field
+    properties: Object.freeze({ category_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', phone: 'x' }),
+  });
+  const out = dispatchEvent(unsafe); // must not throw on frozen input
+  assert.equal((out as Record<string, unknown>).phone, undefined, 'top-level leak stripped');
+  assert.equal((out as Record<string, unknown>).internal_note, undefined);
+  assert.equal(out.properties?.category_id, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11');
+  assert.equal(out.properties?.phone, undefined);
+});
+
+test('clientAdapter rejects forged platform: backend even for behavioral events', () => {
+  const captured: unknown[] = [];
+  const c = clientAdapter({ capture: (e: unknown) => captured.push(e), identify: () => {}, reset: () => {} });
+  // A behavioral event forged as 'backend' platform must not reach the client adapter.
+  assert.throws(() => c.capture({ name: 'outfit_viewed', category: 'discovery', schema_version: 1, event_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', occurred_at: new Date().toISOString(), platform: 'backend' }));
+});

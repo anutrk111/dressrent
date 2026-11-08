@@ -8,14 +8,25 @@ const CLIENT_PLATFORMS = new Set<AnalyticsPlatform>(['web', 'android', 'ios']);
 
 /// Trusted pipeline: validate → taxonomy category → allowlist → client/backend
 /// isolation. Returns a sanitized event or throws.
+const TOP_LEVEL = ['name', 'category', 'schema_version', 'event_id', 'occurred_at', 'actor_id', 'platform', 'properties', 'correlation_id'] as const;
+
+/// Trusted pipeline: validate → taxonomy category → allowlist → client/backend
+/// isolation. Returns a NEW sanitized object — input is never mutated, and
+/// only allowlisted top-level fields are forwarded.
 export function dispatchEvent(raw: unknown): AnalyticsEvent {
   const e = validateEvent(raw);
   const spec = EVENTS[e.name as keyof typeof EVENTS];
   if (!spec) throw new Error(`unknown event name: ${e.name}`);
   if (e.category !== spec.category) throw new Error('category mismatch');
-  // Per-event schema — a NEW object; caller-owned event is never mutated.
-  e.properties = e.properties ? validateProps(e.name, e.properties) : undefined;
-  return { ...e };
+  const out: Record<string, unknown> = {};
+  for (const k of TOP_LEVEL) {
+    if (k === 'properties') {
+      if (e.properties) out.properties = validateProps(e.name, e.properties);
+    } else if (e[k as keyof AnalyticsEvent] !== undefined) {
+      out[k] = e[k as keyof AnalyticsEvent];
+    }
+  }
+  return out as unknown as AnalyticsEvent;
 }
 
 /// Client adapter: never emits authoritative events, even if platform says backend.
@@ -27,6 +38,7 @@ export function clientAdapter(inner: {
   return {
     capture(e: unknown) {
       const ev = dispatchEvent(e);
+      if (ev.platform === 'backend') throw new Error('client adapter cannot emit backend platform');
       if (AUTHORITATIVE_EVENTS.has(ev.name)) throw new Error('authoritative events are backend-only');
       inner.capture(ev);
     },
