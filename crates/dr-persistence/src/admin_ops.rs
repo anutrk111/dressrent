@@ -1154,3 +1154,101 @@ pub async fn list_renewals(
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct TryonSessionRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub listing_id: Option<Uuid>,
+    pub state: String,
+    pub retention_until: chrono::DateTime<chrono::Utc>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Try-on module: session queue — media ids withheld from the list (C3).
+pub async fn list_tryon_sessions(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<TryonSessionRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,user_id,listing_id,state,retention_until,created_at FROM tryon_sessions WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| TryonSessionRow {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            listing_id: r.get("listing_id"),
+            state: r.get("state"),
+            retention_until: r.get("retention_until"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct NotificationRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub channel: String,
+    pub template_key: String,
+    pub state: String,
+    pub attempts: i32,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Messaging module: outbound notification queue.
+pub async fn list_notifications(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<NotificationRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,user_id,channel,template_key,state,attempts,created_at FROM notification_queue WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| NotificationRow {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            channel: r.get("channel"),
+            template_key: r.get("template_key"),
+            state: r.get("state"),
+            attempts: r.get("attempts"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct NotificationTemplateRow {
+    pub id: Uuid,
+    pub key: String,
+    pub channel: String,
+    pub active: bool,
+}
+
+/// Messaging module: template registry (bodies contain no PII to expose).
+pub async fn list_notification_templates(
+    pool: &PgPool,
+) -> Result<Vec<NotificationTemplateRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,key,channel,active FROM notification_templates ORDER BY key LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| NotificationTemplateRow {
+            id: r.get("id"),
+            key: r.get("key"),
+            channel: r.get("channel"),
+            active: r.get("active"),
+        })
+        .collect())
+}

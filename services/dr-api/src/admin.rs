@@ -815,3 +815,81 @@ pub async fn renewals_list(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct TryonSessionsResponse {
+    pub sessions: Vec<admin_ops::TryonSessionRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct NotificationsResponse {
+    pub notifications: Vec<admin_ops::NotificationRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct NotificationTemplatesResponse {
+    pub templates: Vec<admin_ops::NotificationTemplateRow>,
+    pub request_id: Uuid,
+}
+
+/// Try-on module: session queue (feature-flagged module).
+#[utoipa::path(get, path = "/api/v1/admin/tryon-sessions", responses((status = 200, body = TryonSessionsResponse)))]
+pub async fn tryon_sessions_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_tryon_sessions(&state.pool, f.state.as_deref()).await {
+        Ok(sessions) => Json(TryonSessionsResponse {
+            sessions,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Messaging module: outbound notification queue.
+#[utoipa::path(get, path = "/api/v1/admin/notifications", responses((status = 200, body = NotificationsResponse)))]
+pub async fn notifications_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_notifications(&state.pool, f.state.as_deref()).await {
+        Ok(notifications) => Json(NotificationsResponse {
+            notifications,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Messaging module: template registry.
+#[utoipa::path(get, path = "/api/v1/admin/notification-templates", responses((status = 200, body = NotificationTemplatesResponse)))]
+pub async fn notification_templates_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_notification_templates(&state.pool).await {
+        Ok(templates) => Json(NotificationTemplatesResponse {
+            templates,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

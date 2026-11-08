@@ -161,6 +161,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/notification-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messaging module: template registry. */
+        get: operations["notification_templates_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messaging module: outbound notification queue. */
+        get: operations["notifications_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/offers": {
         parameters: {
             query?: never;
@@ -456,6 +490,23 @@ export interface paths {
         };
         /** Dispatch board: staff tasks with optional state/kind filters. */
         get: operations["staff_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/tryon-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Try-on module: session queue (feature-flagged module). */
+        get: operations["tryon_sessions_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1728,6 +1779,36 @@ export interface components {
             request_id: string;
             revoked: boolean;
         };
+        NotificationRow: {
+            /** Format: int32 */
+            attempts: number;
+            channel: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            state: string;
+            template_key: string;
+            /** Format: uuid */
+            user_id: string;
+        };
+        NotificationTemplateRow: {
+            active: boolean;
+            channel: string;
+            /** Format: uuid */
+            id: string;
+            key: string;
+        };
+        NotificationTemplatesResponse: {
+            /** Format: uuid */
+            request_id: string;
+            templates: components["schemas"]["NotificationTemplateRow"][];
+        };
+        NotificationsResponse: {
+            notifications: components["schemas"]["NotificationRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         NotifyRequest: {
             payload: unknown;
             /** Format: uuid */
@@ -2212,6 +2293,24 @@ export interface components {
             session_id: string;
             state: string;
         };
+        TryonSessionRow: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listing_id?: string | null;
+            /** Format: date-time */
+            retention_until: string;
+            state: string;
+            /** Format: uuid */
+            user_id: string;
+        };
+        TryonSessionsResponse: {
+            /** Format: uuid */
+            request_id: string;
+            sessions: components["schemas"]["TryonSessionRow"][];
+        };
         UnitRow: {
             /** Format: int32 */
             condition_revision: number;
@@ -2446,6 +2545,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpsMetricsResponse"];
+                };
+            };
+        };
+    };
+    notification_templates_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTemplatesResponse"];
+                };
+            };
+        };
+    };
+    notifications_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationsResponse"];
                 };
             };
         };
@@ -2769,6 +2906,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StaffTasksResponse"];
+                };
+            };
+        };
+    };
+    tryon_sessions_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TryonSessionsResponse"];
                 };
             };
         };

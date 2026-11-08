@@ -206,6 +206,48 @@
         }
       }
     },
+    "/api/v1/admin/notification-templates": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Messaging module: template registry.",
+        "operationId": "notification_templates_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationTemplatesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/notifications": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Messaging module: outbound notification queue.",
+        "operationId": "notifications_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/offers": {
       "get": {
         "tags": [
@@ -563,6 +605,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StaffTasksResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tryon-sessions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Try-on module: session queue (feature-flagged module).",
+        "operationId": "tryon_sessions_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryonSessionsResponse"
                 }
               }
             }
@@ -2743,6 +2806,107 @@
           }
         }
       },
+      "NotificationRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "channel",
+          "template_key",
+          "state",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "template_key": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NotificationTemplateRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "channel",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          }
+        }
+      },
+      "NotificationTemplatesResponse": {
+        "type": "object",
+        "required": [
+          "templates",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationTemplateRow"
+            }
+          }
+        }
+      },
+      "NotificationsResponse": {
+        "type": "object",
+        "required": [
+          "notifications",
+          "request_id"
+        ],
+        "properties": {
+          "notifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "NotifyRequest": {
         "type": "object",
         "required": [
@@ -4321,6 +4485,63 @@
           },
           "state": {
             "type": "string"
+          }
+        }
+      },
+      "TryonSessionRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "state",
+          "retention_until",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listing_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "retention_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TryonSessionsResponse": {
+        "type": "object",
+        "required": [
+          "sessions",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TryonSessionRow"
+            }
           }
         }
       },
