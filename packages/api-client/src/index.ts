@@ -196,3 +196,12 @@ export const listStaffTasks = (b: string, t: string, state?: string, kind?: stri
 export const listStaff = (b: string, t: string) => req<{ staff: StaffUser[] }>(b, 'GET', '/api/v1/admin/staff', t);
 export const listCleaningJobs = (b: string, t: string) => req<{ jobs: CleaningJob[] }>(b, 'GET', '/api/v1/admin/cleaning-jobs', t);
 export const listVisits = (b: string, t: string) => req<{ visits: Visit[] }>(b, 'GET', '/api/v1/admin/visits', t);
+
+export interface RefundItem { id: string; business_ref: string; payment_id: string; amount_paise: number; reason: string; state: string; provider_refund_id: string | null; created_at: string }
+export interface PayoutItem { id: string; business_ref: string; owner_id: string; settlement_id: string | null; amount_paise: number; state: string; provider_payout_id: string | null; created_at: string }
+export interface SettlementItem { id: string; order_item_id: string; owner_id: string; owner_share_paise: number; company_share_paise: number; deductions_paise: number; owner_payable_paise: number; state: string; created_at: string }
+export interface AdminOrder { id: string; order_ref: string; user_id: string; state: string; created_at: string }
+export const listRefunds = (b: string, t: string, state?: string) => req<{ refunds: RefundItem[] }>(b, 'GET', `/api/v1/admin/refunds${state ? `?state=${state}` : ''}`, t);
+export const listPayouts = (b: string, t: string, state?: string) => req<{ payouts: PayoutItem[] }>(b, 'GET', `/api/v1/admin/payouts${state ? `?state=${state}` : ''}`, t);
+export const listSettlements = (b: string, t: string, state?: string) => req<{ settlements: SettlementItem[] }>(b, 'GET', `/api/v1/admin/settlements${state ? `?state=${state}` : ''}`, t);
+export const listAdminOrders = (b: string, t: string, state?: string) => req<{ orders: AdminOrder[] }>(b, 'GET', `/api/v1/admin/orders${state ? `?state=${state}` : ''}`, t);

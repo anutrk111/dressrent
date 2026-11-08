@@ -92,6 +92,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["orders_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/pincodes/{pincode}": {
         parameters: {
             query?: never;
@@ -105,6 +137,38 @@ export interface paths {
          *     flagged for review, never silently cancelled).
          */
         put: operations["set_pincode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["refunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["settlements_list"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1386,6 +1450,21 @@ export interface components {
             request_id: string;
             state: string;
         };
+        OrderRow: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            order_ref: string;
+            state: string;
+            /** Format: uuid */
+            user_id: string;
+        };
+        OrdersResponse: {
+            orders: components["schemas"]["OrderRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         OtpRequest: {
             mobile: string;
         };
@@ -1411,6 +1490,26 @@ export interface components {
             /** Format: int64 */
             amount_paise: number;
             business_ref: string;
+        };
+        PayoutRow: {
+            /** Format: int64 */
+            amount_paise: number;
+            business_ref: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            owner_id: string;
+            provider_payout_id?: string | null;
+            /** Format: uuid */
+            settlement_id?: string | null;
+            state: string;
+        };
+        PayoutsResponse: {
+            payouts: components["schemas"]["PayoutRow"][];
+            /** Format: uuid */
+            request_id: string;
         };
         PincodeRequest: {
             active: boolean;
@@ -1486,6 +1585,25 @@ export interface components {
             /** Format: uuid */
             order_item_id: string;
         };
+        RefundRow: {
+            /** Format: int64 */
+            amount_paise: number;
+            business_ref: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            payment_id: string;
+            provider_refund_id?: string | null;
+            reason: string;
+            state: string;
+        };
+        RefundsResponse: {
+            refunds: components["schemas"]["RefundRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         RegistrationRequest: {
             boutique_name?: string | null;
             documents: string[];
@@ -1500,6 +1618,30 @@ export interface components {
             request_id: string;
             /** Format: uuid */
             settlement_id: string;
+        };
+        SettlementRow: {
+            /** Format: int64 */
+            company_share_paise: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            deductions_paise: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_item_id: string;
+            /** Format: uuid */
+            owner_id: string;
+            /** Format: int64 */
+            owner_payable_paise: number;
+            /** Format: int64 */
+            owner_share_paise: number;
+            state: string;
+        };
+        SettlementsResponse: {
+            /** Format: uuid */
+            request_id: string;
+            settlements: components["schemas"]["SettlementRow"][];
         };
         SlotCapacityRequest: {
             /** Format: int32 */
@@ -1723,6 +1865,44 @@ export interface operations {
         requestBody?: never;
         responses: never;
     };
+    orders_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrdersResponse"];
+                };
+            };
+        };
+    };
+    payouts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutsResponse"];
+                };
+            };
+        };
+    };
     set_pincode: {
         parameters: {
             query?: never;
@@ -1736,6 +1916,44 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    refunds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundsResponse"];
+                };
+            };
+        };
+    };
+    settlements_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementsResponse"];
+                };
+            };
+        };
     };
     create_slot_template: {
         parameters: {
