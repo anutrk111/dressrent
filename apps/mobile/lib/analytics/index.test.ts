@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEvent, disabledAnalytics, fakeCollector } from './index.ts';
-import { clientAdapter, consentAdapter, dispatchEvent } from './dispatch.ts';
+import { clientAdapter, consentAdapter, createClientAnalytics, dispatchEvent } from './dispatch.ts';
 import { allowlistProperties, isAllowedActorId } from './privacy.ts';
 
 test('allowlistProperties keeps only approved keys and scrubs sensitive values', () => {
@@ -112,4 +112,27 @@ const captured: unknown[] = [];
   assert.equal(captured.length, 1);
   a.setConsent(false); // withdrawal clears queue
   assert.equal(captured.length, 0);
+});
+
+test('identify accepts only valid UUIDs and never throws into workflows', () => {
+const ids: string[] = [];
+  const a = consentAdapter({ capture: () => {}, identify: (id: string) => ids.push(id), reset: () => {} });
+  a.configure(true); a.setConsent(true);
+  a.identify('+919900000000');       // not a UUID → dropped
+  a.identify('user@example.com');    // not a UUID → dropped
+  a.identify('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'); // valid → accepted
+  assert.deepEqual(ids, ['a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11']);
+});
+
+test('createClientAnalytics composes consent+client-only+validation in order', () => {
+const captured: unknown[] = [];
+  const a = createClientAnalytics({ capture: (e: unknown) => captured.push(e), identify: () => {}, reset: () => {} });
+  a.configure(true); a.setConsent(true);
+  // Authoritative event via the client factory → dropped (doesn't throw).
+  a.capture({ name: 'booking_confirmed', category: 'authoritative', schema_version: 1, event_id: 'x-1', occurred_at: new Date().toISOString(), platform: 'backend' });
+  // Forged platform can't sneak an authoritative event through.
+  a.capture({ name: 'order_settled', category: 'authoritative', schema_version: 1, event_id: 'x-2', occurred_at: new Date().toISOString(), platform: 'backend' });
+  assert.equal(captured.length, 0);
+  a.capture(buildEvent('outfit_viewed', 'web'));
+  assert.equal(captured.length, 1);
 });

@@ -46,6 +46,8 @@ export function backendAdapter(inner: { capture: (e: AnalyticsEvent) => void }) 
 }
 
 /// Consent-aware wrapper: disabled by default, explicit consent required.
+/// identify/reset never throw into business paths; configure(false) and
+/// setConsent(false) clear identity + pending events.
 export function consentAdapter(inner: { capture: (e: AnalyticsEvent) => void; identify: (id: string) => void; reset: () => void }) {
   let enabled = false;
   let consented = false;
@@ -56,7 +58,21 @@ export function consentAdapter(inner: { capture: (e: AnalyticsEvent) => void; id
       if (!enabled || !consented) return; // never throws into business paths
       try { inner.capture(dispatchEvent(e)); } catch { /* drop invalid events */ }
     },
-    identify(id: string) { if (enabled && consented) inner.identify(id); },
-    reset() { inner.reset(); },
+    identify(id: string) {
+      if (!enabled || !consented || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+      try { inner.identify(id); } catch { /* adapter failure must not break workflows */ }
+    },
+    reset() { try { inner.reset(); } catch { /* safe */ } },
+    configure(v: boolean) {
+      enabled = v;
+      if (!v) { consented = false; try { inner.reset(); } catch { /* safe */ } }
+    },
   };
+}
+
+/// Factory — the ONLY supported way to compose a client analytics adapter.
+/// Order: consent → client-only → validate → allowlist → safe transport.
+export function createClientAnalytics(inner: { capture: (e: AnalyticsEvent) => void; identify: (id: string) => void; reset: () => void }) {
+  const client = clientAdapter(inner);
+  return consentAdapter(client);
 }
