@@ -13,7 +13,7 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-07 | Owner-held stock custody for booking | — | GAP |
 | AT-08 | Two customers race same unit | `at_08_unit_race` | PASS |
 | AT-09 | Two checkouts race capacity | `at_09_capacity_race` | PASS |
-| AT-10 | Hold expiration worker releases stock | `crp0_expiry_releases_both_slots_once` + `crp0_shared_visit_retains_capacity` + `crp0_concurrent_expiry_new_checkout` + `crp0_session_state_matches_hold_state` + `at_10_aborted_expiry_leaves_no_partial_state` — fault-injected aborted tx leaves zero partial state; retry expires once | PASS |
+| AT-10 | Hold expiration worker releases stock | `crp0_expiry_releases_both_slots_once` + `crp0_shared_visit_retains_capacity` + `crp0_concurrent_expiry_new_checkout` + `crp0_session_state_matches_hold_state` + `at_10_injected_fault_rolls_back_all_expiry_mutations` — stale hold, real trigger fault mid-expiry, injected error surfaces, zero committed mutations, retry once | PASS |
 | AT-11 | Payment succeeds while confirming → capture | `at_11_capture_confirms` | PASS |
 | AT-12 | Duplicate/out-of-order payment webhook | `at_12_duplicate_event` | PASS |
 | AT-13 | Late capture after confirmation | `at_13_late_capture` | PASS |

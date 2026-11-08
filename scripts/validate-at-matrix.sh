@@ -28,4 +28,5 @@ claimed_gap=$(grep -oE "\*\*[0-9]+ GAP\*\*" "$f" | grep -oE "[0-9]+" | head -1 |
 claimed_blocked=$(grep -cE "^\| AT-[0-9]+ .* \| BLOCKED +\|" "$f" || true)
 [ "$pass" = "$claimed_pass" ] || { echo "FAIL: PASS rows ($pass) != claimed ($claimed_pass)"; exit 1; }
 [ "$gap" = "$claimed_gap" ] || { echo "FAIL: GAP rows ($gap) != claimed ($claimed_gap)"; exit 1; }
-echo "OK: $pass PASS / $gap GAP / $claimed_blocked BLOCKED = 48"
+[ "$blocked" = "$claimed_blocked" ] || { echo "FAIL: BLOCKED rows ($blocked) != claimed ($claimed_blocked)"; exit 1; }
+echo "OK: $pass PASS / $gap GAP / $blocked BLOCKED = 48"

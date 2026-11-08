@@ -491,6 +491,125 @@ async fn crp0_counter_equals_distinct_active_visits(pool: PgPool) {
     let _ = AvailabilityError::NotFound;
 }
 
+/// AT-10 fault-injection: an injected DB fault mid-expiry must roll back
+/// every earlier mutation — session, occupancy and capacity stay intact;
+/// after the fault is removed the same expiry completes exactly once.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at_10_injected_fault_rolls_back_all_expiry_mutations(pool: PgPool) {
+    let (u, d, p) = (
+        unit(&pool).await,
+        slot(&pool, "DELIVERY", 5).await,
+        slot(&pool, "PICKUP", 5).await,
+    );
+    let who = common::user(&pool).await;
+    let session = checkout_for(
+        &pool,
+        who,
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "v1")),
+            Some((p, "v1")),
+        )],
+    )
+    .await
+    .unwrap();
+    // Make the hold genuinely stale BEFORE baselines — expire_checkout_tx
+    // would otherwise return early on a live hold.
+    common::expire_all(&pool, session).await;
+    // Baselines (post-stale, pre-expiry).
+    let (d0, p0) = (slot_counts(&pool, d).await, slot_counts(&pool, p).await);
+    let occ0: i64 = sqlx::query_scalar("SELECT count(*) FROM unit_occupancy WHERE state='HELD'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // Inject a fault on a LATER mutation: a trigger that fires when a
+    // capacity reservation ref is updated — after the session has already
+    // been marked EXPIRED inside the same tx.
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION at10_fault() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'at10_injected_db_fault'; END; $f$",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER at10_fault BEFORE UPDATE ON capacity_reservation_refs FOR EACH ROW EXECUTE FUNCTION at10_fault()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Run the real expiry inside a tx — the trigger must fire and abort it.
+    let mut tx = pool.begin().await.unwrap();
+    let result = dr_persistence::availability::expire_checkout_tx(&mut tx, session).await;
+    assert!(result.is_err(), "injected fault must surface as an error");
+    let err = format!("{result:?}");
+    assert!(
+        err.contains("at10_injected_db_fault"),
+        "expected injected fault, got {err}"
+    );
+    drop(tx); // rolls back
+
+    // No mutation committed: session HELD, occupancy HELD, counters intact.
+    let st: String = sqlx::query_scalar("SELECT state FROM checkout_sessions WHERE id=$1")
+        .bind(session)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        st, "HELD",
+        "session must remain HELD after rolled-back expiry"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM unit_occupancy WHERE state='HELD'")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        occ0,
+        "occupancy unchanged after rolled-back expiry"
+    );
+    assert_eq!(
+        slot_counts(&pool, d).await,
+        d0,
+        "DELIVERY counter unchanged"
+    );
+    assert_eq!(slot_counts(&pool, p).await, p0, "PICKUP counter unchanged");
+
+    // Remove the fault (also safe on failure paths).
+    sqlx::query("DROP TRIGGER IF EXISTS at10_fault ON capacity_reservation_refs")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DROP FUNCTION IF EXISTS at10_fault")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Retry for real — completes the expiry once.
+    common::sweep(&pool).await;
+    let st2: String = sqlx::query_scalar("SELECT state FROM checkout_sessions WHERE id=$1")
+        .bind(session)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(st2, "EXPIRED");
+    // Second sweep is a no-op — counters do not double-decrement.
+    let (d2, p2) = (slot_counts(&pool, d).await, slot_counts(&pool, p).await);
+    common::sweep(&pool).await;
+    assert_eq!(
+        slot_counts(&pool, d).await,
+        d2,
+        "DELIVERY must not double-release"
+    );
+    assert_eq!(
+        slot_counts(&pool, p).await,
+        p2,
+        "PICKUP must not double-release"
+    );
+}
+
 /// AT-10: an aborted expiry transaction leaves NO partial release —
 /// occupancy, capacity and session state are untouched; a clean retry
 /// expires exactly once.
