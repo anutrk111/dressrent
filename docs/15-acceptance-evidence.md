@@ -50,7 +50,7 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-44 | DB restore integrity | — | GAP |
 | AT-45 | City/pincode toggle | `at_45_pincode_toggle` | PASS |
 | AT-46 | Refund equals full capture | `cr2_finance::at46_cumulative_refund_capped_at_capture` — real reserve_refund: partial new (false), business_ref replay (true, same id), over-allocation rejected, cumulative ≤ capture | PASS |
-| AT-47 | Duplicate admin approval idempotent | `settlement.rs::at_47_duplicate_settlement_single_version` — concurrent create_settlement on a real seed_item, ≤1 win, exactly one settlement + ledger, retry no-op | PASS |
+| AT-47 | Duplicate admin approval idempotent | `settlement.rs::at_47_duplicate_settlement_single_version` — inspection → customer rejected → admin settle → duplicate: exactly one settlement + one ledger | PASS |
 | AT-48 | Staff removal revokes access | `at_48_membership_revocation` + `cr2b_revoked_member_cannot_resubmit` | PASS |
 
 ## Counts
