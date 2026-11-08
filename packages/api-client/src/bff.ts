@@ -157,6 +157,7 @@ export interface ProxyArgs {
   origin: string | null;
   host: string | null;
   csrf: string | null;
+  idempotencyKey?: string | null;
   contentLength: number;
   contentType: string;
   body?: string;
@@ -191,6 +192,9 @@ export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyRes
   const headers: Record<string, string> = {};
   if (args.contentType) headers['content-type'] = args.contentType;
   if (args.token) headers.authorization = `Bearer ${args.token}`;
+  // C-2: forward client idempotency keys on mutations so retries replay
+  // safely end-to-end. Allowlisted — arbitrary headers are still stripped.
+  if (!safe && args.idempotencyKey) headers['idempotency-key'] = args.idempotencyKey;
   const upstream = await call(deps, `/${args.path.join('/')}${args.search}`, {
     method: args.method,
     headers,
