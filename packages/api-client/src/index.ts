@@ -183,3 +183,6 @@ export async function uploadMedia(
 
 export const getAgreement = (b: string, t: string, id: string) =>
   req<{ kind: string; version: string; body: string; body_hash: string; effective_at: string }>(b, 'GET', `/api/v1/agreements/${id}`, t);
+
+export interface OpsMetrics { open_reviews: number; recon_queue: number; pending_partner_applications: number; pending_identity_submissions: number; pending_listing_applications: number; tasks_due_today: number }
+export const getOpsMetrics = (b: string, t: string) => req<OpsMetrics>(b, 'GET', '/api/v1/admin/metrics', t);

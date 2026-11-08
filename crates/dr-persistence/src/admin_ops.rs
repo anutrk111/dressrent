@@ -372,3 +372,36 @@ pub async fn resolve_ops_review(pool: &PgPool, actor: Uuid, id: Uuid) -> Result<
         .await?;
     Ok(())
 }
+
+#[derive(Debug, serde::Serialize)]
+pub struct OpsMetrics {
+    pub open_reviews: i64,
+    pub recon_queue: i64,
+    pub pending_partner_applications: i64,
+    pub pending_identity_submissions: i64,
+    pub pending_listing_applications: i64,
+    pub tasks_due_today: i64,
+}
+
+/// Overview-dashboard counts (single query per domain, scoped admin reads).
+pub async fn ops_metrics(pool: &PgPool) -> Result<OpsMetrics, AdminError> {
+    let row = sqlx::query(
+        "SELECT
+          (SELECT count(*) FROM ops_reviews WHERE state='OPEN') AS open_reviews,
+          (SELECT count(*) FROM provider_commands WHERE state NOT IN ('SUCCEEDED','FAILED')) AS recon_queue,
+          (SELECT count(*) FROM registration_applications WHERE state='SUBMITTED') AS pending_partner_applications,
+          (SELECT count(*) FROM identity_submissions WHERE status='PENDING_REVIEW') AS pending_identity_submissions,
+          (SELECT count(*) FROM listing_applications WHERE state NOT IN ('DRAFT','APPROVED','REJECTED')) AS pending_listing_applications,
+          (SELECT count(*) FROM staff_tasks WHERE state IN ('OPEN','IN_PROGRESS') AND created_at::date=current_date) AS tasks_due_today",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(OpsMetrics {
+        open_reviews: row.get("open_reviews"),
+        recon_queue: row.get("recon_queue"),
+        pending_partner_applications: row.get("pending_partner_applications"),
+        pending_identity_submissions: row.get("pending_identity_submissions"),
+        pending_listing_applications: row.get("pending_listing_applications"),
+        tasks_due_today: row.get("tasks_due_today"),
+    })
+}

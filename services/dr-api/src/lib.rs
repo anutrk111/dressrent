@@ -313,6 +313,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/admin/slots/{id}", patch(admin::set_slot_capacity))
         .route("/api/v1/admin/ops-reviews", get(admin::list_ops_reviews))
+        .route("/api/v1/admin/metrics", get(admin::metrics))
         .route(
             "/api/v1/admin/ops-reviews/{id}/resolve",
             post(admin::resolve_ops_review),
@@ -432,7 +433,8 @@ async fn echo(
         admin::update_slot_template,
         admin::set_slot_capacity,
         admin::list_ops_reviews,
-        admin::resolve_ops_review
+        admin::resolve_ops_review,
+        admin::metrics,
     ),
     components(schemas(
         Health,
@@ -453,6 +455,7 @@ async fn echo(
         admin::SlotTemplateRequest,
         admin::SlotTemplateUpdate,
         admin::SlotCapacityRequest,
+        admin::OpsMetricsResponse,
         boutiques::MemberGrant,
         boutiques::MemberResponse,
         catalog::RegistrationRequest,

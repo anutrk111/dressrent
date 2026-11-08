@@ -226,3 +226,39 @@ pub async fn resolve_ops_review(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct OpsMetricsResponse {
+    pub open_reviews: i64,
+    pub recon_queue: i64,
+    pub pending_partner_applications: i64,
+    pub pending_identity_submissions: i64,
+    pub pending_listing_applications: i64,
+    pub tasks_due_today: i64,
+    pub request_id: Uuid,
+}
+
+/// Overview dashboard counts across operational domains.
+#[utoipa::path(get, path = "/api/v1/admin/metrics", responses((status = 200, body = OpsMetricsResponse)))]
+pub async fn metrics(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::ops_metrics(&state.pool).await {
+        Ok(m) => Json(OpsMetricsResponse {
+            open_reviews: m.open_reviews,
+            recon_queue: m.recon_queue,
+            pending_partner_applications: m.pending_partner_applications,
+            pending_identity_submissions: m.pending_identity_submissions,
+            pending_listing_applications: m.pending_listing_applications,
+            tasks_due_today: m.tasks_due_today,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

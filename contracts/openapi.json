@@ -38,6 +38,27 @@
         "responses": {}
       }
     },
+    "/api/v1/admin/metrics": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Overview dashboard counts across operational domains.",
+        "operationId": "metrics",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsMetricsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/ops-reviews": {
       "get": {
         "tags": [
@@ -1896,6 +1917,48 @@
             "format": "int64"
           },
           "ttl_secs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "OpsMetricsResponse": {
+        "type": "object",
+        "required": [
+          "open_reviews",
+          "recon_queue",
+          "pending_partner_applications",
+          "pending_identity_submissions",
+          "pending_listing_applications",
+          "tasks_due_today",
+          "request_id"
+        ],
+        "properties": {
+          "open_reviews": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending_identity_submissions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending_listing_applications": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending_partner_applications": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recon_queue": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tasks_due_today": {
             "type": "integer",
             "format": "int64"
           }
