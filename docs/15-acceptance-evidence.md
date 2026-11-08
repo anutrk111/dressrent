@@ -13,14 +13,14 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-07 | Owner-held stock custody for booking | — | GAP |
 | AT-08 | Two customers race same unit | `at_08_unit_race` | PASS |
 | AT-09 | Two checkouts race capacity | `at_09_capacity_race` | PASS |
-| AT-10 | Hold expiration worker releases stock | — | GAP |
+| AT-10 | Hold expiration worker releases stock | `crp0_expiry_releases_both_slots_once` + `crp0_shared_visit_retains_capacity` + `crp0_concurrent_expiry_new_checkout` + `crp0_session_state_matches_hold_state` — occupancy + delivery/pickup capacity released once, unrelated retained | PASS |
 | AT-11 | Payment succeeds while confirming → capture | `at_11_capture_confirms` | PASS |
 | AT-12 | Duplicate/out-of-order payment webhook | `at_12_duplicate_event` | PASS |
 | AT-13 | Late capture after confirmation | `at_13_late_capture` | PASS |
 | AT-14 | One pre-payment item fails → no charge | — | GAP |
 | AT-15 | Multi-item order atomic | — | GAP |
 | AT-16 | Cancel one item | `at_16_cancel_item` | PASS |
-| AT-17 | Pending refund retried once | — | GAP |
+| AT-17 | Pending refund retried once | `crp0_lost_refund_response_no_duplicate` + `crp0_unknown_keeps_reservation` + `crp0_parallel_refunds_never_exceed_capture` — lost response → UNKNOWN, reservation retained, reconcile queued, no duplicate | PASS |
 | AT-18 | ID rejected after review → blocked | `at_18_identity_gate` | PASS |
 | AT-19 | ID pending → cannot book | — | GAP |
 | AT-20 | Previously approved identity reused | — | GAP |
@@ -55,9 +55,9 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 
 ## Counts
 
-- **23 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **25 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **24 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **22 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 
@@ -65,4 +65,4 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 - Live-provider flows (Razorpay/Whatsapp/try-on) — **BLOCKED** without sandbox credentials.
 - O-01..O-13 remain PROPOSED — business decisions pending.
 
-Release gate: **NO-GO** — Phase C evidence incomplete (24 GAP + 1 provider BLOCKED) and external gates open.
+Release gate: **NO-GO** — Phase C evidence incomplete (22 GAP + 1 provider BLOCKED) and external gates open.
