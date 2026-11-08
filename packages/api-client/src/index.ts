@@ -232,3 +232,12 @@ export const listAdminListings = (b: string, t: string, state?: string) => req<{
 export const listUnits = (b: string, t: string, readiness?: string) => req<{ units: Unit[] }>(b, 'GET', `/api/v1/admin/units${readiness ? `?readiness=${readiness}` : ''}`, t);
 export const decidePublication = (b: string, t: string, appId: string, approve: boolean) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/publication-decisions`, t, { approve });
+
+export interface AdminCity { id: string; name: string; timezone: string; active: boolean }
+export interface Pincode { id: string; city_id: string; city_name: string; pincode: string; active: boolean }
+export interface SlotTemplate { id: string; city_id: string; city_name: string; kind: string; start_time: string; end_time: string; active: boolean }
+export interface SlotInstance { id: string; city_id: string; city_name: string; kind: string; start_at: string; end_at: string; capacity: number; reserved_count: number; confirmed_count: number }
+export const listCities = (b: string, t: string) => req<{ cities: AdminCity[] }>(b, 'GET', '/api/v1/admin/cities', t);
+export const listPincodes = (b: string, t: string) => req<{ pincodes: Pincode[] }>(b, 'GET', '/api/v1/admin/pincodes', t);
+export const listSlotTemplates = (b: string, t: string) => req<{ templates: SlotTemplate[] }>(b, 'GET', '/api/v1/admin/slot-templates', t);
+export const listSlotInstances = (b: string, t: string) => req<{ instances: SlotInstance[] }>(b, 'GET', '/api/v1/admin/slot-instances', t);

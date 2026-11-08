@@ -905,3 +905,120 @@ pub async fn list_units_admin(
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct CityRow {
+    pub id: Uuid,
+    pub name: String,
+    pub timezone: String,
+    pub active: bool,
+}
+
+pub async fn list_cities_admin(pool: &PgPool) -> Result<Vec<CityRow>, AdminError> {
+    let rows = sqlx::query("SELECT id,name,timezone,active FROM cities ORDER BY name")
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| CityRow {
+            id: r.get("id"),
+            name: r.get("name"),
+            timezone: r.get("timezone"),
+            active: r.get("active"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct PincodeRow {
+    pub id: Uuid,
+    pub city_id: Uuid,
+    pub city_name: String,
+    pub pincode: String,
+    pub active: bool,
+}
+
+pub async fn list_pincodes(pool: &PgPool) -> Result<Vec<PincodeRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT p.id,p.city_id,c.name AS city_name,p.pincode,p.active FROM serviceable_pincodes p JOIN cities c ON c.id=p.city_id ORDER BY c.name,p.pincode LIMIT 1000",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PincodeRow {
+            id: r.get("id"),
+            city_id: r.get("city_id"),
+            city_name: r.get("city_name"),
+            pincode: r.get("pincode"),
+            active: r.get("active"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct SlotTemplateRow {
+    pub id: Uuid,
+    pub city_id: Uuid,
+    pub city_name: String,
+    pub kind: String,
+    pub start_time: String,
+    pub end_time: String,
+    pub active: bool,
+}
+
+pub async fn list_slot_templates(pool: &PgPool) -> Result<Vec<SlotTemplateRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT t.id,t.city_id,c.name AS city_name,t.kind,t.start_time::text AS start_time,t.end_time::text AS end_time,t.active FROM slot_templates t JOIN cities c ON c.id=t.city_id ORDER BY c.name,t.kind,t.start_time LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| SlotTemplateRow {
+            id: r.get("id"),
+            city_id: r.get("city_id"),
+            city_name: r.get("city_name"),
+            kind: r.get("kind"),
+            start_time: r.get("start_time"),
+            end_time: r.get("end_time"),
+            active: r.get("active"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct SlotInstanceRow {
+    pub id: Uuid,
+    pub city_id: Uuid,
+    pub city_name: String,
+    pub kind: String,
+    pub start_at: chrono::DateTime<chrono::Utc>,
+    pub end_at: chrono::DateTime<chrono::Utc>,
+    pub capacity: i32,
+    pub reserved_count: i32,
+    pub confirmed_count: i32,
+}
+
+/// Capacity view: upcoming slot instances.
+pub async fn list_slot_instances(pool: &PgPool) -> Result<Vec<SlotInstanceRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT s.id,s.city_id,c.name AS city_name,s.kind,lower(s.slot_range) AS start_at,upper(s.slot_range) AS end_at,s.capacity,s.reserved_count,s.confirmed_count FROM slot_instances s JOIN cities c ON c.id=s.city_id WHERE upper(s.slot_range) > now() ORDER BY lower(s.slot_range) LIMIT 500",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| SlotInstanceRow {
+            id: r.get("id"),
+            city_id: r.get("city_id"),
+            city_name: r.get("city_name"),
+            kind: r.get("kind"),
+            start_at: r.get("start_at"),
+            end_at: r.get("end_at"),
+            capacity: r.get("capacity"),
+            reserved_count: r.get("reserved_count"),
+            confirmed_count: r.get("confirmed_count"),
+        })
+        .collect())
+}

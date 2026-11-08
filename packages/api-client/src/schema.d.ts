@@ -25,6 +25,23 @@ export interface paths {
         patch: operations["update_booking_policy"];
         trace?: never;
     };
+    "/api/v1/admin/cities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Planning: active cities (picker data). */
+        get: operations["cities_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/cleaning-jobs": {
         parameters: {
             query?: never;
@@ -209,6 +226,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/pincodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Planning: serviceable pincodes by city. */
+        get: operations["pincodes_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/pincodes/{pincode}": {
         parameters: {
             query?: never;
@@ -261,6 +295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/slot-instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Planning: upcoming slot instances with capacity usage. */
+        get: operations["slot_instances_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/slot-templates": {
         parameters: {
             query?: never;
@@ -268,7 +319,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Planning: slot templates by city/kind. */
+        get: operations["slot_templates_list"];
         put?: never;
         post: operations["create_slot_template"];
         delete?: never;
@@ -1385,6 +1437,18 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        CitiesResponse: {
+            cities: components["schemas"]["CityRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
+        CityRow: {
+            active: boolean;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            timezone: string;
+        };
         CleaningJobRow: {
             cleaner_name: string;
             /** Format: date-time */
@@ -1734,6 +1798,20 @@ export interface components {
             /** Format: uuid */
             city_id?: string | null;
         };
+        PincodeRow: {
+            active: boolean;
+            /** Format: uuid */
+            city_id: string;
+            city_name: string;
+            /** Format: uuid */
+            id: string;
+            pincode: string;
+        };
+        PincodesResponse: {
+            pincodes: components["schemas"]["PincodeRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         PolicyRequest: {
             /** @description CONFIRMED decision_records id required to clear `provisional`. */
             confirm_decision_id?: string | null;
@@ -1865,6 +1943,29 @@ export interface components {
             /** Format: int32 */
             capacity: number;
         };
+        SlotInstanceRow: {
+            /** Format: int32 */
+            capacity: number;
+            /** Format: uuid */
+            city_id: string;
+            city_name: string;
+            /** Format: int32 */
+            confirmed_count: number;
+            /** Format: date-time */
+            end_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: int32 */
+            reserved_count: number;
+            /** Format: date-time */
+            start_at: string;
+        };
+        SlotInstancesResponse: {
+            instances: components["schemas"]["SlotInstanceRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         SlotTemplateRequest: {
             /** Format: uuid */
             city_id: string;
@@ -1872,8 +1973,24 @@ export interface components {
             kind: string;
             start_time: string;
         };
+        SlotTemplateRow: {
+            active: boolean;
+            /** Format: uuid */
+            city_id: string;
+            city_name: string;
+            end_time: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            start_time: string;
+        };
         SlotTemplateUpdate: {
             active: boolean;
+        };
+        SlotTemplatesResponse: {
+            /** Format: uuid */
+            request_id: string;
+            templates: components["schemas"]["SlotTemplateRow"][];
         };
         StaffDirectoryResponse: {
             /** Format: uuid */
@@ -2042,6 +2159,25 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    cities_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitiesResponse"];
+                };
+            };
+        };
     };
     cleaning_jobs: {
         parameters: {
@@ -2234,6 +2370,25 @@ export interface operations {
             };
         };
     };
+    pincodes_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PincodesResponse"];
+                };
+            };
+        };
+    };
     set_pincode: {
         parameters: {
             query?: never;
@@ -2282,6 +2437,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettlementsResponse"];
+                };
+            };
+        };
+    };
+    slot_instances_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotInstancesResponse"];
+                };
+            };
+        };
+    };
+    slot_templates_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotTemplatesResponse"];
                 };
             };
         };
