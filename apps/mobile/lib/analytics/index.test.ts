@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEvent, disabledAnalytics, fakeCollector } from './index.ts';
 import { clientAdapter, consentAdapter, createClientAnalytics, dispatchEvent } from './dispatch.ts';
+import { EVENTS } from './events.ts';
+import { EVENT_SCHEMAS } from './schema.ts';
 import { allowlistProperties, isAllowedActorId } from './privacy.ts';
 
 test('allowlistProperties keeps only approved keys and scrubs sensitive values', () => {
@@ -194,8 +196,8 @@ const unsafe = Object.freeze({
     properties: Object.freeze({ category_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', phone: 'x' }),
   });
   const out = dispatchEvent(unsafe); // must not throw on frozen input
-  assert.equal((out as Record<string, unknown>).phone, undefined, 'top-level leak stripped');
-  assert.equal((out as Record<string, unknown>).internal_note, undefined);
+  assert.ok(!Object.hasOwn(out, 'phone'), 'top-level leak stripped');
+  assert.ok(!Object.hasOwn(out, 'internal_note'));
   assert.equal(out.properties?.category_id, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11');
   assert.equal(out.properties?.phone, undefined);
 });
@@ -205,4 +207,13 @@ test('clientAdapter rejects forged platform: backend even for behavioral events'
   const c = clientAdapter({ capture: (e: unknown) => captured.push(e), identify: () => {}, reset: () => {} });
   // A behavioral event forged as 'backend' platform must not reach the client adapter.
   assert.throws(() => c.capture({ name: 'outfit_viewed', category: 'discovery', schema_version: 1, event_id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', occurred_at: new Date().toISOString(), platform: 'backend' }));
+});
+
+test('EVENT_SCHEMAS and EVENTS stay in sync — no orphans, no missing', () => {
+  for (const name of Object.keys(EVENTS)) {
+    assert.ok(name in EVENT_SCHEMAS, `event ${name} missing a schema`);
+  }
+  for (const name of Object.keys(EVENT_SCHEMAS)) {
+    assert.ok(name in EVENTS, `schema for unknown event ${name}`);
+  }
 });
