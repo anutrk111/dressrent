@@ -48,6 +48,8 @@ jobs:
         run: bash scripts/migration-forward-check.sh
       - name: Acceptance and CR-1 test map must match real tests
         run: python3 scripts/at-coverage.py --verify
+      - name: AT-01..48 evidence matrix integrity
+        run: bash scripts/validate-at-matrix.sh
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r lint && pnpm -r typecheck
       - run: pnpm --filter @dressrent/api-client test

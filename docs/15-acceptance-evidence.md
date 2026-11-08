@@ -45,7 +45,7 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-39 | Lost clothing liability | — | GAP |
 | AT-40 | Repair cost below threshold | — | GAP |
 | AT-41 | Deletion during try-on → result erased | `at_41_late_tryon_result_erased_after_deletion` | PASS |
-| AT-42 | Try-on disabled/no provider | — | BLOCKED (try-on provider creds) |
+| AT-42 | Try-on disabled/no provider | try-on provider credentials absent — live test cannot run | BLOCKED |
 | AT-43 | WhatsApp fails → fallback | `at_43_notification_channel_failure_retries` | PASS |
 | AT-44 | DB restore integrity | — | GAP |
 | AT-45 | City/pincode toggle | `at_45_pincode_toggle` | PASS |
