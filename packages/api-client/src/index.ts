@@ -214,3 +214,14 @@ export const decidePartnerApplication = (b: string, t: string, id: string, decis
   req<Record<string, unknown>>(b, 'POST', `/api/v1/partner-applications/${id}/decisions`, t, { decision, ...(reason ? { reason } : {}) });
 export const decideIdentity = (b: string, t: string, id: string, decision: string, reason?: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/identity-submissions/${id}/decisions`, t, { decision, ...(reason ? { reason } : {}) });
+
+export interface ListingApplication { id: string; partner_profile_id: string; category_id: string; submitted_by: string; state: string; revision: number; evidence_count: number; created_at: string }
+export interface Offer { id: string; application_id: string; version: number; rent_paise: number; deposit_paise: number; owner_share_bps: number; daily_late_paise: number; min_commitment_days: number; expires_at: string; state: string; created_at: string }
+export const listListingApplications = (b: string, t: string, state?: string) => req<{ applications: ListingApplication[] }>(b, 'GET', `/api/v1/admin/listing-applications${state ? `?state=${state}` : ''}`, t);
+export const listOffers = (b: string, t: string, state?: string) => req<{ offers: Offer[] }>(b, 'GET', `/api/v1/admin/offers${state ? `?state=${state}` : ''}`, t);
+export const decideEvidence = (b: string, t: string, appId: string, decision: string, reason?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/evidence-decisions`, t, { decision, ...(reason ? { reason } : {}) });
+export const createValuation = (b: string, t: string, appId: string, body: Record<string, unknown>) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/valuations`, t, body);
+export const createOffer = (b: string, t: string, appId: string, body: Record<string, unknown>) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/offers`, t, body);

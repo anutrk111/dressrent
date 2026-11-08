@@ -747,3 +747,85 @@ pub async fn list_identity_submissions(
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct ListingApplicationRow {
+    pub id: Uuid,
+    pub partner_profile_id: Uuid,
+    pub category_id: Uuid,
+    pub submitted_by: Uuid,
+    pub state: String,
+    pub revision: i32,
+    pub evidence_count: i64,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Valuation desk: listing applications across the pipeline.
+pub async fn list_listing_applications(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<ListingApplicationRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,partner_profile_id,category_id,submitted_by,state,revision,jsonb_array_length(evidence) AS evidence_count,created_at FROM listing_applications WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| ListingApplicationRow {
+            id: r.get("id"),
+            partner_profile_id: r.get("partner_profile_id"),
+            category_id: r.get("category_id"),
+            submitted_by: r.get("submitted_by"),
+            state: r.get("state"),
+            revision: r.get("revision"),
+            evidence_count: r.get("evidence_count"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OfferRow {
+    pub id: Uuid,
+    pub application_id: Uuid,
+    pub version: i32,
+    pub rent_paise: i64,
+    pub deposit_paise: i64,
+    pub owner_share_bps: i32,
+    pub daily_late_paise: i64,
+    pub min_commitment_days: i32,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+    pub state: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Valuation desk: offers issued against applications.
+pub async fn list_offers_admin(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<OfferRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,application_id,version,rent_paise,deposit_paise,owner_share_bps,daily_late_paise,min_commitment_days,expires_at,state,created_at FROM offers WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| OfferRow {
+            id: r.get("id"),
+            application_id: r.get("application_id"),
+            version: r.get("version"),
+            rent_paise: r.get("rent_paise"),
+            deposit_paise: r.get("deposit_paise"),
+            owner_share_bps: r.get("owner_share_bps"),
+            daily_late_paise: r.get("daily_late_paise"),
+            min_commitment_days: r.get("min_commitment_days"),
+            expires_at: r.get("expires_at"),
+            state: r.get("state"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}

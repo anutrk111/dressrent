@@ -80,6 +80,27 @@
         }
       }
     },
+    "/api/v1/admin/listing-applications": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Valuation desk: listing applications pipeline.",
+        "operationId": "listing_applications_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingApplicationsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/metrics": {
       "get": {
         "tags": [
@@ -94,6 +115,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OpsMetricsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/offers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Valuation desk: offers issued against applications.",
+        "operationId": "offers_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffersResponse"
                 }
               }
             }
@@ -2113,6 +2155,71 @@
           }
         }
       },
+      "ListingApplicationRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "partner_profile_id",
+          "category_id",
+          "submitted_by",
+          "state",
+          "revision",
+          "evidence_count",
+          "created_at"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "evidence_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_profile_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "type": "string"
+          },
+          "submitted_by": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ListingApplicationsResponse": {
+        "type": "object",
+        "required": [
+          "applications",
+          "request_id"
+        ],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingApplicationRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MeResponse": {
         "type": "object",
         "required": [
@@ -2251,6 +2358,86 @@
           "ttl_secs": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "OfferRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "application_id",
+          "version",
+          "rent_paise",
+          "deposit_paise",
+          "owner_share_bps",
+          "daily_late_paise",
+          "min_commitment_days",
+          "expires_at",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "application_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "daily_late_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deposit_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "min_commitment_days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "owner_share_bps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rent_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "OffersResponse": {
+        "type": "object",
+        "required": [
+          "offers",
+          "request_id"
+        ],
+        "properties": {
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
