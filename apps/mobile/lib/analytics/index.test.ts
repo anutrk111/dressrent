@@ -95,7 +95,7 @@ assert.throws(() => dispatchEvent({ name: 'not_a_real_event', category: 'checkou
 
 test('clientAdapter rejects authoritative events at runtime', () => {
 const captured: unknown[] = [];
-  const c = clientAdapter({ capture: (e: unknown) => captured.push(e) });
+  const c = clientAdapter({ capture: (e: unknown) => captured.push(e), identify: () => {}, reset: () => {} });
   assert.throws(() => c.capture({ name: 'booking_confirmed', category: 'authoritative', schema_version: 1, event_id: 'x-4', occurred_at: new Date().toISOString(), platform: 'backend' }));
 });
 
@@ -135,4 +135,33 @@ const captured: unknown[] = [];
   assert.equal(captured.length, 0);
   a.capture(buildEvent('outfit_viewed', 'web'));
   assert.equal(captured.length, 1);
+});
+
+test('createClientAnalytics: real transport receives identify/reset through the chain', () => {
+  // Stateful fake transport — tracks identity + queue like a real adapter.
+  const transport = {
+    identity: undefined as string | undefined,
+    captured: [] as unknown[],
+    capture(e: unknown) { this.captured.push(e); },
+    identify(id: string) { this.identity = id; },
+    reset() { this.identity = undefined; this.captured.splice(0); },
+  };
+  const a = createClientAnalytics(transport);
+  a.configure(true);
+  a.setConsent(true);
+  a.identify('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11');
+  assert.equal(transport.identity, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'identify reaches transport');
+  a.identify('+91phone');
+  assert.equal(transport.identity, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'invalid id dropped');
+  a.capture(buildEvent('outfit_viewed', 'web'));
+  assert.equal(transport.captured.length, 1);
+  // Consent withdrawal clears identity + queue on the REAL transport.
+  a.setConsent(false);
+  assert.equal(transport.identity, undefined);
+  assert.equal(transport.captured.length, 0);
+  // Re-enabling without renewed consent doesn't transmit.
+  a.configure(false);
+  a.configure(true);
+  a.capture(buildEvent('outfit_viewed', 'web'));
+  assert.equal(transport.captured.length, 0, 'consent revoked on disable');
 });

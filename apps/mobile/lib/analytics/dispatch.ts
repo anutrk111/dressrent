@@ -19,15 +19,19 @@ export function dispatchEvent(raw: unknown): AnalyticsEvent {
 }
 
 /// Client adapter: never emits authoritative events, even if platform says backend.
-export function clientAdapter(inner: { capture: (e: AnalyticsEvent) => void }) {
+export function clientAdapter(inner: {
+  capture: (e: AnalyticsEvent) => void;
+  identify: (id: string) => void;
+  reset: () => void;
+}) {
   return {
     capture(e: unknown) {
       const ev = dispatchEvent(e);
       if (AUTHORITATIVE_EVENTS.has(ev.name)) throw new Error('authoritative events are backend-only');
       inner.capture(ev);
     },
-    identify() {},
-    reset() {},
+    identify(id: string) { inner.identify(id); },
+    reset() { inner.reset(); },
   };
 }
 
@@ -52,8 +56,10 @@ export function consentAdapter(inner: { capture: (e: AnalyticsEvent) => void; id
   let enabled = false;
   let consented = false;
   return {
-    configure(v: boolean) { enabled = v; },
-    setConsent(v: boolean) { consented = v; if (!v) inner.reset(); },
+    setConsent(v: boolean) {
+      consented = v;
+      if (!v) { try { inner.reset(); } catch { /* safe */ } }
+    },
     capture(e: unknown) {
       if (!enabled || !consented) return; // never throws into business paths
       try { inner.capture(dispatchEvent(e)); } catch { /* drop invalid events */ }
