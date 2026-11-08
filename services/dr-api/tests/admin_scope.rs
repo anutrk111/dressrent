@@ -68,7 +68,11 @@ const SCOPED_READS: &[&str] = &[
 async fn admin_reads_reject_unauthenticated(pool: PgPool) {
     let app = app(&pool);
     for uri in SCOPED_READS {
-        assert_eq!(status(&app, uri, None).await, StatusCode::UNAUTHORIZED, "{uri} must reject anonymous");
+        assert_eq!(
+            status(&app, uri, None).await,
+            StatusCode::UNAUTHORIZED,
+            "{uri} must reject anonymous"
+        );
     }
 }
 

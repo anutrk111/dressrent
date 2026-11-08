@@ -1,10 +1,12 @@
 use crate::{
     ApiError, AppState, RequestId,
     access::{AuthUser, require_permission},
+    idem,
 };
 use axum::{
     Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -34,7 +36,7 @@ fn map(e: OpsError, id: RequestId) -> Response {
     }
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct TaskRequest {
     pub kind: String,
     pub order_item_id: Option<Uuid>,
@@ -79,29 +81,38 @@ pub async fn assign_task(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<TaskRequest>,
 ) -> Response {
     if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
         return r;
     }
-    match ops::assign_task(
-        &state.pool,
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
         user.0,
-        &body.kind,
-        body.order_item_id,
-        body.unit_id,
-        body.visit_id,
-        body.assigned_to,
+        "ops.assign_task",
+        &headers,
+        &bj,
+        id,
+        || async {
+            match ops::assign_task(
+                &state.pool,
+                user.0,
+                &body.kind,
+                body.order_item_id,
+                body.unit_id,
+                body.visit_id,
+                body.assigned_to,
+            )
+            .await
+            {
+                Ok(task) => Ok((StatusCode::OK, serde_json::json!({"task_id":task}))),
+                Err(e) => Err(map(e, id)),
+            }
+        },
     )
     .await
-    {
-        Ok(task) => Json(TaskResponse {
-            task_id: task,
-            request_id: id.0,
-        })
-        .into_response(),
-        Err(e) => map(e, id),
-    }
 }
 
 #[utoipa::path(post, path = "/api/v1/staff-tasks/{id}/complete", request_body = TaskCompleteRequest)]

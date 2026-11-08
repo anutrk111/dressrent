@@ -1,10 +1,12 @@
 use crate::{
     ApiError, AppState, RequestId,
     access::{AuthUser, require_permission},
+    idem,
 };
 use axum::{
     Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -29,13 +31,13 @@ fn map(e: NotifyError, id: RequestId) -> Response {
     }
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct NotifyRequest {
     pub template_key: String,
     pub recipient_user_id: Uuid,
     pub payload: serde_json::Value,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct TryonRequest {
     pub source_media_id: Uuid,
     pub listing_id: Option<Uuid>,
@@ -52,24 +54,39 @@ pub async fn queue_notification(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<NotifyRequest>,
 ) -> Response {
     // Internal/staff only — customers never trigger arbitrary templates.
     if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
         return r;
     }
-    match notifications::queue_notification(
-        &state.pool,
-        &body.template_key,
-        body.recipient_user_id,
-        body.payload,
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
+        user.0,
+        "notifications.queue",
+        &headers,
+        &bj,
+        id,
+        || async {
+            match notifications::queue_notification(
+                &state.pool,
+                &body.template_key,
+                body.recipient_user_id,
+                body.payload,
+            )
+            .await
+            {
+                Ok(n) => Ok((
+                    StatusCode::OK,
+                    serde_json::json!({"notification_id":n,"state":"QUEUED"}),
+                )),
+                Err(e) => Err(map(e, id)),
+            }
+        },
     )
     .await
-    {
-        Ok(n) => Json(serde_json::json!({"notification_id":n,"state":"QUEUED","request_id":id.0}))
-            .into_response(),
-        Err(e) => map(e, id),
-    }
 }
 
 #[utoipa::path(post, path = "/api/v1/tryon", request_body = TryonRequest, responses((status = 200, body = TryonResponse)))]
@@ -77,28 +94,39 @@ pub async fn request_tryon(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<TryonRequest>,
 ) -> Response {
     let enabled = std::env::var("FEATURE_TRYON")
         .map(|v| v == "true")
         .unwrap_or(false);
-    match notifications::request_tryon(
-        &state.pool,
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
         user.0,
-        body.source_media_id,
-        body.listing_id,
-        enabled,
+        "tryon.request",
+        &headers,
+        &bj,
+        id,
+        || async {
+            match notifications::request_tryon(
+                &state.pool,
+                user.0,
+                body.source_media_id,
+                body.listing_id,
+                enabled,
+            )
+            .await
+            {
+                Ok(session) => Ok((
+                    StatusCode::OK,
+                    serde_json::json!({"session_id":session,"state":"QUEUED"}),
+                )),
+                Err(e) => Err(map(e, id)),
+            }
+        },
     )
     .await
-    {
-        Ok(session) => Json(TryonResponse {
-            session_id: session,
-            state: "QUEUED".into(),
-            request_id: id.0,
-        })
-        .into_response(),
-        Err(e) => map(e, id),
-    }
 }
 
 #[utoipa::path(get, path = "/api/v1/tryon/{id}", responses((status = 200, body = TryonResponse)))]

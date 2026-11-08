@@ -1,10 +1,12 @@
 use crate::{
     ApiError, AppState, RequestId,
     access::{AuthUser, require_permission},
+    idem,
 };
 use axum::{
     Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -36,7 +38,7 @@ fn ok(value: serde_json::Value, id: RequestId) -> Response {
     Json(v).into_response()
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct RegistrationRequest {
     pub kind: String,
     pub boutique_name: Option<String>,
@@ -47,7 +49,7 @@ pub struct Decision {
     pub decision: String,
     pub reason: Option<String>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct IdentitySubmissionRequest {
     pub purpose: String,
     pub media_id: Uuid,
@@ -102,23 +104,39 @@ pub async fn create_registration(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<RegistrationRequest>,
 ) -> Response {
     if !matches!(body.kind.as_str(), "INDIVIDUAL" | "BOUTIQUE") {
         return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
-    match catalog::create_registration(
-        &state.pool,
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
         user.0,
-        &body.kind,
-        body.boutique_name.as_deref(),
-        &body.documents,
+        "partner.applications.create",
+        &headers,
+        &bj,
+        id,
+        || async {
+            match catalog::create_registration(
+                &state.pool,
+                user.0,
+                &body.kind,
+                body.boutique_name.as_deref(),
+                &body.documents,
+            )
+            .await
+            {
+                Ok(app) => Ok((
+                    StatusCode::OK,
+                    serde_json::json!({"application_id":app,"revision":1}),
+                )),
+                Err(e) => Err(map(e, id)),
+            }
+        },
     )
     .await
-    {
-        Ok(app) => ok(serde_json::json!({"application_id":app,"revision":1}), id),
-        Err(e) => map(e, id),
-    }
 }
 
 #[utoipa::path(post, path = "/api/v1/partner-applications/{id}/decisions", request_body = Decision)]
@@ -160,18 +178,42 @@ pub async fn submit_identity(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<IdentitySubmissionRequest>,
 ) -> Response {
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    return idem::wrap(
+        &state,
+        user.0,
+        "identity.submit",
+        &headers,
+        &bj,
+        id,
+        || async { submit_identity_inner(&state, id, user, body).await },
+    )
+    .await;
+}
+
+async fn submit_identity_inner(
+    state: &AppState,
+    id: RequestId,
+    user: AuthUser,
+    body: IdentitySubmissionRequest,
+) -> Result<(StatusCode, serde_json::Value), Response> {
     match body.purpose.as_str() {
         "SUPPLIER_APPLICATION" => {
             match catalog::submit_supplier_identity(&state.pool, user.0, body.media_id).await {
-                Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
-                Err(e) => map(e, id),
+                Ok(s) => Ok((StatusCode::OK, serde_json::json!({"submission_id":s}))),
+                Err(e) => Err(map(e, id)),
             }
         }
         "CUSTOMER_BOOKING" => {
             let Some(order) = body.order_id else {
-                return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+                return Err(err(
+                    "VALIDATION_FAILED",
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    id,
+                ));
             };
             match dr_persistence::order_ops::submit_customer_identity(
                 &state.pool,
@@ -181,20 +223,28 @@ pub async fn submit_identity(
             )
             .await
             {
-                Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
+                Ok(s) => Ok((StatusCode::OK, serde_json::json!({"submission_id":s}))),
                 Err(dr_persistence::order_ops::OrderOpsError::VerificationRequired) => {
-                    err("PAYMENT_NOT_CAPTURED", StatusCode::CONFLICT, id)
+                    Err(err("PAYMENT_NOT_CAPTURED", StatusCode::CONFLICT, id))
                 }
                 Err(dr_persistence::order_ops::OrderOpsError::Forbidden) => {
-                    err("FORBIDDEN", StatusCode::FORBIDDEN, id)
+                    Err(err("FORBIDDEN", StatusCode::FORBIDDEN, id))
                 }
                 Err(dr_persistence::order_ops::OrderOpsError::InvalidState) => {
-                    err("STATE_CONFLICT", StatusCode::CONFLICT, id)
+                    Err(err("STATE_CONFLICT", StatusCode::CONFLICT, id))
                 }
-                Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+                Err(_) => Err(err(
+                    "DATABASE_UNAVAILABLE",
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    id,
+                )),
             }
         }
-        _ => err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id),
+        _ => Err(err(
+            "VALIDATION_FAILED",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            id,
+        )),
     }
 }
 
