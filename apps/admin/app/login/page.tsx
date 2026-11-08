@@ -1,7 +1,8 @@
 'use client';
-import { useState } from 'react';
 import { getMe, requestOtp } from '@dressrent/api-client';
-import { BFF } from '../../lib/session';
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, FormField, Input, Badge } from '@dressrent/ui';
+import { useState } from 'react';
+import { BFF, signOut } from '../../lib/session';
 
 export default function Login() {
   const [mobile, setMobile] = useState('');
@@ -9,52 +10,76 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [pin, setPin] = useState('');
   const [factor, setFactor] = useState('');
-  const [me, setMe] = useState<{ mobile: string; is_admin: boolean; permissions: string[] } | null>(null);
+  const [me, setMe] = useState<{ mobile: string; permissions: string[] } | null>(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   async function run(fn: () => Promise<void>) {
-    setError('');
+    setError(''); setBusy(true);
     try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }
-  }
-  async function finish() {
-    const profile = await getMe(BFF, '');
-    if (!profile.is_admin && !profile.permissions.length) throw new Error('FORBIDDEN');
-    setMe(profile);
+    finally { setBusy(false); }
   }
 
   return (
-    <main style={{ padding: 24, maxWidth: 420 }}>
-      <h1>Operations sign-in</h1>
-      {me ? (
-        <section>
-          <p>Signed in as {me.mobile}</p>
-          <p>Permissions: {me.permissions.join(', ') || 'none'}</p>
-        </section>
-      ) : (
-        <section style={{ display: 'grid', gap: 12 }}>
-          <label>Mobile number<input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" /></label>
-          <button onClick={() => void run(async () => setChallenge((await requestOtp(BFF, '')).challenge_id))}>Send code</button>
-          {challenge ? (
-            <>
-              <label>Code<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /></label>
-              <button onClick={() => void run(async () => {
-                const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ challenge_id: challenge, code }) });
-                const v = await r.json();
-                if (!r.ok) throw new Error(v.code ?? 'FAILED');
-                if (v.admin_factor_required) { setFactor(v.factor_token); return; }
-                await finish();
-              })}>Verify</button>
-            </>
-          ) : null}
-          {factor ? (
-            <>
-              <label>Admin PIN<input type="password" value={pin} onChange={(e) => setPin(e.target.value)} /></label>
-              <button onClick={() => void run(async () => fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ factor_token: factor, pin }) }).then(async (r) => { if (!r.ok) throw new Error('UNAUTHORIZED'); await finish(); }))}>Continue</button>
-            </>
-          ) : null}
-        </section>
-      )}
-      {error ? <p role="alert">Error: {error}</p> : null}
+    <main className="flex min-h-dvh items-center justify-center bg-surface p-6">
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <CardTitle className="text-lg">DressRent Ops</CardTitle>
+          <CardDescription>Sign in with your operations account.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {me ? (
+            <div className="grid gap-3">
+              <p className="text-sm">Signed in as <span className="font-medium">{me.mobile}</span></p>
+              <div className="flex flex-wrap gap-1">
+                {me.permissions.length ? me.permissions.map((p) => <Badge key={p} variant="primary">{p}</Badge>) : <Badge variant="outline">customer</Badge>}
+              </div>
+              <div className="flex gap-2">
+                <Button onClick={() => location.assign('/')}>Open workspace</Button>
+                <Button variant="secondary" onClick={() => void signOut().then(() => setMe(null))}>Sign out</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              <FormField label="Mobile number">
+                <Input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" placeholder="+91…" autoComplete="tel" />
+              </FormField>
+              {!challenge ? (
+                <Button loading={busy} disabled={!mobile} onClick={() => void run(async () => setChallenge((await requestOtp(BFF, '')).challenge_id))}>
+                  Send code
+                </Button>
+              ) : null}
+              {challenge && !factor ? (
+                <>
+                  <FormField label="Verification code">
+                    <Input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" />
+                  </FormField>
+                  <Button loading={busy} disabled={!code} onClick={() => void run(async () => {
+                    const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ challenge_id: challenge, code }) });
+                    const v = await r.json();
+                    if (!r.ok) throw new Error(v.code ?? 'FAILED');
+                    if (v.admin_factor_required) { setFactor(v.factor_token); return; }
+                    setMe(await getMe(BFF, ''));
+                  })}>Verify</Button>
+                </>
+              ) : null}
+              {factor ? (
+                <>
+                  <FormField label="Admin PIN">
+                    <Input type="password" value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="off" />
+                  </FormField>
+                  <Button loading={busy} disabled={!pin} onClick={() => void run(async () => {
+                    const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ factor_token: factor, pin }) });
+                    if (!r.ok) throw new Error(((await r.json()) as { code?: string }).code ?? 'FAILED');
+                    setMe(await getMe(BFF, ''));
+                  })}>Continue</Button>
+                </>
+              ) : null}
+            </div>
+          )}
+          {error ? <p role="alert" className="mt-3 text-sm text-destructive">Error: {error}</p> : null}
+        </CardContent>
+      </Card>
     </main>
   );
 }

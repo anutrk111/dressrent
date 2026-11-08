@@ -1,4 +1,15 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-export default function Layout({children}: {children: ReactNode}) {
-  return <html lang="en"><body style={{fontFamily:'sans-serif',margin:'3rem',color:'#18332f'}}>{children}</body></html>;
+import '@fontsource-variable/inter';
+import './globals.css';
+import { Providers } from '../components/providers';
+
+export const metadata: Metadata = { title: 'DressRent' };
+
+export default function Layout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <body><Providers>{children}</Providers></body>
+    </html>
+  );
 }
