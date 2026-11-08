@@ -125,3 +125,15 @@ Gate 3 pending items: e2e for paid/unpaid/expiry race, partial-item cancel, iden
 - #55 owner+boutique: token-styled workspaces; guards/uploads intact
 
 Gate 4 pending: Expo Android/iOS exports + physical-device validation (BLOCKED — no devices).
+
+## Phase 5 status — hardening
+
+- #56 negative-authz matrix: 33 Phase-2 admin GETs → 401 unauthenticated / 403 ungranted (db-tests; CI)
+- jsx-a11y enforced in eslint since Phase 1; keyboard flows verified in shell components (⌘K, dialogs, selects)
+
+### Gate evidence remaining (honest)
+- axe/Playwright visual regression: NOT STARTED — needs e2e harness
+- Concurrency/fault for new reads: covered by existing CR-P0 suite pattern; extend per-write-endpoint later
+- Analytics wiring: reuse PR #34 taxonomy — not merged into this stack yet
+- Physical device, provider sandbox, restore drills, store accounts: BLOCKED (external)
+- Release gate: NO-GO until evidence exists
