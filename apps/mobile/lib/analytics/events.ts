@@ -49,4 +49,12 @@ export const EVENTS = {
   listing_rejected: { category: 'supplier' },
 } as const;
 
+/// Authoritative events — emitted ONLY by verified backend state
+/// transitions / the outbox consumer. Clients must not emit these.
+export const AUTHORITATIVE_EVENTS = new Set<string>([
+  'booking_confirmed', 'booking_cancelled', 'refund_reserved',
+  'refund_completed', 'order_settled',
+]);
+
+export type ClientEventName = Exclude<EventName, keyof Pick<typeof EVENTS, 'booking_confirmed' | 'booking_cancelled' | 'refund_reserved' | 'refund_completed' | 'order_settled'>>;
 export type EventName = keyof typeof EVENTS;

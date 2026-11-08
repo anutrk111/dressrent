@@ -37,3 +37,49 @@ test('fakeCollector + disabledAnalytics are non-blocking', () => {
   assert.equal(fake.captured.length, 1);
   disabledAnalytics.capture(buildEvent('page_viewed', 'web')); // no throw, no capture
 });
+
+test('direct capture() validates — unsafe constructed events rejected', () => {
+  const fake = fakeCollector();
+  // Bypassing buildEvent: an event with a sensitive property value or bad actor_id.
+  assert.throws(() =>
+    fake.capture({
+      name: 'page_viewed',
+      category: 'acquisition',
+      schema_version: 1,
+      event_id: 'ok-1',
+      occurred_at: new Date().toISOString(),
+      platform: 'web',
+      actor_id: '+919900000000', // not a UUID
+    } as never),
+  );
+  assert.throws(() =>
+    fake.capture({
+      name: 'page_viewed',
+      category: 'acquisition',
+      schema_version: 1,
+      event_id: 'ok-2',
+      occurred_at: new Date().toISOString(),
+      platform: 'web',
+      properties: { query_len: 'https://x?sig=secret' },
+    } as never),
+  );
+  assert.equal(fake.captured.length, 0, 'unsafe events must not reach the transport');
+});
+
+test('authoritative events cannot be built client-side', () => {
+  assert.throws(() => buildEvent('booking_confirmed' as never, 'web'));
+});
+
+test('consent gate: disabled analytics captures nothing', () => {
+  const fake = fakeCollector();
+  // Simulated consent layer: capture only when enabled+consented.
+  const gate = (enabled: boolean, consented: boolean, e: Parameters<typeof fake.capture>[0]) => {
+    if (!enabled || !consented) return;
+    fake.capture(e);
+  };
+  gate(false, false, buildEvent('page_viewed', 'web'));
+  gate(true, false, buildEvent('page_viewed', 'web'));
+  assert.equal(fake.captured.length, 0, 'no capture without enablement + consent');
+  gate(true, true, buildEvent('page_viewed', 'web'));
+  assert.equal(fake.captured.length, 1);
+});
