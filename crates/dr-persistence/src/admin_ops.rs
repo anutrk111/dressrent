@@ -1325,3 +1325,127 @@ pub async fn list_variants(pool: &PgPool) -> Result<Vec<VariantRow>, AdminError>
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct AdminUserRow {
+    pub id: Uuid,
+    pub mobile: String,
+    pub display_name: Option<String>,
+    pub status: String,
+    pub is_admin: bool,
+    pub roles: Vec<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Security module: staff users — admin_pin_hash never leaves the DB.
+pub async fn list_admin_users(pool: &PgPool) -> Result<Vec<AdminUserRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT u.id,u.mobile,u.display_name,u.status,u.is_admin,u.created_at,COALESCE(roles.keys,'{}') AS roles FROM users u LEFT JOIN LATERAL (SELECT array_agg(role_key) AS keys FROM role_bindings WHERE user_id=u.id) roles ON true WHERE u.is_admin OR COALESCE(array_length(roles.keys,1),0)>0 ORDER BY u.created_at LIMIT 500",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| AdminUserRow {
+            id: r.get("id"),
+            mobile: r.get("mobile"),
+            display_name: r.get("display_name"),
+            status: r.get("status"),
+            is_admin: r.get("is_admin"),
+            roles: r.get::<Vec<String>, _>("roles"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct RoleBindingRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub user_label: String,
+    pub role_key: String,
+    pub city_name: Option<String>,
+    pub boutique_id: Option<Uuid>,
+    pub granted_by: Option<Uuid>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Security module: grants with city/boutique scope — C-1 contract evidence.
+pub async fn list_role_bindings(pool: &PgPool) -> Result<Vec<RoleBindingRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT b.id,b.user_id,COALESCE(u.display_name,u.mobile) AS user_label,b.role_key,c.name AS city_name,b.boutique_id,b.granted_by,b.created_at FROM role_bindings b JOIN users u ON u.id=b.user_id LEFT JOIN cities c ON c.id=b.city_id ORDER BY b.created_at DESC LIMIT 500",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| RoleBindingRow {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            user_label: r.get("user_label"),
+            role_key: r.get("role_key"),
+            city_name: r.get("city_name"),
+            boutique_id: r.get("boutique_id"),
+            granted_by: r.get("granted_by"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct RoleRow {
+    pub key: String,
+    pub description: String,
+    pub permission_count: i64,
+    pub member_count: i64,
+}
+
+/// Security module: role catalog with permission/member counts.
+pub async fn list_roles(pool: &PgPool) -> Result<Vec<RoleRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT r.key,r.description,(SELECT count(*) FROM role_permissions WHERE role_key=r.key) AS permission_count,(SELECT count(*) FROM role_bindings WHERE role_key=r.key) AS member_count FROM roles r ORDER BY r.key",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| RoleRow {
+            key: r.get("key"),
+            description: r.get("description"),
+            permission_count: r.get("permission_count"),
+            member_count: r.get("member_count"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct AuditEventRow {
+    pub id: Uuid,
+    pub actor_id: Option<Uuid>,
+    pub event_type: String,
+    pub aggregate_id: Option<Uuid>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Security module: append-only audit trail — payload withheld (may carry sensitive fields).
+pub async fn list_audit_events(
+    pool: &PgPool,
+    event_type: Option<&str>,
+) -> Result<Vec<AuditEventRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,actor_id,event_type,aggregate_id,created_at FROM audit_events WHERE ($1::text IS NULL OR event_type=$1) ORDER BY created_at DESC LIMIT 500",
+    )
+    .bind(event_type)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| AuditEventRow {
+            id: r.get("id"),
+            actor_id: r.get("actor_id"),
+            event_type: r.get("event_type"),
+            aggregate_id: r.get("aggregate_id"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}

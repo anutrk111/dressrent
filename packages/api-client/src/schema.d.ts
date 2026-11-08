@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Security module: append-only audit trail (payload withheld). */
+        get: operations["audit_events_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/booking-policy": {
         parameters: {
             query?: never;
@@ -415,6 +432,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/role-bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Security module: role grants with city/boutique scope. */
+        get: operations["role_bindings_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Security module: role catalog. */
+        get: operations["roles_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/settlements": {
         parameters: {
             query?: never;
@@ -558,6 +609,23 @@ export interface paths {
         };
         /** Catalog module: physical garment units. */
         get: operations["units_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Security module: staff users (admin.access — secrets never leave DB). */
+        get: operations["admin_users_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1553,6 +1621,22 @@ export interface components {
             factor_token: string;
             pin: string;
         };
+        AdminUserRow: {
+            /** Format: date-time */
+            created_at: string;
+            display_name?: string | null;
+            /** Format: uuid */
+            id: string;
+            is_admin: boolean;
+            mobile: string;
+            roles: string[];
+            status: string;
+        };
+        AdminUsersResponse: {
+            /** Format: uuid */
+            request_id: string;
+            users: components["schemas"]["AdminUserRow"][];
+        };
         AgreementVersionRow: {
             /** Format: date-time */
             effective_at: string;
@@ -1570,6 +1654,22 @@ export interface components {
             code: string;
             fields: unknown;
             message: string;
+            /** Format: uuid */
+            request_id: string;
+        };
+        AuditEventRow: {
+            /** Format: uuid */
+            actor_id?: string | null;
+            /** Format: uuid */
+            aggregate_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            event_type: string;
+            /** Format: uuid */
+            id: string;
+        };
+        AuditEventsResponse: {
+            events: components["schemas"]["AuditEventRow"][];
             /** Format: uuid */
             request_id: string;
         };
@@ -2205,6 +2305,39 @@ export interface components {
             rental_end: string;
             rental_start: string;
         };
+        RoleBindingRow: {
+            /** Format: uuid */
+            boutique_id?: string | null;
+            city_name?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            granted_by?: string | null;
+            /** Format: uuid */
+            id: string;
+            role_key: string;
+            /** Format: uuid */
+            user_id: string;
+            user_label: string;
+        };
+        RoleBindingsResponse: {
+            bindings: components["schemas"]["RoleBindingRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
+        RoleRow: {
+            description: string;
+            key: string;
+            /** Format: int64 */
+            member_count: number;
+            /** Format: int64 */
+            permission_count: number;
+        };
+        RolesResponse: {
+            /** Format: uuid */
+            request_id: string;
+            roles: components["schemas"]["RoleRow"][];
+        };
         SettlementResponse: {
             /** Format: uuid */
             request_id: string;
@@ -2478,6 +2611,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgreementVersionsResponse"];
+                };
+            };
+        };
+    };
+    audit_events_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventsResponse"];
                 };
             };
         };
@@ -2901,6 +3053,44 @@ export interface operations {
             };
         };
     };
+    role_bindings_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleBindingsResponse"];
+                };
+            };
+        };
+    };
+    roles_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolesResponse"];
+                };
+            };
+        };
+    };
     settlements_list: {
         parameters: {
             query?: never;
@@ -3072,6 +3262,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnitsResponse"];
+                };
+            };
+        };
+    };
+    admin_users_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUsersResponse"];
                 };
             };
         };

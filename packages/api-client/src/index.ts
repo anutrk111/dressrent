@@ -267,3 +267,12 @@ export interface Variant { id: string; listing_id: string; size_label: string; m
 export const listCategories = (b: string, t: string) => req<{ categories: Category[] }>(b, 'GET', '/api/v1/admin/categories', t);
 export const listDesigns = (b: string, t: string) => req<{ designs: Design[] }>(b, 'GET', '/api/v1/admin/designs', t);
 export const listVariants = (b: string, t: string) => req<{ variants: Variant[] }>(b, 'GET', '/api/v1/admin/variants', t);
+
+export interface AdminUser { id: string; mobile: string; display_name: string | null; status: string; is_admin: boolean; roles: string[]; created_at: string }
+export interface RoleBinding { id: string; user_id: string; user_label: string; role_key: string; city_name: string | null; boutique_id: string | null; granted_by: string | null; created_at: string }
+export interface Role { key: string; description: string; permission_count: number; member_count: number }
+export interface AuditEvent { id: string; actor_id: string | null; event_type: string; aggregate_id: string | null; created_at: string }
+export const listAdminUsers = (b: string, t: string) => req<{ users: AdminUser[] }>(b, 'GET', '/api/v1/admin/users', t);
+export const listRoleBindings = (b: string, t: string) => req<{ bindings: RoleBinding[] }>(b, 'GET', '/api/v1/admin/role-bindings', t);
+export const listRoles = (b: string, t: string) => req<{ roles: Role[] }>(b, 'GET', '/api/v1/admin/roles', t);
+export const listAuditEvents = (b: string, t: string, eventType?: string) => req<{ events: AuditEvent[] }>(b, 'GET', `/api/v1/admin/audit-events${eventType ? `?event_type=${eventType}` : ''}`, t);

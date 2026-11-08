@@ -31,6 +31,27 @@
         }
       }
     },
+    "/api/v1/admin/audit-events": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Security module: append-only audit trail (payload withheld).",
+        "operationId": "audit_events_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/booking-policy": {
       "get": {
         "tags": [
@@ -494,6 +515,48 @@
         }
       }
     },
+    "/api/v1/admin/role-bindings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Security module: role grants with city/boutique scope.",
+        "operationId": "role_bindings_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleBindingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/roles": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Security module: role catalog.",
+        "operationId": "roles_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/settlements": {
       "get": {
         "tags": [
@@ -689,6 +752,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UnitsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Security module: staff users (admin.access — secrets never leave DB).",
+        "operationId": "admin_users_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUsersResponse"
                 }
               }
             }
@@ -1961,6 +2045,67 @@
           }
         }
       },
+      "AdminUserRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "mobile",
+          "status",
+          "is_admin",
+          "roles",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_admin": {
+            "type": "boolean"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminUsersResponse": {
+        "type": "object",
+        "required": [
+          "users",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUserRow"
+            }
+          }
+        }
+      },
       "AgreementVersionRow": {
         "type": "object",
         "required": [
@@ -2020,6 +2165,60 @@
           "fields": {},
           "message": {
             "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AuditEventRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "created_at"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "aggregate_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AuditEventsResponse": {
+        "type": "object",
+        "required": [
+          "events",
+          "request_id"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEventRow"
+            }
           },
           "request_id": {
             "type": "string",
@@ -4094,6 +4293,119 @@
           },
           "rental_start": {
             "type": "string"
+          }
+        }
+      },
+      "RoleBindingRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "user_label",
+          "role_key",
+          "created_at"
+        ],
+        "properties": {
+          "boutique_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "city_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "granted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role_key": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_label": {
+            "type": "string"
+          }
+        }
+      },
+      "RoleBindingsResponse": {
+        "type": "object",
+        "required": [
+          "bindings",
+          "request_id"
+        ],
+        "properties": {
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleBindingRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RoleRow": {
+        "type": "object",
+        "required": [
+          "key",
+          "description",
+          "permission_count",
+          "member_count"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "member_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "permission_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RolesResponse": {
+        "type": "object",
+        "required": [
+          "roles",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleRow"
+            }
           }
         }
       },
