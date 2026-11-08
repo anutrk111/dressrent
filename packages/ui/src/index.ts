@@ -25,3 +25,4 @@ export { CommandPalette, type PaletteItem } from './components/command-palette';
 export { DataTable, type Column } from './components/data-table';
 export { MoneyText, DateTimeText } from './components/text';
 export { IdChip } from './components/id-chip';
+export { SecureImage } from './components/secure-image';
