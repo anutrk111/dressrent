@@ -86,4 +86,4 @@ Living tracker for the Revision-3 implementation. One row per deliverable; statu
 
 | PR | Slice | Baseline | Result |
 | --- | --- | --- | --- |
-| (this) | Phase 0 docs | cfb36ee | pending |
+| #35 | Phase 0 docs (docs/17 + docs/18) | cfb36ee | OPEN — awaiting eng sign-off (Gate 0) |
