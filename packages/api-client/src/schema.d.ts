@@ -42,6 +42,23 @@ export interface paths {
         patch: operations["update_booking_policy"];
         trace?: never;
     };
+    "/api/v1/admin/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Content module: category taxonomy. */
+        get: operations["categories_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/cities": {
         parameters: {
             query?: never;
@@ -68,6 +85,23 @@ export interface paths {
         };
         /** Cleaning job list (dispatch board). */
         get: operations["cleaning_jobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/designs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Content module: named designs per category. */
+        get: operations["designs_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -524,6 +558,23 @@ export interface paths {
         };
         /** Catalog module: physical garment units. */
         get: operations["units_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Content module: listing size variants. */
+        get: operations["variants_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1547,6 +1598,19 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        CategoriesResponse: {
+            categories: components["schemas"]["CategoryRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
+        CategoryRow: {
+            /** Format: uuid */
+            id: string;
+            measurement_rules: unknown;
+            name: string;
+            /** Format: uuid */
+            parent_id?: string | null;
+        };
         ChallengeResponse: {
             /** Format: uuid */
             challenge_id: string;
@@ -1621,6 +1685,19 @@ export interface components {
             component: string;
             /** Format: int64 */
             paise: number;
+        };
+        DesignRow: {
+            /** Format: uuid */
+            category_id: string;
+            category_name: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        DesignsResponse: {
+            designs: components["schemas"]["DesignRow"][];
+            /** Format: uuid */
+            request_id: string;
         };
         EvidenceRequest: {
             evidence: string[];
@@ -2349,6 +2426,19 @@ export interface components {
             /** Format: int64 */
             valuation_paise: number;
         };
+        VariantRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listing_id: string;
+            measurements: unknown;
+            size_label: string;
+        };
+        VariantsResponse: {
+            /** Format: uuid */
+            request_id: string;
+            variants: components["schemas"]["VariantRow"][];
+        };
         VisitRow: {
             /** Format: uuid */
             id: string;
@@ -2416,6 +2506,25 @@ export interface operations {
         };
         responses: never;
     };
+    categories_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoriesResponse"];
+                };
+            };
+        };
+    };
     cities_list: {
         parameters: {
             query?: never;
@@ -2450,6 +2559,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CleaningJobsResponse"];
+                };
+            };
+        };
+    };
+    designs_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesignsResponse"];
                 };
             };
         };
@@ -2944,6 +3072,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnitsResponse"];
+                };
+            };
+        };
+    };
+    variants_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsResponse"];
                 };
             };
         };

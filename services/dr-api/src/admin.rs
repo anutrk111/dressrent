@@ -893,3 +893,79 @@ pub async fn notification_templates_list(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct CategoriesResponse {
+    pub categories: Vec<admin_ops::CategoryRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct DesignsResponse {
+    pub designs: Vec<admin_ops::DesignRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct VariantsResponse {
+    pub variants: Vec<admin_ops::VariantRow>,
+    pub request_id: Uuid,
+}
+
+/// Content module: category taxonomy.
+#[utoipa::path(get, path = "/api/v1/admin/categories", responses((status = 200, body = CategoriesResponse)))]
+pub async fn categories_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "publication.approve", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_categories(&state.pool).await {
+        Ok(categories) => Json(CategoriesResponse {
+            categories,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Content module: named designs per category.
+#[utoipa::path(get, path = "/api/v1/admin/designs", responses((status = 200, body = DesignsResponse)))]
+pub async fn designs_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "publication.approve", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_designs(&state.pool).await {
+        Ok(designs) => Json(DesignsResponse {
+            designs,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Content module: listing size variants.
+#[utoipa::path(get, path = "/api/v1/admin/variants", responses((status = 200, body = VariantsResponse)))]
+pub async fn variants_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "publication.approve", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_variants(&state.pool).await {
+        Ok(variants) => Json(VariantsResponse {
+            variants,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

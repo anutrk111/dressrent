@@ -59,6 +59,27 @@
         "responses": {}
       }
     },
+    "/api/v1/admin/categories": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Content module: category taxonomy.",
+        "operationId": "categories_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoriesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/cities": {
       "get": {
         "tags": [
@@ -94,6 +115,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CleaningJobsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/designs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Content module: named designs per category.",
+        "operationId": "designs_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignsResponse"
                 }
               }
             }
@@ -647,6 +689,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UnitsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/variants": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Content module: listing size variants.",
+        "operationId": "variants_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantsResponse"
                 }
               }
             }
@@ -2045,6 +2108,50 @@
           }
         }
       },
+      "CategoriesResponse": {
+        "type": "object",
+        "required": [
+          "categories",
+          "request_id"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CategoryRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "measurement_rules"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "measurement_rules": {},
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "ChallengeResponse": {
         "type": "object",
         "required": [
@@ -2298,6 +2405,50 @@
           "paise": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "DesignRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "category_id",
+          "category_name",
+          "name"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "category_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DesignsResponse": {
+        "type": "object",
+        "required": [
+          "designs",
+          "request_id"
+        ],
+        "properties": {
+          "designs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DesignRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -4666,6 +4817,48 @@
           "valuation_paise": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "VariantRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "listing_id",
+          "size_label",
+          "measurements"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "measurements": {},
+          "size_label": {
+            "type": "string"
+          }
+        }
+      },
+      "VariantsResponse": {
+        "type": "object",
+        "required": [
+          "variants",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariantRow"
+            }
           }
         }
       },

@@ -260,3 +260,10 @@ export interface NotificationTemplate { id: string; key: string; channel: string
 export const listTryonSessions = (b: string, t: string, state?: string) => req<{ sessions: TryonSession[] }>(b, 'GET', `/api/v1/admin/tryon-sessions${state ? `?state=${state}` : ''}`, t);
 export const listNotifications = (b: string, t: string, state?: string) => req<{ notifications: AdminNotification[] }>(b, 'GET', `/api/v1/admin/notifications${state ? `?state=${state}` : ''}`, t);
 export const listNotificationTemplates = (b: string, t: string) => req<{ templates: NotificationTemplate[] }>(b, 'GET', '/api/v1/admin/notification-templates', t);
+
+export interface Category { id: string; parent_id: string | null; name: string; measurement_rules: Record<string, unknown> }
+export interface Design { id: string; category_id: string; category_name: string; name: string }
+export interface Variant { id: string; listing_id: string; size_label: string; measurements: Record<string, unknown> }
+export const listCategories = (b: string, t: string) => req<{ categories: Category[] }>(b, 'GET', '/api/v1/admin/categories', t);
+export const listDesigns = (b: string, t: string) => req<{ designs: Design[] }>(b, 'GET', '/api/v1/admin/designs', t);
+export const listVariants = (b: string, t: string) => req<{ variants: Variant[] }>(b, 'GET', '/api/v1/admin/variants', t);
