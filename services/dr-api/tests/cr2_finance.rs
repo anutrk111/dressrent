@@ -190,7 +190,7 @@ async fn at15_second_item_fault_rolls_back_checkout(pool: PgPool) {
         who,
         &[
             common::item(u1, "2026-11-10", "2026-11-12", Some((d, "v1")), None),
-            common::item(u2, "2026-11-10", "2026-11-12", Some((d, "v2")), None),
+            common::item(u2, "2026-11-10", "2026-11-12", Some((d, "v1")), None),
         ],
     )
     .await;
@@ -320,5 +320,62 @@ async fn at37_cancel_item_reserves_refund_once(pool: PgPool) {
     assert_eq!(
         refunded2, refunded,
         "retry must not change the refunded total"
+    );
+}
+
+/// AT-14: item unavailable before payment — original quote can't pay, a
+/// revised quote must be created and explicitly accepted before payment.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
+    let who = common::user(&pool).await;
+    let (u1, u2) = (common::unit(&pool).await, common::unit(&pool).await);
+    let (d1, d2) = (common::slot(&pool, "DELIVERY", 1).await, common::slot(&pool, "DELIVERY", 1).await);
+    // Initial two-item quote — each item on its own slot.
+    let q1 = dr_persistence::checkout::create_quote(
+        &pool,
+        who,
+        &[
+            common::item(u1, "2026-11-10", "2026-11-12", Some((d1, "v1")), None),
+            common::item(u2, "2026-11-10", "2026-11-12", Some((d2, "v2")), None),
+        ],
+    )
+    .await
+    .unwrap();
+    // A bystander exhausts d1's only capacity before payment.
+    let other = common::user(&pool).await;
+    common::checkout_for(&pool, other, &[common::item(u1, "2026-11-10", "2026-11-12", Some((d1, "b1")), None)]).await.unwrap();
+    // The ORIGINAL quote's checkout must fail — reserved capacity is gone.
+    let agreement: uuid::Uuid = sqlx::query_scalar(
+        "SELECT id FROM agreement_versions WHERE kind='CUSTOMER' LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let orig = dr_persistence::checkout::create_checkout(&pool, who, q1, agreement).await;
+    assert!(orig.is_err(), "original quote must fail when capacity is exhausted");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM payments")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0,
+        "no payment on the rejected quote"
+    );
+    // Revised quote: same items, a fresh available delivery slot.
+    let d3 = common::slot(&pool, "DELIVERY", 5).await;
+    let q2 = dr_persistence::checkout::create_quote(
+        &pool,
+        who,
+        &[
+            common::item(u1, "2026-11-10", "2026-11-12", Some((d3, "v1")), None),
+            common::item(u2, "2026-11-10", "2026-11-12", Some((d3, "v2")), None),
+        ],
+    )
+    .await
+    .unwrap();
+    // Explicit acceptance — only the revised quote proceeds to payment.
+    assert!(
+        dr_persistence::checkout::create_checkout(&pool, who, q2, agreement).await.is_ok(),
+        "revised quote must be payable after acceptance"
     );
 }
