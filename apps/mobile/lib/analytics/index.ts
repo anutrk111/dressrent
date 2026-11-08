@@ -1,7 +1,7 @@
 // Non-blocking analytics adapter interface + no-op/fake implementations.
 import type { AnalyticsEvent, AnalyticsPlatform } from './events.ts';
 import { EVENTS } from './events.ts';
-import { isAllowedActorId, scrubProperties } from './privacy.ts';
+import { allowlistProperties, isAllowedActorId } from './privacy.ts';
 
 export interface AnalyticsAdapter {
   capture(event: AnalyticsEvent): void;
@@ -40,11 +40,11 @@ export function buildEvent(
     name,
     category: EVENTS[name].category,
     schema_version: 1,
-    event_id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    event_id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `evt-${Math.random().toString(36).slice(2)}`,
     occurred_at: new Date().toISOString(),
     actor_id: actorId && isAllowedActorId(actorId) ? actorId : undefined,
     platform,
-    properties: properties ? scrubProperties(properties) : undefined,
+    properties: properties ? allowlistProperties(EVENTS[name].category, properties) : undefined,
     correlation_id: correlationId,
   };
 }
