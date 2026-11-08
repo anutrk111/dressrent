@@ -329,7 +329,10 @@ async fn at37_cancel_item_reserves_refund_once(pool: PgPool) {
 async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
     let who = common::user(&pool).await;
     let (u1, u2) = (common::unit(&pool).await, common::unit(&pool).await);
-    let (d1, d2) = (common::slot(&pool, "DELIVERY", 1).await, common::slot(&pool, "DELIVERY", 1).await);
+    let (d1, d2) = (
+        common::slot(&pool, "DELIVERY", 1).await,
+        common::slot(&pool, "DELIVERY", 1).await,
+    );
     // Initial two-item quote — each item on its own slot.
     let q1 = dr_persistence::checkout::create_quote(
         &pool,
@@ -343,16 +346,30 @@ async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
     .unwrap();
     // A bystander exhausts d1's only capacity before payment.
     let other = common::user(&pool).await;
-    common::checkout_for(&pool, other, &[common::item(u1, "2026-11-10", "2026-11-12", Some((d1, "b1")), None)]).await.unwrap();
-    // The ORIGINAL quote's checkout must fail — reserved capacity is gone.
-    let agreement: uuid::Uuid = sqlx::query_scalar(
-        "SELECT id FROM agreement_versions WHERE kind='CUSTOMER' LIMIT 1",
+    common::checkout_for(
+        &pool,
+        other,
+        &[common::item(
+            u1,
+            "2026-11-10",
+            "2026-11-12",
+            Some((d1, "b1")),
+            None,
+        )],
     )
-    .fetch_one(&pool)
     .await
     .unwrap();
+    // The ORIGINAL quote's checkout must fail — reserved capacity is gone.
+    let agreement: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM agreement_versions WHERE kind='CUSTOMER' LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let orig = dr_persistence::checkout::create_checkout(&pool, who, q1, agreement).await;
-    assert!(orig.is_err(), "original quote must fail when capacity is exhausted");
+    assert!(
+        orig.is_err(),
+        "original quote must fail when capacity is exhausted"
+    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM payments")
             .fetch_one(&pool)
@@ -375,7 +392,9 @@ async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
     .unwrap();
     // Explicit acceptance — only the revised quote proceeds to payment.
     assert!(
-        dr_persistence::checkout::create_checkout(&pool, who, q2, agreement).await.is_ok(),
+        dr_persistence::checkout::create_checkout(&pool, who, q2, agreement)
+            .await
+            .is_ok(),
         "revised quote must be payable after acceptance"
     );
 }
