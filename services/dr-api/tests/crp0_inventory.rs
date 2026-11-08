@@ -490,3 +490,107 @@ async fn crp0_counter_equals_distinct_active_visits(pool: PgPool) {
     assert_counters_ok(&pool).await;
     let _ = AvailabilityError::NotFound;
 }
+
+/// AT-10: an aborted expiry transaction leaves NO partial release —
+/// occupancy, capacity and session state are untouched; a clean retry
+/// expires exactly once.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at_10_aborted_expiry_leaves_no_partial_state(pool: PgPool) {
+    let (u, d, p) = (
+        unit(&pool).await,
+        slot(&pool, "DELIVERY", 5).await,
+        slot(&pool, "PICKUP", 5).await,
+    );
+    let who = common::user(&pool).await;
+    let session = checkout_for(
+        &pool,
+        who,
+        &[item(
+            u,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            Some((d, "v1")),
+            Some((p, "v1")),
+        )],
+    )
+    .await
+    .unwrap();
+    let _ = (u, d, p); // occupancy/capacity refs come from checkout_for's hold
+    let occ_before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM unit_occupancy WHERE state='HELD'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let state_before: String =
+        sqlx::query_scalar("SELECT state FROM checkout_sessions WHERE id=$1")
+            .bind(session)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (db, dp) = (slot_counts(&pool, d).await, slot_counts(&pool, p).await);
+
+    // Begin an expiry tx, run it, then ABORT (crash simulation) — the tx
+    // never commits, so no state change survives.
+    {
+        let mut tx = pool.begin().await.unwrap();
+        let _ = dr_persistence::availability::expire_checkout_tx(&mut tx, session).await;
+        tx.rollback().await.unwrap(); // aborted — must commit nothing
+    }
+    let state: String = sqlx::query_scalar("SELECT state FROM checkout_sessions WHERE id=$1")
+        .bind(session)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        state, state_before,
+        "aborted expiry must not change session state"
+    );
+    let occ_after: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM unit_occupancy WHERE state='HELD'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        occ_after, occ_before,
+        "aborted expiry must not release occupancy"
+    );
+    assert_eq!(
+        slot_counts(&pool, d).await,
+        db,
+        "aborted expiry must not release DELIVERY capacity"
+    );
+    assert_eq!(
+        slot_counts(&pool, p).await,
+        dp,
+        "aborted expiry must not release PICKUP capacity"
+    );
+
+    // Remove the fault — a clean expiry completes exactly once.
+    common::expire_all(&pool, session).await;
+    common::sweep(&pool).await;
+    let state2: String = sqlx::query_scalar("SELECT state FROM checkout_sessions WHERE id=$1")
+        .bind(session)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state2, "EXPIRED");
+    let occ2: i64 = sqlx::query_scalar("SELECT count(*) FROM unit_occupancy WHERE state='HELD'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(occ2 < occ_before, "successful expiry releases occupancy");
+    // Second expiry is a no-op — no double release.
+    let (d2a, d2b) = (slot_counts(&pool, d).await, slot_counts(&pool, p).await);
+    common::expire_all(&pool, session).await;
+    common::sweep(&pool).await;
+    assert_eq!(
+        slot_counts(&pool, d).await,
+        d2a,
+        "repeat expiry does not double-release DELIVERY"
+    );
+    assert_eq!(
+        slot_counts(&pool, p).await,
+        d2b,
+        "repeat expiry does not double-release PICKUP"
+    );
+}
