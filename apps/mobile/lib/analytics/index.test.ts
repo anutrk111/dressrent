@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEvent, disabledAnalytics, fakeCollector } from './index.ts';
+import { clientAdapter, consentAdapter, dispatchEvent } from './dispatch.ts';
 import { allowlistProperties, isAllowedActorId } from './privacy.ts';
 
 test('allowlistProperties keeps only approved keys and scrubs sensitive values', () => {
@@ -82,4 +83,33 @@ test('consent gate: disabled analytics captures nothing', () => {
   assert.equal(fake.captured.length, 0, 'no capture without enablement + consent');
   gate(true, true, buildEvent('page_viewed', 'web'));
   assert.equal(fake.captured.length, 1);
+});
+
+test('dispatchEvent: unknown name, mismatched category, unsafe props rejected', () => {
+assert.throws(() => dispatchEvent({ name: 'not_a_real_event', category: 'checkout', schema_version: 1, event_id: 'x-1', occurred_at: new Date().toISOString(), platform: 'web' }));
+  assert.throws(() => dispatchEvent({ name: 'outfit_viewed', category: 'checkout', schema_version: 1, event_id: 'x-2', occurred_at: new Date().toISOString(), platform: 'web' })); // outfit_viewed is discovery
+  // Property smuggling: an allowlisted category but a non-approved key is dropped.
+  const e = dispatchEvent({ name: 'search_performed', category: 'discovery', schema_version: 1, event_id: 'x-3', occurred_at: new Date().toISOString(), platform: 'web', properties: { result_count: 5, phone: '+9199' } });
+  assert.equal((e as { properties?: { phone?: string } }).properties?.phone, undefined);
+});
+
+test('clientAdapter rejects authoritative events at runtime', () => {
+const captured: unknown[] = [];
+  const c = clientAdapter({ capture: (e: unknown) => captured.push(e) });
+  assert.throws(() => c.capture({ name: 'booking_confirmed', category: 'authoritative', schema_version: 1, event_id: 'x-4', occurred_at: new Date().toISOString(), platform: 'backend' }));
+});
+
+test('consentAdapter: no capture without enablement+consent, reset on withdrawal', () => {
+const captured: unknown[] = [];
+  const a = consentAdapter({ capture: (e: unknown) => captured.push(e), identify: () => {}, reset: () => captured.splice(0) });
+  a.capture(buildEvent('page_viewed', 'web')); // disabled
+  assert.equal(captured.length, 0);
+  a.configure(true);
+  a.capture(buildEvent('page_viewed', 'web')); // enabled but no consent
+  assert.equal(captured.length, 0);
+  a.setConsent(true);
+  a.capture(buildEvent('page_viewed', 'web')); // enabled + consent
+  assert.equal(captured.length, 1);
+  a.setConsent(false); // withdrawal clears queue
+  assert.equal(captured.length, 0);
 });
