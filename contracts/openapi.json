@@ -38,6 +38,27 @@
         "responses": {}
       }
     },
+    "/api/v1/admin/cleaning-jobs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Cleaning job list (dispatch board).",
+        "operationId": "cleaning_jobs",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleaningJobsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/metrics": {
       "get": {
         "tags": [
@@ -154,6 +175,69 @@
           "required": true
         },
         "responses": {}
+      }
+    },
+    "/api/v1/admin/staff": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Assignable staff directory for task-assignment pickers.",
+        "operationId": "staff_directory",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffDirectoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/staff-tasks": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Dispatch board: staff tasks with optional state/kind filters.",
+        "operationId": "staff_tasks",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffTasksResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/visits": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Slot visits (delivery/pickup grouping view).",
+        "operationId": "visits",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitsResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/agreements/{id}": {
@@ -1546,6 +1630,64 @@
           }
         }
       },
+      "CleaningJobRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "cleaner_name",
+          "state",
+          "items"
+        ],
+        "properties": {
+          "cleaner_name": {
+            "type": "string"
+          },
+          "dispatched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "returned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "CleaningJobsResponse": {
+        "type": "object",
+        "required": [
+          "jobs",
+          "request_id"
+        ],
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CleaningJobRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "CleaningRequest": {
         "type": "object",
         "required": [
@@ -2474,6 +2616,125 @@
           }
         }
       },
+      "StaffDirectoryResponse": {
+        "type": "object",
+        "required": [
+          "staff",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staff": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffUser"
+            }
+          }
+        }
+      },
+      "StaffTaskRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "assigned_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order_item_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "unit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "visit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "StaffTasksResponse": {
+        "type": "object",
+        "required": [
+          "tasks",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffTaskRow"
+            }
+          }
+        }
+      },
+      "StaffUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "mobile"
+        ],
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mobile": {
+            "type": "string"
+          }
+        }
+      },
       "TaskCompleteRequest": {
         "type": "object",
         "required": [
@@ -2701,6 +2962,55 @@
           "valuation_paise": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "VisitRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "slot_id",
+          "kind",
+          "state",
+          "item_refcount"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_refcount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "slot_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "VisitsResponse": {
+        "type": "object",
+        "required": [
+          "visits",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "visits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitRow"
+            }
           }
         }
       }

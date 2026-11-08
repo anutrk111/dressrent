@@ -25,6 +25,23 @@ export interface paths {
         patch: operations["update_booking_policy"];
         trace?: never;
     };
+    "/api/v1/admin/cleaning-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cleaning job list (dispatch board). */
+        get: operations["cleaning_jobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/metrics": {
         parameters: {
             query?: never;
@@ -142,6 +159,57 @@ export interface paths {
         head?: never;
         /** Resize a slot's shared capacity — never below the held+confirmed load. */
         patch: operations["set_slot_capacity"];
+        trace?: never;
+    };
+    "/api/v1/admin/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Assignable staff directory for task-assignment pickers. */
+        get: operations["staff_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/staff-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dispatch board: staff tasks with optional state/kind filters. */
+        get: operations["staff_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Slot visits (delivery/pickup grouping view). */
+        get: operations["visits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/agreements/{id}": {
@@ -1151,6 +1219,23 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        CleaningJobRow: {
+            cleaner_name: string;
+            /** Format: date-time */
+            dispatched_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            items: number;
+            /** Format: date-time */
+            returned_at?: string | null;
+            state: string;
+        };
+        CleaningJobsResponse: {
+            jobs: components["schemas"]["CleaningJobRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         CleaningRequest: {
             cleaner_name: string;
             unit_ids: string[];
@@ -1430,6 +1515,39 @@ export interface components {
         SlotTemplateUpdate: {
             active: boolean;
         };
+        StaffDirectoryResponse: {
+            /** Format: uuid */
+            request_id: string;
+            staff: components["schemas"]["StaffUser"][];
+        };
+        StaffTaskRow: {
+            /** Format: uuid */
+            assigned_to?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            notes?: string | null;
+            /** Format: uuid */
+            order_item_id?: string | null;
+            state: string;
+            /** Format: uuid */
+            unit_id?: string | null;
+            /** Format: uuid */
+            visit_id?: string | null;
+        };
+        StaffTasksResponse: {
+            /** Format: uuid */
+            request_id: string;
+            tasks: components["schemas"]["StaffTaskRow"][];
+        };
+        StaffUser: {
+            display_name?: string | null;
+            /** Format: uuid */
+            id: string;
+            mobile: string;
+        };
         TaskCompleteRequest: {
             /** Format: uuid */
             otp_challenge_id?: string | null;
@@ -1499,6 +1617,21 @@ export interface components {
             /** Format: int64 */
             valuation_paise: number;
         };
+        VisitRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            item_refcount: number;
+            kind: string;
+            /** Format: uuid */
+            slot_id: string;
+            state: string;
+        };
+        VisitsResponse: {
+            /** Format: uuid */
+            request_id: string;
+            visits: components["schemas"]["VisitRow"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -1531,6 +1664,25 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    cleaning_jobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CleaningJobsResponse"];
+                };
+            };
+        };
     };
     metrics: {
         parameters: {
@@ -1626,6 +1778,63 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    staff_directory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDirectoryResponse"];
+                };
+            };
+        };
+    };
+    staff_tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffTasksResponse"];
+                };
+            };
+        };
+    };
+    visits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitsResponse"];
+                };
+            };
+        };
     };
     agreement: {
         parameters: {

@@ -314,6 +314,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/slots/{id}", patch(admin::set_slot_capacity))
         .route("/api/v1/admin/ops-reviews", get(admin::list_ops_reviews))
         .route("/api/v1/admin/metrics", get(admin::metrics))
+        .route("/api/v1/admin/staff-tasks", get(admin::staff_tasks))
+        .route("/api/v1/admin/staff", get(admin::staff_directory))
+        .route("/api/v1/admin/cleaning-jobs", get(admin::cleaning_jobs))
+        .route("/api/v1/admin/visits", get(admin::visits))
         .route(
             "/api/v1/admin/ops-reviews/{id}/resolve",
             post(admin::resolve_ops_review),
@@ -435,6 +439,10 @@ async fn echo(
         admin::list_ops_reviews,
         admin::resolve_ops_review,
         admin::metrics,
+        admin::staff_tasks,
+        admin::staff_directory,
+        admin::cleaning_jobs,
+        admin::visits,
     ),
     components(schemas(
         Health,
@@ -456,6 +464,10 @@ async fn echo(
         admin::SlotTemplateUpdate,
         admin::SlotCapacityRequest,
         admin::OpsMetricsResponse,
+        admin::StaffTasksResponse,
+        admin::StaffDirectoryResponse,
+        admin::CleaningJobsResponse,
+        admin::VisitsResponse,
         boutiques::MemberGrant,
         boutiques::MemberResponse,
         catalog::RegistrationRequest,
