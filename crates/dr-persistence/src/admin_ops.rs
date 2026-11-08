@@ -829,3 +829,79 @@ pub async fn list_offers_admin(
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct ListingRow {
+    pub id: Uuid,
+    pub application_id: Uuid,
+    pub partner_profile_id: Uuid,
+    pub category_id: Uuid,
+    pub publication_state: String,
+    pub rent_paise: Option<i64>,
+    pub deposit_paise: Option<i64>,
+    pub owner_share_bps: Option<i32>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Catalog module: published listings with latest terms.
+pub async fn list_listings_admin(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<ListingRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT l.id,l.application_id,l.partner_profile_id,l.category_id,l.publication_state,l.created_at,t.rent_paise,t.deposit_paise,t.owner_share_bps FROM listings l LEFT JOIN LATERAL (SELECT rent_paise,deposit_paise,owner_share_bps FROM listing_terms WHERE listing_id=l.id ORDER BY revision DESC LIMIT 1) t ON true WHERE ($1::text IS NULL OR l.publication_state=$1) ORDER BY l.created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| ListingRow {
+            id: r.get("id"),
+            application_id: r.get("application_id"),
+            partner_profile_id: r.get("partner_profile_id"),
+            category_id: r.get("category_id"),
+            publication_state: r.get("publication_state"),
+            rent_paise: r.get("rent_paise"),
+            deposit_paise: r.get("deposit_paise"),
+            owner_share_bps: r.get("owner_share_bps"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct UnitRow {
+    pub id: Uuid,
+    pub variant_id: Uuid,
+    pub serial: String,
+    pub custody: String,
+    pub readiness: String,
+    pub condition_revision: i32,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Catalog module: physical garment units.
+pub async fn list_units_admin(
+    pool: &PgPool,
+    readiness: Option<&str>,
+) -> Result<Vec<UnitRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,variant_id,serial,custody,readiness,condition_revision,created_at FROM garment_units WHERE ($1::text IS NULL OR readiness=$1) ORDER BY serial LIMIT 500",
+    )
+    .bind(readiness)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| UnitRow {
+            id: r.get("id"),
+            variant_id: r.get("variant_id"),
+            serial: r.get("serial"),
+            custody: r.get("custody"),
+            readiness: r.get("readiness"),
+            condition_revision: r.get("condition_revision"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}

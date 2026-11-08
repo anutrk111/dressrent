@@ -553,3 +553,56 @@ pub async fn offers_list(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct ListingsResponse {
+    pub listings: Vec<admin_ops::ListingRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct UnitsResponse {
+    pub units: Vec<admin_ops::UnitRow>,
+    pub request_id: Uuid,
+}
+
+/// Catalog module: published listings with latest terms.
+#[utoipa::path(get, path = "/api/v1/admin/listings", responses((status = 200, body = ListingsResponse)))]
+pub async fn listings_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "publication.approve", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_listings_admin(&state.pool, f.state.as_deref()).await {
+        Ok(listings) => Json(ListingsResponse {
+            listings,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Catalog module: physical garment units.
+#[utoipa::path(get, path = "/api/v1/admin/units", responses((status = 200, body = UnitsResponse)))]
+pub async fn units_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "publication.approve", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_units_admin(&state.pool, f.state.as_deref()).await {
+        Ok(units) => Json(UnitsResponse {
+            units,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

@@ -463,6 +463,8 @@ async fn echo(
         admin::identity_submissions_list,
         admin::listing_applications_list,
         admin::offers_list,
+        admin::listings_list,
+        admin::units_list,
     ),
     components(schemas(
         Health,
@@ -496,6 +498,8 @@ async fn echo(
         admin::IdentitySubmissionsResponse,
         admin::ListingApplicationsResponse,
         admin::OffersResponse,
+        admin::ListingsResponse,
+        admin::UnitsResponse,
         boutiques::MemberGrant,
         boutiques::MemberResponse,
         catalog::RegistrationRequest,
