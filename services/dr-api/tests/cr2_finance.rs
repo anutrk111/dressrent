@@ -162,7 +162,12 @@ async fn at15_multi_item_single_payment_atomic(pool: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn at15_second_item_fault_rolls_back_checkout(pool: PgPool) {
     let who = common::user(&pool).await;
-    let (u1, u2) = (common::unit(&pool).await, common::unit(&pool).await);
+    // hold_resources_tx sorts units by UUID — the fault must target the
+    // deterministically-LATER unit so the first item's mutation is attempted
+    // before the injected failure.
+    let a = common::unit(&pool).await;
+    let b = common::unit(&pool).await;
+    let (u1, u2) = if a < b { (a, b) } else { (b, a) };
     let d = common::slot(&pool, "DELIVERY", 5).await;
     let occ0: i64 = sqlx::query_scalar("SELECT count(*) FROM unit_occupancy WHERE state='HELD'")
         .fetch_one(&pool)
