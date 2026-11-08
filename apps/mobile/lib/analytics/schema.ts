@@ -22,7 +22,6 @@ export const EVENT_SCHEMAS: Record<string, Record<string, PropSpec>> = {
   filter_applied: { category_id: ID, city_id: ID },
   outfit_viewed: { category_id: ID, city_id: ID },
   wishlist_item_added: {},
-  availability_checked: {},
   tryon_started: { session_id: ID }, tryon_completed: { session_id: ID, latency_ms: { kind: 'number', min: 0, max: 300000 } },
   tryon_failed: { session_id: ID, result: ENUM_REASON },
   quote_created: { item_count: { kind: 'int', min: 1, max: 50 }, city_id: ID },
