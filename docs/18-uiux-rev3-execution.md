@@ -87,3 +87,25 @@ Living tracker for the Revision-3 implementation. One row per deliverable; statu
 | PR | Slice | Baseline | Result |
 | --- | --- | --- | --- |
 | #35 | Phase 0 docs (docs/17 + docs/18) | cfb36ee | OPEN — awaiting eng sign-off (Gate 0) |
+
+## Phase 2 status — 15-module audit (Gate 2)
+
+| Module (docs/06) | Route(s) | Endpoints | Status |
+| --- | --- | --- | --- |
+| Operations overview | `/`, `/ops/reviews` | metrics, ops-reviews | DONE |
+| Partner compliance | `/compliance` | partner-applications + decisions | DONE |
+| Valuation desk | `/valuation` | listing-applications, offers, evidence-decisions | DONE |
+| Catalog & inventory | `/catalog` | listings, units, publication-decisions | DONE |
+| Calendar | `/calendar` | slot-instances, templates, capacity | DONE |
+| Serviceability & slots | `/calendar` tabs | cities, pincodes, templates | DONE |
+| Dispatch | `/ops/dispatch`, `/ops/custody` | staff-tasks, staff, cleaning-jobs, visits, assign-task | DONE |
+| Assessment | `/assessment` | inspections + record | DONE |
+| Finance | `/finance/*` (5) | reconciliation, refunds, payouts, settlements, orders | DONE |
+| Agreements & rules | `/settings/policy` | agreements, policy-versions | DONE |
+| Renewals | `/settings/policy` | renewals | DONE |
+| Try-on | `/tryon` | tryon-sessions | DONE |
+| Messaging | `/messaging` | notifications, templates | DONE |
+| Content | `/content` | categories, designs, variants | DONE |
+| Security & audit | `/settings/security` | users, role-bindings, roles, audit-events | DONE |
+
+Phase-2 PRs: #37 metrics · #38 dispatch · #39 finance · #40 compliance · #41 valuation · #42 catalog · #43 planning · #44 assessment · #45 agreements · #46 engagement · #47 content · #48 security. Gate 2: all 15 modules have scoped reads + screens; remaining per-module detail/actions evolve in Phase 3/4.
