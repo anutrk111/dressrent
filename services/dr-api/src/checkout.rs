@@ -106,6 +106,8 @@ pub struct QuoteResponse {
 pub struct CheckoutResponse {
     pub checkout_session_id: Uuid,
     pub hold_expires_at: String,
+    /// DB server time — clients use this to skew-correct hold countdowns (C-3).
+    pub server_now: String,
     pub request_id: Uuid,
 }
 #[derive(Serialize, ToSchema)]
@@ -182,9 +184,14 @@ pub async fn create_checkout(
                     .fetch_optional(&state.pool)
                     .await
                     .unwrap_or_default();
+            let server_now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap_or_else(|_| chrono::Utc::now());
             Json(CheckoutResponse {
                 checkout_session_id: session,
                 hold_expires_at: expiry.map(|e| e.to_rfc3339()).unwrap_or_default(),
+                server_now: server_now.to_rfc3339(),
                 request_id: id.0,
             })
             .into_response()

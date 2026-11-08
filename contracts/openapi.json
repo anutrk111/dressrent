@@ -2399,6 +2399,7 @@
         "required": [
           "checkout_session_id",
           "hold_expires_at",
+          "server_now",
           "request_id"
         ],
         "properties": {
@@ -2412,6 +2413,10 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "server_now": {
+            "type": "string",
+            "description": "DB server time — clients use this to skew-correct hold countdowns (C-3)."
           }
         }
       },

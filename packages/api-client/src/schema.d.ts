@@ -1732,6 +1732,8 @@ export interface components {
             hold_expires_at: string;
             /** Format: uuid */
             request_id: string;
+            /** @description DB server time — clients use this to skew-correct hold countdowns (C-3). */
+            server_now: string;
         };
         CitiesResponse: {
             cities: components["schemas"]["CityRow"][];
