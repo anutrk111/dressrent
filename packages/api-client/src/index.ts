@@ -276,3 +276,8 @@ export const listAdminUsers = (b: string, t: string) => req<{ users: AdminUser[]
 export const listRoleBindings = (b: string, t: string) => req<{ bindings: RoleBinding[] }>(b, 'GET', '/api/v1/admin/role-bindings', t);
 export const listRoles = (b: string, t: string) => req<{ roles: Role[] }>(b, 'GET', '/api/v1/admin/roles', t);
 export const listAuditEvents = (b: string, t: string, eventType?: string) => req<{ events: AuditEvent[] }>(b, 'GET', `/api/v1/admin/audit-events${eventType ? `?event_type=${eventType}` : ''}`, t);
+
+export const requestTryon = (b: string, t: string, sourceMediaId: string, listingId?: string) =>
+  req<{ session_id: string; state: string }>(b, 'POST', '/api/v1/tryon', t, { source_media_id: sourceMediaId, ...(listingId ? { listing_id: listingId } : {}) });
+export const getTryon = (b: string, t: string, id: string) =>
+  req<{ state: string }>(b, 'GET', `/api/v1/tryon/${id}`, t);
