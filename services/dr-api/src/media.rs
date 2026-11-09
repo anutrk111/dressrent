@@ -107,6 +107,9 @@ pub async fn upload_content(
     ) {
         return err("FORBIDDEN", StatusCode::FORBIDDEN, id);
     }
+    if body.is_empty() || body.len() > media::MAX_UPLOAD_BYTES {
+        return err("PAYLOAD_TOO_LARGE", StatusCode::PAYLOAD_TOO_LARGE, id);
+    }
     let asset = match media::get_asset(&state.pool, media_id).await {
         Ok(a) => a,
         Err(MediaError::NotFound) => return err("NOT_FOUND", StatusCode::NOT_FOUND, id),

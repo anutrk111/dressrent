@@ -164,7 +164,7 @@ function CheckoutInner() {
           <div className="flex justify-between"><span className="text-muted-foreground">Rent ({quoteTotal ? 'server quote' : `${days} days estimate`})</span><MoneyText paise={quoteTotal?.rent ?? est} /></div>
           <div className="flex justify-between"><span className="text-muted-foreground">Deposit (refundable)</span><MoneyText paise={quoteTotal?.deposit ?? detail.deposit_paise} /></div>
           <Separator className="my-1" />
-          <div className="flex justify-between font-semibold"><span>Total due now</span><MoneyText paise={quoteTotal ? quoteTotal.rent + quoteTotal.deposit : est + detail.deposit_paise} /></div>
+          <div className="flex justify-between font-semibold"><span>{quoteTotal ? 'Total due now' : 'Estimated total only'}</span>{quoteTotal ? <MoneyText paise={quoteTotal.rent + quoteTotal.deposit} /> : <span>Confirm dates and slots for final price</span>}</div>
           {hold ? <Hold expiresAt={hold.expiresAt} serverNow={hold.serverNow} onExpire={() => setExpired(true)} /> : null}
           {paid && !confirmed && !failed ? <Badge variant="info">Payment initiated — verifying with provider…</Badge> : null}
           {confirmed ? <Badge variant="success">Payment confirmed — order placed</Badge> : null}
