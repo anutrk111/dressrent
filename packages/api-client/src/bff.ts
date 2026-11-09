@@ -5,6 +5,9 @@
 export const SESSION_COOKIE = 'dr_session';
 export const REFRESH_COOKIE = 'dr_refresh';
 const MAX_BODY_BYTES = 1_048_576;
+// Signed media URLs are bearer capabilities; binary payloads pass through
+// untouched — backend MAX_UPLOAD_BYTES stays authoritative.
+const MAX_MEDIA_BODY_BYTES = 16 * 1_048_576;
 const UPSTREAM_TIMEOUT_MS = 10_000;
 const REFRESH_COOKIE_AGE = 60 * 60 * 24 * 30; // 30d — server session TTL wins
 
@@ -160,13 +163,13 @@ export interface ProxyArgs {
   idempotencyKey?: string | null;
   contentLength: number;
   contentType: string;
-  body?: string;
+  body?: Uint8Array;
 }
 
 export interface ProxyResult {
   status: number;
   contentType: string;
-  body: string;
+  body: Uint8Array;
 }
 
 function sameOrigin(origin: string | null, host: string | null): boolean {
@@ -183,10 +186,11 @@ export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyRes
   if (!safe) {
     // Layered CSRF: SameSite=Lax cookie + same-origin Origin header + marker.
     if (!sameOrigin(args.origin, args.host) || args.csrf !== '1') {
-      return { status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'CSRF' }) };
+      return { status: 403, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'CSRF' })) };
     }
-    if (args.contentLength > MAX_BODY_BYTES) {
-      return { status: 413, contentType: 'application/json', body: JSON.stringify({ code: 'TOO_LARGE' }) };
+    const isMedia = args.path[0] === 'api' && args.path[1] === 'v1' && args.path[2] === 'media';
+    if (args.contentLength > (isMedia ? MAX_MEDIA_BODY_BYTES : MAX_BODY_BYTES)) {
+      return { status: 413, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'TOO_LARGE' })) };
     }
   }
   const headers: Record<string, string> = {};
@@ -198,14 +202,14 @@ export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyRes
   const upstream = await call(deps, `/${args.path.join('/')}${args.search}`, {
     method: args.method,
     headers,
-    body: safe ? undefined : args.body,
+    body: safe ? undefined : (args.body as unknown as BodyInit),
   }).catch(() => null);
   if (!upstream) {
-    return { status: 502, contentType: 'application/json', body: JSON.stringify({ code: 'UPSTREAM' }) };
+    return { status: 502, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'UPSTREAM' })) };
   }
   return {
     status: upstream.status,
     contentType: upstream.headers.get('content-type') ?? 'application/json',
-    body: await upstream.text(),
+    body: new Uint8Array(await upstream.arrayBuffer()),
   };
 }

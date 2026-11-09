@@ -16,7 +16,7 @@ const tok = (exp) =>
 const stubFetch = (handlers, log = []) => async (url, init = {}) => {
   const u = new URL(url);
   const key = `${init.method ?? 'GET'} ${u.pathname}`;
-  log.push({ key, search: u.search, headers: init.headers, body: init.body });
+  log.push({ key, search: u.search, headers: init.headers, body: init.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : init.body });
   const h = handlers[key];
   if (!h) return new Response('{}', { status: 404 });
   return typeof h === 'function' ? h(init) : new Response(JSON.stringify(h.body ?? {}), { status: h.status ?? 200, headers: { 'content-type': 'application/json' } });
@@ -129,7 +129,7 @@ test('proxy: same-origin mutation with marker forwards', async () => {
   const deps = { apiUrl: API, fetchImpl: stubFetch({ 'POST /api/v1/quotes': { body: { quote_id: 'q' } } }, log) };
   const r = await bffProxy(deps, {
     method: 'POST', path: ['api', 'v1', 'quotes'], search: '', token: 'abc',
-    origin: 'http://app.test', host: 'app.test', csrf: '1', contentLength: 5, contentType: 'application/json', body: '{"x":1}',
+    origin: 'http://app.test', host: 'app.test', csrf: '1', contentLength: 5, contentType: 'application/json', body: new TextEncoder().encode('{"x":1}'),
   });
   assert.equal(r.status, 200);
   assert.equal(log[0].body, '{"x":1}');
@@ -139,7 +139,7 @@ test('proxy: oversized body → 413', async () => {
   const deps = { apiUrl: API, fetchImpl: stubFetch({}) };
   const r = await bffProxy(deps, {
     method: 'POST', path: ['api'], search: '', token: 'abc',
-    origin: 'http://app.test', host: 'app.test', csrf: '1', contentLength: 2_000_000, contentType: 'application/json', body: 'x',
+    origin: 'http://app.test', host: 'app.test', csrf: '1', contentLength: 2_000_000, contentType: 'application/json', body: new TextEncoder().encode('x'),
   });
   assert.equal(r.status, 413);
 });

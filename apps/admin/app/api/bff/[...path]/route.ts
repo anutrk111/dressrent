@@ -19,10 +19,10 @@ async function handler(req: Request, ctx: { params: Promise<{ path: string[] }> 
       idempotencyKey: req.headers.get('idempotency-key'),
       contentLength: Number(req.headers.get('content-length') ?? 0),
       contentType: req.headers.get('content-type') ?? 'application/json',
-      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.text(),
+      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : new Uint8Array(await req.arrayBuffer()),
     },
   );
-  return new Response(result.body, {
+  return new Response(result.body as unknown as BodyInit, {
     status: result.status,
     headers: { 'content-type': result.contentType },
   });

@@ -27,7 +27,7 @@ export default function IdentityReviews() {
         <DialogContent className="max-w-2xl">
           <DialogHeader><DialogTitle>Identity document</DialogTitle>
             <DialogDescription>Short-lived authorized view — the URL is never logged or stored.</DialogDescription></DialogHeader>
-          <SecureImage mediaId={s.media_id} intentFor={(m) => downloadIntent(BFF, '', m)} alt="Identity document" className="max-h-[70vh] w-full" />
+          <SecureImage mediaId={s.media_id} intentFor={(m) => downloadIntent(BFF, '', m)} urlBase={BFF} alt="Identity document" className="max-h-[70vh] w-full" />
         </DialogContent>
       </DialogRoot>
     ) : '—' },
