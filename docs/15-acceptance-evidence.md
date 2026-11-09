@@ -1,0 +1,68 @@
+# CR-2-07 Phase C — Acceptance Evidence Matrix (AT-01..48)
+
+Status legend: **PASS** = automated db/API/mobile test exercises the workflow (not just route existence). **BLOCKED** = external dependency (provider creds, physical device, store account, business decision O-01..O-13). **GAP** = no automated workflow test yet.
+
+| AT | Requirement | Evidence | Status |
+| --- | --- | --- | --- |
+| AT-01 | Individual submits photos, receives offer, accepts agreement | `at_01_individual_flow` + `cr2b_owner_accept_and_unauthorized_reject` (agreement v + hash bound acceptance) | PASS |
+| AT-02 | Blurry measurement photo → clearer evidence requested | `at_02_blurry_evidence` | PASS |
+| AT-03 | Boutique unapproved/blocked gated | `at_03_boutique_gating` + `at_03_scope_boutique_members` | PASS |
+| AT-04 | Multiple sizes and units listed | `at_04_multiple_units` | PASS |
+| AT-05 | Commitment expires without renewal | `at_05_commitment_expiry` | PASS |
+| AT-06 | Future rental extends commitment bound | `at_06_commitment_bound` | PASS |
+| AT-07 | Owner-held stock custody for booking | — | GAP |
+| AT-08 | Two customers race same unit | `at_08_unit_race` | PASS |
+| AT-09 | Two checkouts race capacity | `at_09_capacity_race` | PASS |
+| AT-10 | Hold expiration worker releases stock | `crp0_expiry_releases_both_slots_once` + `crp0_shared_visit_retains_capacity` + `crp0_concurrent_expiry_new_checkout` + `crp0_session_state_matches_hold_state` + `at_10_injected_fault_rolls_back_all_expiry_mutations` — stale hold, real trigger fault mid-expiry, injected error surfaces, zero committed mutations, retry once | PASS |
+| AT-11 | Payment succeeds while confirming → capture | `at_11_capture_confirms` | PASS |
+| AT-12 | Duplicate/out-of-order payment webhook | `at_12_duplicate_event` | PASS |
+| AT-13 | Late capture after confirmation | `at_13_late_capture` | PASS |
+| AT-14 | One pre-payment item fails → no charge | `cr2_finance::at14_requote_requires_explicit_acceptance` + `at14_unavailable_item_cannot_checkout` — bystander holds u1, original quote fails, u2-only requote + explicit acceptance, no payment on rejected, stranger can't accept | PASS |
+| AT-15 | Multi-item order atomic | `cr2_finance::at15_multi_item_single_payment_atomic` + `at15_second_item_fault_rolls_back_checkout` — same order, one payment, alloc=amount exact, per-item RENT+DEPOSIT, independent ranges, trigger fault on item 2 rolls back entire checkout (no partial occupancy/payment) | PASS |
+| AT-16 | Cancel one item | `at_16_cancel_item` | PASS |
+| AT-17 | Pending refund retried once | `crp0_lost_refund_response_no_duplicate` + `crp0_unknown_keeps_reservation` + `crp0_parallel_refunds_never_exceed_capture` — lost response → UNKNOWN, reservation retained, reconcile queued, no duplicate | PASS |
+| AT-18 | ID rejected after review → blocked | `at_18_identity_gate` | PASS |
+| AT-19 | ID pending → cannot book | — | GAP |
+| AT-20 | Previously approved identity reused | — | GAP |
+| AT-21 | Grouped OTP delivery to customer | `cr2_staff_otp` suite (manifest-bound, per-item, replay/lockout) | PASS |
+| AT-22 | OTP reused/stale rejected | `cr2_correct_otp_completes_and_replay_fails`, `cr2_reissue_after_expiry_and_resend_cap` | PASS |
+| AT-23 | Staff completes another's task | `at_23_scope_unassigned_denied` + `cr2_unauthorized_actor_cannot_burn_attempts` | PASS |
+| AT-24 | Late custody handover chain | `at_24_custody_chain` covers transitions; the customer-ready/late-team → no-customer-penalty outcome is not asserted | GAP |
+| AT-25 | Customer misses pickup | — | GAP |
+| AT-26 | Grace expires → charge | — | GAP |
+| AT-27 | Unpaid extension after grace | — | GAP |
+| AT-28 | Payment for date change | — | GAP |
+| AT-29 | Lower-priced approved reschedule → refund | settlement test covers damage/deductions, NOT the reschedule-refund scenario | GAP |
+| AT-30 | Wrong measurements on delivery → rework | `at_30_settlement_flow` covers damage/deductions/payout caps, not the wrong-measurements contractual refund | GAP |
+| AT-31 | Correct measurements → proceed | — | GAP |
+| AT-32 | Cleaning delayed into next booking | — | GAP |
+| AT-33 | Damage + late → settlement debit | — | GAP |
+| AT-34 | Admin changes rules → recompute | — | GAP |
+| AT-35 | Customer returns one item early | — | GAP |
+| AT-36 | UPI payout response lost → reconcile once | `at_36_lost_payout_response_reconciles_once` | PASS |
+| AT-37 | Customer cancellation refund | `cr2_finance::at37_cancel_item_reserves_refund_once` — item CANCELLED, full paid amount refunded, retry rejected; BUT no CANCELLATION_FEE/owner-share is computed (refund path verified, earned-charge policy not implemented — O-decision pending) | GAP |
+| AT-38 | Non-return after prior → block | — | GAP |
+| AT-39 | Lost clothing liability | — | GAP |
+| AT-40 | Repair cost below threshold | — | GAP |
+| AT-41 | Deletion during try-on → result erased | `at_41_late_tryon_result_erased_after_deletion` | PASS |
+| AT-42 | Try-on disabled/no provider | try-on provider credentials absent — live test cannot run | BLOCKED |
+| AT-43 | WhatsApp fails → fallback | `at_43_notification_channel_failure_retries` | PASS |
+| AT-44 | DB restore integrity | — | GAP |
+| AT-45 | City/pincode toggle | `at_45_pincode_toggle` | PASS |
+| AT-46 | Refund equals full capture | `cr2_finance::at46_cumulative_refund_capped_at_capture` — real reserve_refund: partial new (false), business_ref replay (true, same id), over-allocation rejected, cumulative ≤ capture | PASS |
+| AT-47 | Duplicate admin approval idempotent | `settlement.rs::at_47_duplicate_settlement_single_version` — inspection → customer rejected → admin settle → duplicate: exactly one settlement + one ledger | PASS |
+| AT-48 | Staff removal revokes access | `at_48_membership_revocation` + `cr2b_revoked_member_cannot_resubmit` | PASS |
+
+## Counts
+
+- **27 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
+- **20 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+
+## Explicitly not claimed
+
+- Physical-device upload/session validation (Keychain/Keystore, native upload) — **BLOCKED** until tested on hardware/EAS build.
+- Live-provider flows (Razorpay/Whatsapp/try-on) — **BLOCKED** without sandbox credentials.
+- O-01..O-13 remain PROPOSED — business decisions pending.
+
+Release gate: **NO-GO** — Phase C evidence incomplete (20 GAP + 1 provider BLOCKED) and external gates open.

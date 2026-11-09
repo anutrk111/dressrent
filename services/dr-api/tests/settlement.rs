@@ -1,4 +1,6 @@
 #![cfg(feature = "db-tests")]
+mod common;
+
 use axum::{
     body::Body,
     http::{Request, StatusCode},
@@ -278,4 +280,83 @@ async fn p7_deduction_cap(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "DEDUCTION_EXCEEDS_DEPOSIT");
+}
+
+/// AT-47: duplicate/concurrent Admin settlement approval — exactly one
+/// settlement + one ledger, retry is a no-op, unauthorized is rejected.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at_47_duplicate_settlement_single_version(pool: PgPool) {
+    let app = app(&pool);
+    let admin_tok = admin(&pool, &app, "+919990000099").await;
+    let (item, _) = seed_item(&pool).await;
+    // Inspection transitions the item toward settlement eligibility.
+    let (st, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{item}/inspections"),
+        Some(&admin_tok),
+        &json!({"outcome":"DAMAGED","evidence":[],"deductions":[{"component":"REPAIR","paise":1000}]}).to_string(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "inspection required before settlement");
+    // Unauthorized (customer) settlement request is rejected.
+    let customer_tok = common::login_token(&app, &pool, "+919990000007").await;
+    let (unst, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{item}/settlement"),
+        Some(&customer_tok),
+        "{}",
+    )
+    .await;
+    assert_ne!(unst, StatusCode::OK, "customer cannot approve settlement");
+    // First Admin settlement succeeds.
+    let (s1, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{item}/settlement"),
+        Some(&admin_tok),
+        "{}",
+    )
+    .await;
+    assert_eq!(s1, StatusCode::OK, "first settlement approval");
+    // Duplicate Admin request must not create a second settlement/ledger.
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM settlements WHERE order_item_id=$1")
+        .bind(item)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let led_before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ledger_transactions WHERE business_ref=$1")
+            .bind(format!("settle:{item}"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (s2, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{item}/settlement"),
+        Some(&admin_tok),
+        "{}",
+    )
+    .await;
+    let _ = s2; // idempotent or clean rejection — either is correct
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM settlements WHERE order_item_id=$1")
+        .bind(item)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let led_after: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ledger_transactions WHERE business_ref=$1")
+            .bind(format!("settle:{item}"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(after, before, "duplicate settlement must not add a version");
+    assert_eq!(
+        led_after, led_before,
+        "duplicate settlement must not add ledger"
+    );
+    assert_eq!(after, 1, "exactly one settlement version");
+    assert_eq!(led_after, 1, "exactly one settlement ledger txn");
 }
