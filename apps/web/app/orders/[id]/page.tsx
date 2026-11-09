@@ -3,7 +3,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cancelItem, getMe, getOrder, submitIdentity, uploadMedia } from '@dressrent/api-client';
 import type { OrderView } from '@dressrent/api-client';
-import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Column, DataTable, DateTimeText, MoneyText, PageHeader, StatusBadge, toast } from '@dressrent/ui';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Column, DataTable, DateTimeText, MoneyText, PageHeader, StatusBadge, toast } from '@dressrent/ui';
 import { BFF } from '../../../lib/session';
 import { SiteHeader } from '../../../components/site-header';
 
