@@ -18,6 +18,8 @@ pub enum Reserve {
     InProgress,
 }
 
+/// Lifecycle states (status_code): 0 PENDING/RESERVED · -1 CLAIMED/EXECUTING ·
+/// -2 FAILED_WITH_PROVEN_ROLLBACK (audit kept; key reusable) · >0 COMMITTED.
 pub async fn reserve(
     pool: &PgPool,
     actor: Uuid,
@@ -41,6 +43,16 @@ pub async fn reserve(
     if inserted {
         return Ok(Reserve::Proceed);
     }
+    // A proven-rollback record must not block a legitimate retry of the
+    // same logical intent — clear it before the normal reservation check.
+    sqlx::query(
+        "DELETE FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=-2",
+    )
+    .bind(actor)
+    .bind(operation)
+    .bind(key)
+    .execute(pool)
+    .await?;
     let row = sqlx::query(
         "SELECT request_hash,response,status_code FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3",
     )
@@ -103,3 +115,17 @@ pub async fn pending_age_secs(
     Ok(age)
 }
 
+/// Marks a claimed attempt as FAILED_WITH_PROVEN_ROLLBACK — the record stays
+/// for audit, and `reserve()` reclaims the key on the next identical request.
+pub async fn mark_failed(
+    pool: &PgPool,
+    actor: Uuid,
+    operation: &str,
+    key: &str,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE idempotency_records SET status_code=-2 WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code IN (0,-1)",
+    )
+    .bind(actor).bind(operation).bind(key).execute(pool).await?;
+    Ok(())
+}

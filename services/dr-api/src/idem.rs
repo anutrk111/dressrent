@@ -56,6 +56,24 @@ where
     wrap_p(state, actor, operation, headers, body, id, run, None).await
 }
 
+/// Probe: committed iff an audit/decision row exists for the aggregate —
+/// the audit insert lives in the SAME tx as the effect, so its presence is
+/// provable COMMITTED and its absence provable NOT_COMMITTED.
+pub fn audit_done(event: &'static str, aggregate: Uuid, receipt: Value) -> Probe {
+    Box::new(move |p| {
+        Box::pin(async move {
+            let done: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM audit_events WHERE event_type=$1 AND aggregate_id=$2)",
+            )
+            .bind(event)
+            .bind(aggregate)
+            .fetch_one(p)
+            .await?;
+            Ok(if done { Some(receipt) } else { None })
+        })
+    })
+}
+
 /// Same contract as `wrap`, plus a crash-recovery `probe` for stale PENDING
 /// records (effect committed but receipt never landed).
 pub async fn wrap_p<F, Fut>(
@@ -105,11 +123,16 @@ where
             if stale {
                 if let Some(p) = probe {
                     if let Ok(Some(mut receipt)) = p(&state.pool).await {
-                        if let Err(e) = idempotency::complete(
-                            &state.pool, actor, operation, key, &receipt, 200
-                        ).await {
+                        if let Err(e) =
+                            idempotency::complete(&state.pool, actor, operation, key, &receipt, 200)
+                                .await
+                        {
                             tracing::warn!(operation, error = %e, "receipt recovery failed");
-                            return ApiError::response("IDEMPOTENCY_UNKNOWN", StatusCode::CONFLICT, id);
+                            return ApiError::response(
+                                "IDEMPOTENCY_UNKNOWN",
+                                StatusCode::CONFLICT,
+                                id,
+                            );
                         }
                         receipt.as_object_mut().map(|m| {
                             m.insert("request_id".into(), Value::String(id.0.to_string()))
@@ -136,10 +159,21 @@ where
                     m.remove("request_id");
                 });
                 if let Err(e) = idempotency::complete(
-                    &state.pool, actor, operation, key, &v, i32::from(status.as_u16())
-                ).await {
+                    &state.pool,
+                    actor,
+                    operation,
+                    key,
+                    &v,
+                    i32::from(status.as_u16()),
+                )
+                .await
+                {
                     tracing::warn!(operation, error = %e, "idempotency receipt persistence failed");
-                    return ApiError::response("IDEMPOTENCY_UNKNOWN", StatusCode::SERVICE_UNAVAILABLE, id);
+                    return ApiError::response(
+                        "IDEMPOTENCY_UNKNOWN",
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        id,
+                    );
                 }
                 v.as_object_mut()
                     .map(|m| m.insert("request_id".into(), Value::String(id.0.to_string())));
@@ -147,7 +181,10 @@ where
             }
             Err(r) => {
                 // An error response does not prove the business transaction rolled back.
-                tracing::warn!(operation, "idempotency effect error; reservation retained for reconciliation");
+                tracing::warn!(
+                    operation,
+                    "idempotency effect error; reservation retained for reconciliation"
+                );
                 r
             }
         },

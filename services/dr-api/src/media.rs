@@ -240,8 +240,9 @@ pub async fn download_content(
                     (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
                 ],
                 bytes,
-            ).into_response()
-        },
+            )
+                .into_response()
+        }
         Err(_) => err("STORAGE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }

@@ -618,7 +618,6 @@ async fn p4_whole_hold_release(pool: PgPool) {
     );
 }
 
-
 /// Retry contract: quote and checkout use a server-side idempotency reservation.
 async fn call_with_idempotency_key(
     app: &axum::Router,
@@ -628,15 +627,24 @@ async fn call_with_idempotency_key(
     body: &str,
     key: &str,
 ) -> (StatusCode, Value) {
-    let response = app.clone().oneshot(
-        Request::builder().method(method).uri(uri)
-            .header("authorization", format!("Bearer {token}"))
-            .header("content-type", "application/json")
-            .header("idempotency-key", key)
-            .body(Body::from(body.to_owned())).unwrap(),
-    ).await.unwrap();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .header("idempotency-key", key)
+                .body(Body::from(body.to_owned()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     let status = response.status();
-    let body = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
     (status, serde_json::from_slice(&body).unwrap_or(json!({})))
 }
 
@@ -647,47 +655,60 @@ async fn critical_quote_and_hold_retry_replay(pool: PgPool) {
     let (unit, slot) = seed(&pool).await;
     let quote_body = json!({"items": [quote_item(unit, slot)]}).to_string();
     let qkey = Uuid::new_v4().to_string();
-    let (s1, q1) = call_with_idempotency_key(
-        &app, "POST", "/api/v1/quotes", &token, &quote_body, &qkey,
-    ).await;
+    let (s1, q1) =
+        call_with_idempotency_key(&app, "POST", "/api/v1/quotes", &token, &quote_body, &qkey).await;
     assert_eq!(s1, StatusCode::OK);
-    let (s2, q2) = call_with_idempotency_key(
-        &app, "POST", "/api/v1/quotes", &token, &quote_body, &qkey,
-    ).await;
+    let (s2, q2) =
+        call_with_idempotency_key(&app, "POST", "/api/v1/quotes", &token, &quote_body, &qkey).await;
     assert_eq!(s2, StatusCode::OK);
     assert_eq!(q1["quote_id"], q2["quote_id"]);
     assert_eq!(q1["total_rent_paise"], q2["total_rent_paise"]);
-    let quote_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM quotes WHERE id=$1",
-    ).bind(q1["quote_id"].as_str().unwrap().parse::<Uuid>().unwrap())
-        .fetch_one(&pool).await.unwrap();
+    let quote_count: i64 = sqlx::query_scalar("SELECT count(*) FROM quotes WHERE id=$1")
+        .bind(q1["quote_id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(quote_count, 1);
 
     let changed_body = json!({"items": []}).to_string();
-    let (conflict, _) = call_with_idempotency_key(
-        &app, "POST", "/api/v1/quotes", &token, &changed_body, &qkey,
-    ).await;
+    let (conflict, _) =
+        call_with_idempotency_key(&app, "POST", "/api/v1/quotes", &token, &changed_body, &qkey)
+            .await;
     assert_eq!(conflict, StatusCode::CONFLICT);
 
     let checkout_body = json!({
         "quote_id": q1["quote_id"],
         "agreement_id": agreement(&pool).await,
         "agreement_accepted": true
-    }).to_string();
+    })
+    .to_string();
     let ckey = Uuid::new_v4().to_string();
     let (c1_status, c1) = call_with_idempotency_key(
-        &app, "POST", "/api/v1/checkout-sessions", &token, &checkout_body, &ckey,
-    ).await;
+        &app,
+        "POST",
+        "/api/v1/checkout-sessions",
+        &token,
+        &checkout_body,
+        &ckey,
+    )
+    .await;
     assert_eq!(c1_status, StatusCode::OK);
     let (c2_status, c2) = call_with_idempotency_key(
-        &app, "POST", "/api/v1/checkout-sessions", &token, &checkout_body, &ckey,
-    ).await;
+        &app,
+        "POST",
+        "/api/v1/checkout-sessions",
+        &token,
+        &checkout_body,
+        &ckey,
+    )
+    .await;
     assert_eq!(c2_status, StatusCode::OK);
     assert_eq!(c1["checkout_session_id"], c2["checkout_session_id"]);
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM checkout_sessions WHERE quote_id=$1"
-    ).bind(q1["quote_id"].as_str().unwrap().parse::<Uuid>().unwrap())
-        .fetch_one(&pool).await.unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM checkout_sessions WHERE quote_id=$1")
+        .bind(q1["quote_id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(count, 1);
 }
 
@@ -698,22 +719,24 @@ async fn critical_stale_pending_does_not_repeat_quote(pool: PgPool) {
     let (unit, slot) = seed(&pool).await;
     let body = json!({"items": [quote_item(unit, slot)]}).to_string();
     let key = Uuid::new_v4().to_string();
-    let (status, quote) = call_with_idempotency_key(
-        &app, "POST", "/api/v1/quotes", &token, &body, &key,
-    ).await;
+    let (status, quote) =
+        call_with_idempotency_key(&app, "POST", "/api/v1/quotes", &token, &body, &key).await;
     assert_eq!(status, StatusCode::OK);
     // Simulate crash after committing effect but before storing receipt.
     sqlx::query(
         "UPDATE idempotency_records SET status_code=0,response='\"PENDING\"'::jsonb,created_at=now()-interval '2 minutes' WHERE key=$1 AND operation='quote.create'"
     ).bind(&key).execute(&pool).await.unwrap();
-    let (retry_status, retry) = call_with_idempotency_key(
-        &app, "POST", "/api/v1/quotes", &token, &body, &key,
-    ).await;
+    let (retry_status, retry) =
+        call_with_idempotency_key(&app, "POST", "/api/v1/quotes", &token, &body, &key).await;
     assert_eq!(retry_status, StatusCode::CONFLICT);
     assert_eq!(retry["code"], "IDEMPOTENCY_UNKNOWN");
     let qid: Uuid = quote["quote_id"].as_str().unwrap().parse().unwrap();
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM quotes WHERE user_id=(SELECT user_id FROM quotes WHERE id=$1)"
-    ).bind(qid).fetch_one(&pool).await.unwrap();
+        "SELECT count(*) FROM quotes WHERE user_id=(SELECT user_id FROM quotes WHERE id=$1)",
+    )
+    .bind(qid)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(count, 1);
 }
