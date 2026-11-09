@@ -98,7 +98,7 @@ export const getListing = (b: string, id: string) => req<{ detail: ListingDetail
 export const listSlots = (b: string, t: string, kind: 'DELIVERY' | 'PICKUP', days = 14) => req<{ slots: OpenSlot[] }>(b, 'GET', `/api/v1/slots?kind=${kind}&days=${days}`, t);
 export const createQuote = (b: string, t: string, items: QuoteItem[]) => req<{ quote_id: string }>(b, 'POST', '/api/v1/quotes', t, { items });
 export const createCheckout = (b: string, t: string, quoteId: string, agreementId: string) =>
-  req<{ checkout_session_id: string; hold_expires_at: string }>(b, 'POST', '/api/v1/checkout-sessions', t, { quote_id: quoteId, agreement_id: agreementId, agreement_accepted: true });
+  req<{ checkout_session_id: string; hold_expires_at: string; server_now: string }>(b, 'POST', '/api/v1/checkout-sessions', t, { quote_id: quoteId, agreement_id: agreementId, agreement_accepted: true });
 export const createPaymentOrder = (b: string, t: string, session: string) =>
   req<{ payment_id: string; amount_paise: number }>(b, 'POST', `/api/v1/checkout-sessions/${session}/payment-orders`, t, {});
 export const getOrder = (b: string, t: string, id: string) => req<OrderView>(b, 'GET', `/api/v1/orders/${id}`, t);
