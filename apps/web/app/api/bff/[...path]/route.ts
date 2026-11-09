@@ -22,9 +22,14 @@ async function handler(req: Request, ctx: { params: Promise<{ path: string[] }> 
       body: req.method === 'GET' || req.method === 'HEAD' ? undefined : new Uint8Array(await req.arrayBuffer()),
     },
   );
+  const isMedia = path[0] === 'api' && path[1] === 'v1' && path[2] === 'media';
   return new Response(result.body as unknown as BodyInit, {
     status: result.status,
-    headers: { 'content-type': result.contentType },
+    headers: {
+      'content-type': result.contentType,
+      'x-content-type-options': 'nosniff',
+      ...(isMedia ? { 'cache-control': 'private, no-store' } : {}),
+    },
   });
 }
 

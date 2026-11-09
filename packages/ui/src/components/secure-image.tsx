@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cn } from '../lib/cn';
 
 export interface SecureImageProps {
@@ -16,14 +16,20 @@ export interface SecureImageProps {
 
 export function SecureImage({ mediaId, intentFor, alt, className, urlBase = '' }: SecureImageProps) {
   const [src, setSrc] = useState<string | null>(null);
+  const genRef = useRef(0);
   const [exp, setExp] = useState(0);
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
+    const gen = ++genRef.current;
     setFailed(false);
     void intentFor(mediaId)
-      .then((r) => { setSrc(`${urlBase}${r.url}`); setExp(new Date(r.expires_at).getTime()); })
-      .catch(() => setFailed(true));
-  }, [mediaId, intentFor]);
+      .then((r) => {
+        if (gen !== genRef.current) return; // stale response — viewer moved on
+        setSrc(`${urlBase}${r.url}`);
+        setExp(new Date(r.expires_at).getTime());
+      })
+      .catch(() => { if (gen === genRef.current) setFailed(true); });
+  }, [mediaId, intentFor, urlBase]);
   useEffect(() => {
     load();
     return () => setSrc(null); // drop the capability on unmount

@@ -1,14 +1,14 @@
 'use client';
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { getMe, requestOtp } from '@dressrent/api-client';
+import { getMe, requestOtp, safeInternalPath } from '@dressrent/api-client';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, FormField, Input, Badge } from '@dressrent/ui';
 import { BFF, signOut } from '../../lib/session';
 
 function LoginInner() {
   const params = useSearchParams();
   const next = params.get('next');
-  const safeNext = next?.startsWith('/') && !next.startsWith('//') ? next : null;
+  const safeNext = safeInternalPath(next);
   const [mobile, setMobile] = useState('');
   const [challenge, setChallenge] = useState('');
   const [code, setCode] = useState('');
@@ -49,7 +49,7 @@ function LoginInner() {
                 <Input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" placeholder="+91…" autoComplete="tel" />
               </FormField>
               {!challenge ? (
-                <Button loading={busy} disabled={!mobile} onClick={() => void run(async () => setChallenge((await requestOtp(BFF, mobile)).challenge_id))}>
+                <Button loading={busy} disabled={!/^\+?\d{8,15}$/.test(mobile)} onClick={() => void run(async () => setChallenge((await requestOtp(BFF, mobile)).challenge_id))}>
                   Send code
                 </Button>
               ) : null}

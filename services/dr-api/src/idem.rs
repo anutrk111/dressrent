@@ -7,7 +7,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use dr_persistence::idempotency::{self, Reserve};
+use dr_persistence::idempotency::{self, PendingOutcome, Reserve};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -28,6 +28,16 @@ pub fn key<'a>(headers: &'a HeaderMap) -> Key<'a> {
     }
 }
 
+/// Crash-recovery probe: inspects authoritative state and returns the receipt
+/// when the effect provably committed, `None` when it provably didn't.
+pub type Probe = Box<
+    dyn for<'a> FnOnce(
+            &'a sqlx::PgPool,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Option<Value>, sqlx::Error>> + Send + 'a>,
+        > + Send,
+>;
+
 /// Runs `run` under the key contract. `run` yields (status, JSON body without
 /// request_id — the wrapper injects it) or an error Response.
 pub async fn wrap<F, Fut>(
@@ -38,6 +48,25 @@ pub async fn wrap<F, Fut>(
     body: &Value,
     id: RequestId,
     run: F,
+) -> Response
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<(StatusCode, Value), Response>>,
+{
+    wrap_p(state, actor, operation, headers, body, id, run, None).await
+}
+
+/// Same contract as `wrap`, plus a crash-recovery `probe` for stale PENDING
+/// records (effect committed but receipt never landed).
+pub async fn wrap_p<F, Fut>(
+    state: &AppState,
+    actor: Uuid,
+    operation: &str,
+    headers: &HeaderMap,
+    body: &Value,
+    id: RequestId,
+    run: F,
+    probe: Option<Probe>,
 ) -> Response
 where
     F: FnOnce() -> Fut,
@@ -67,7 +96,35 @@ where
             ApiError::response("IDEMPOTENCY_KEY_REUSED", StatusCode::CONFLICT, id)
         }
         Ok(Reserve::InProgress) => {
-            ApiError::response("IDEMPOTENCY_IN_PROGRESS", StatusCode::CONFLICT, id)
+            // Crash-consistency: a stale PENDING may mean the effect committed
+            // but the receipt never landed. Probe authoritative state; never
+            // silently re-run when the outcome is uncertain.
+            match idempotency::reconcile_pending(&state.pool, actor, operation, key, 30, || async {
+                match probe {
+                    Some(p) => p(&state.pool).await,
+                    None => Ok(None),
+                }
+            })
+            .await
+            {
+                Ok(PendingOutcome::Resolved(mut v)) => {
+                    v.as_object_mut()
+                        .map(|m| m.insert("request_id".into(), Value::String(id.0.to_string())));
+                    (StatusCode::OK, Json(v)).into_response()
+                }
+                Ok(PendingOutcome::Released) => match run().await {
+                    Ok((status, mut v)) => {
+                        v.as_object_mut().map(|m| {
+                            m.insert("request_id".into(), Value::String(id.0.to_string()))
+                        });
+                        (status, Json(v)).into_response()
+                    }
+                    Err(r) => r,
+                },
+                Ok(PendingOutcome::Unknown) | Err(_) => {
+                    ApiError::response("IDEMPOTENCY_IN_PROGRESS", StatusCode::CONFLICT, id)
+                }
+            }
         }
         Ok(Reserve::Replay(v, status)) => {
             let mut v = v;

@@ -291,3 +291,24 @@ export const getCheckoutSession = (b: string, t: string, id: string) =>
 export interface DownloadIntent { media_id: string; url: string; expires_at: string }
 export const downloadIntent = (b: string, t: string, mediaId: string) =>
   req<DownloadIntent>(b, 'POST', `/api/v1/media/${mediaId}/download-intent`, t, {});
+
+/// A2: same-origin internal redirect target — rejects protocol-relative,
+/// backslash, control-character, percent-encoded and absolute URLs.
+export function safeInternalPath(next: string | null): string | null {
+  if (!next || next.length > 512) return null;
+  let decoded: string;
+  try { decoded = decodeURIComponent(next); } catch { return null; }
+  // Reject if decoding produced anything suspicious, and reject double-encoded tricks.
+  if (!/^\/(?!\/)[^\s\\<>%"']*$/.test(decoded)) return null;
+  return next;
+}
+
+/// D1: one idempotency key per logical user intent — stable across retries
+/// of the SAME intent, distinct across operations. Callers key by intent id.
+const intentKeys = new Map<string, string>();
+export function idemKeyFor(intent: string): string {
+  let k = intentKeys.get(intent);
+  if (!k) { k = crypto.randomUUID(); intentKeys.set(intent, k); }
+  return k;
+}
+export function idemKeyReset(intent: string): void { intentKeys.delete(intent); }

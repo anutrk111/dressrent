@@ -523,7 +523,19 @@ pub async fn accept_offer(
     headers: HeaderMap,
     Path(offer): Path<Uuid>,
 ) -> Response {
-    idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let st: Option<String> = sqlx::query_scalar("SELECT state FROM offers WHERE id=$1")
+                .bind(offer)
+                .fetch_optional(p)
+                .await?;
+            Ok(match st.as_deref() {
+                Some("ACCEPTED") => Some(serde_json::json!({"offer_id":offer,"accepted":true})),
+                _ => None,
+            })
+        })
+    });
+    idem::wrap_p(
         &state,
         user.0,
         &format!("offer.accept.{offer}"),
@@ -539,6 +551,7 @@ pub async fn accept_offer(
                 Err(e) => Err(map(e, id)),
             }
         },
+        Some(probe),
     )
     .await
 }

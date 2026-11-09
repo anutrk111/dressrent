@@ -152,3 +152,33 @@ test('proxy: upstream failure → 502', async () => {
   });
   assert.equal(r.status, 502);
 });
+
+
+test('proxy: binary media body preserved byte-for-byte', async () => {
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]); // JPEG SOI
+  const deps = { apiUrl: 'http://x', fetchImpl: async (u, init) => { globalThis.__bin = new Uint8Array(init.body); return new Response(bytes); } };
+  const r = await bffProxy(deps, { method: 'PUT', path: ['api','v1','media','m1','content'], search: '', origin: 'https://a', host: 'a', csrf: '1', contentLength: bytes.length, contentType: 'image/jpeg', body: bytes });
+  assert.equal(r.status, 200);
+  assert.deepEqual(globalThis.__bin, bytes);
+  assert.deepEqual(r.body, bytes);
+});
+test('proxy: deceptive contentLength > actual body still capped', async () => {
+  const deps = { apiUrl: 'http://x', fetchImpl: async () => new Response('{}') };
+  const r = await bffProxy(deps, { method: 'POST', path: ['api','v1','x'], search: '', origin: 'https://a', host: 'a', csrf: '1', contentLength: 2_000_000, contentType: 'application/json', body: new Uint8Array(3) });
+  assert.equal(r.status, 413);
+});
+test('proxy: actual body > cap even with small contentLength → 413', async () => {
+  const deps = { apiUrl: 'http://x', fetchImpl: async () => new Response('{}') };
+  const r = await bffProxy(deps, { method: 'PUT', path: ['api','v1','media','m','content'], search: '', origin: 'https://a', host: 'a', csrf: '1', contentLength: 5, contentType: 'image/jpeg', body: new Uint8Array(17_000_000) });
+  assert.equal(r.status, 413);
+});
+test('proxy: POST to media path gets 1MB cap, not 16MB', async () => {
+  const deps = { apiUrl: 'http://x', fetchImpl: async () => new Response('{}') };
+  const r = await bffProxy(deps, { method: 'POST', path: ['api','v1','media','m'], search: '', origin: 'https://a', host: 'a', csrf: '1', contentLength: 2_000_000, contentType: 'application/json', body: new Uint8Array(2_000_000) });
+  assert.equal(r.status, 413);
+});
+test('proxy: non-http scheme origin rejected', async () => {
+  const deps = { apiUrl: 'http://x', fetchImpl: async () => new Response('{}') };
+  const r = await bffProxy(deps, { method: 'POST', path: ['api'], search: '', origin: 'javascript:alert(1)', host: 'a', csrf: '1', contentLength: 0, contentType: 'application/json', body: new Uint8Array(0) });
+  assert.equal(r.status, 403);
+});

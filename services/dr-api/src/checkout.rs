@@ -387,7 +387,22 @@ pub async fn cancel_item(
     headers: HeaderMap,
     Path(item): Path<Uuid>,
 ) -> Response {
-    idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let st: Option<String> =
+                sqlx::query_scalar("SELECT state FROM order_items WHERE id=$1")
+                    .bind(item)
+                    .fetch_optional(p)
+                    .await?;
+            Ok(match st.as_deref() {
+                Some("CANCELLED") => {
+                    Some(serde_json::json!({"order_item_id":item,"cancelled":true}))
+                }
+                _ => None,
+            })
+        })
+    });
+    idem::wrap_p(
         &state,
         user.0,
         &format!("order_item.cancel.{item}"),
@@ -403,6 +418,7 @@ pub async fn cancel_item(
                 Err(e) => Err(ops_err(e, id)),
             }
         },
+        Some(probe),
     )
     .await
 }

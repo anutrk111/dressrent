@@ -175,7 +175,8 @@ export interface ProxyResult {
 function sameOrigin(origin: string | null, host: string | null): boolean {
   if (!origin || !host) return origin === null; // no Origin header → non-browser; allow with x-csrf
   try {
-    return new URL(origin).host === host;
+    const u = new URL(origin);
+    return u.host === host && (u.protocol === 'https:' || u.protocol === 'http:');
   } catch {
     return false;
   }
@@ -185,11 +186,15 @@ export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyRes
   const safe = args.method === 'GET' || args.method === 'HEAD';
   if (!safe) {
     // Layered CSRF: SameSite=Lax cookie + same-origin Origin header + marker.
+    const isMediaPut = args.method === 'PUT' && args.path[0] === 'api' && args.path[1] === 'v1' && args.path[2] === 'media';
     if (!sameOrigin(args.origin, args.host) || args.csrf !== '1') {
       return { status: 403, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'CSRF' })) };
     }
-    const isMedia = args.path[0] === 'api' && args.path[1] === 'v1' && args.path[2] === 'media';
-    if (args.contentLength > (isMedia ? MAX_MEDIA_BODY_BYTES : MAX_BODY_BYTES)) {
+    // Enforce against the REAL received byte count, not just Content-Length —
+    // a deceptive/missing header must not defeat the cap.
+    const actualBytes = args.body?.byteLength ?? 0;
+    const cap = isMediaPut ? MAX_MEDIA_BODY_BYTES : MAX_BODY_BYTES;
+    if (args.contentLength > cap || actualBytes > cap) {
       return { status: 413, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'TOO_LARGE' })) };
     }
   }

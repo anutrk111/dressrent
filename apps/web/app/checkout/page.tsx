@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createCheckout, createPaymentOrder, createQuote, currentAgreement, getCheckoutSession, getListing, getMe, listSlots } from '@dressrent/api-client';
+import { createCheckout, createPaymentOrder, createQuote, currentAgreement, getCheckoutSession, getListing, getMe, idemKeyFor, listSlots } from '@dressrent/api-client';
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, CheckboxRoot, EmptyState, FormField, Input, Label, MoneyText, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, Separator, TableSkeleton, toast } from '@dressrent/ui';
 import { BFF } from '../../lib/session';
 import { SiteHeader } from '../../components/site-header';
@@ -60,14 +60,18 @@ function CheckoutInner() {
   const days = start && end ? Math.max(0, Math.ceil((new Date(end).getTime() - new Date(start).getTime()) / 86400000)) : 0;
   const est = detail && days > 0 ? detail.rent_paise * days : 0;
 
+  const resetQuote = () => { setQuoteTotal(null); setSession(''); setHold(null); setPaid(null); setExpired(false); setFailed(false); };
   async function checkout() {
+    if (new Date(end) < new Date(start)) { setError('End date must not be before the start date'); return; }
     setError(''); setBusy(true);
     try {
-      const idem = crypto.randomUUID();
+      const idem = idemKeyFor(`checkout:${listingId}:${unit}:${start}:${end}`);
       const q = await createQuote(BFF, '', [{
         unit_id: unit,
-        rental_start: new Date(`${start}T00:00:00`).toISOString(),
-        rental_end: new Date(`${end}T00:00:00`).toISOString(),
+        // IST day boundaries — the user picks a date RANGE; instants map to
+        // 00:00/23:59:59 +05:30 and serialize to RFC3339 for the backend.
+        rental_start: `${start}T00:00:00+05:30`,
+        rental_end: `${end}T23:59:59+05:30`,
         ...(delivery ? { delivery_slot_id: delivery } : {}),
         ...(pickup ? { pickup_slot_id: pickup } : {}),
         ...(pincode ? { delivery_pincode: pincode } : {}),
@@ -96,7 +100,7 @@ function CheckoutInner() {
   async function pay() {
     setError(''); setBusy(true);
     try {
-      const p = await createPaymentOrder(BFF, '', session, crypto.randomUUID());
+      const p = await createPaymentOrder(BFF, '', session, idemKeyFor(`pay:${session}`));
       setPaid(p.payment_id);
     } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }
     finally { setBusy(false); }
@@ -109,11 +113,11 @@ function CheckoutInner() {
     <div className="grid gap-6 md:grid-cols-[1fr_360px]">
       <Card><CardHeader><CardTitle>Your rental</CardTitle><CardDescription>{detail.category} — terms v{detail.term_revision}</CardDescription></CardHeader>
         <CardContent className="grid gap-4">
-          <FormField label="Size"><SelectRoot value={unit} onValueChange={setUnit}><SelectTrigger><SelectValue placeholder="Pick a size" /></SelectTrigger>
+          <FormField label="Size"><SelectRoot value={unit} onValueChange={(v) => { setUnit(v); resetQuote(); }}><SelectTrigger><SelectValue placeholder="Pick a size" /></SelectTrigger>
             <SelectContent>{detail.units.map((u) => <SelectItem key={u.unit_id} value={u.unit_id}>{u.size_label}</SelectItem>)}</SelectContent></SelectRoot></FormField>
           <div className="grid grid-cols-2 gap-3">
-            <FormField label="Start date"><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></FormField>
-            <FormField label="End date"><Input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></FormField>
+            <FormField label="Start date"><Input type="date" value={start} onChange={(e) => { setStart(e.target.value); resetQuote(); }} /></FormField>
+            <FormField label="End date"><Input type="date" value={end} onChange={(e) => { setEnd(e.target.value); resetQuote(); }} /></FormField>
           </div>
           <FormField label="Delivery slot"><SelectRoot value={delivery} onValueChange={setDelivery}><SelectTrigger><SelectValue placeholder="Pick delivery window" /></SelectTrigger>
             <SelectContent>{slots.filter((s) => s.kind === 'DELIVERY' && s.remaining > 0).map((s) => <SelectItem key={s.slot_id} value={s.slot_id}>{new Date(s.starts_at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })} ({s.remaining} left)</SelectItem>)}</SelectContent></SelectRoot></FormField>

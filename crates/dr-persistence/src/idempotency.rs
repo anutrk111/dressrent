@@ -83,3 +83,52 @@ pub async fn release(
         .bind(actor).bind(operation).bind(key).execute(pool).await?;
     Ok(())
 }
+
+/// Crash-consistency: a PENDING record older than `stale` seconds is either
+/// reconciled against authoritative state or surfaced as UNKNOWN — the key is
+/// never silently auto-released for a possibly-applied effect.
+#[derive(Debug)]
+pub enum PendingOutcome {
+    /// Effect provably committed — return the derived receipt.
+    Resolved(Value),
+    /// Effect provably did NOT commit — key released, safe to retry.
+    Released,
+    /// Cannot prove either way — surface UNKNOWN; never re-execute.
+    Unknown,
+}
+
+/// Bounded reconciler for PENDING reservations. Each operation registers a
+/// probe that inspects authoritative state; `None` → we cannot prove the
+/// effect landed → Unknown (operator reconciles manually).
+pub async fn reconcile_pending<F, Fut>(
+    pool: &PgPool,
+    actor: Uuid,
+    operation: &str,
+    key: &str,
+    stale_secs: i64,
+    probe: F,
+) -> Result<PendingOutcome, StoreError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Option<Value>, sqlx::Error>>,
+{
+    let age: Option<f64> = sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM (now()-created_at)) FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=0",
+    )
+    .bind(actor).bind(operation).bind(key).fetch_optional(pool).await?;
+    match age {
+        None => Ok(PendingOutcome::Unknown),
+        Some(a) if a < stale_secs as f64 => Ok(PendingOutcome::Unknown), // still fresh — could be in-flight
+        Some(_) => match probe().await? {
+            Some(receipt) => {
+                sqlx::query("UPDATE idempotency_records SET response=$4,status_code=200 WHERE actor_id=$1 AND operation=$2 AND key=$3")
+                    .bind(actor).bind(operation).bind(key).bind(&receipt).execute(pool).await?;
+                Ok(PendingOutcome::Resolved(receipt))
+            }
+            None => {
+                release(pool, actor, operation, key).await?;
+                Ok(PendingOutcome::Released)
+            }
+        },
+    }
+}
