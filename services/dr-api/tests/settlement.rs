@@ -360,3 +360,54 @@ async fn at_47_duplicate_settlement_single_version(pool: PgPool) {
     assert_eq!(after, 1, "exactly one settlement version");
     assert_eq!(led_after, 1, "exactly one settlement ledger txn");
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at_33_damage_plus_late_settlement_debit(pool: PgPool) {
+    let app = app(&pool);
+    let admin_tok = admin(&pool, &app, "+919990000033").await;
+    let (item, _) = seed_item(&pool).await;
+    // DAMAGED inspection with repair + late-fee deductions (deposit=10000).
+    let (status, ins) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{item}/inspections"),
+        Some(&admin_tok),
+        &json!({"outcome":"DAMAGED","evidence":[],"deductions":[{"component":"REPAIR","paise":3000},{"component":"LATE_FEE","paise":1500}]}).to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(ins["inspection_id"].is_string());
+    let (status, set) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{item}/settlement"),
+        Some(&admin_tok),
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let settlement = set["settlement_id"].as_str().unwrap().to_owned();
+    // Both deductions debit the deposit: return = 10000-4500 = 5500.
+    let row: (i64, i64, i64) = sqlx::query_as(
+        "SELECT deductions_paise,owner_payable_paise,owner_share_paise FROM settlements WHERE id=$1::uuid",
+    )
+    .bind(&settlement)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(row, (4500, 12000, 12000), "damage+late debit without touching owner share");
+    let fee: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(credit_paise),0)::bigint FROM ledger_entries WHERE account_key='CANCELLATION_FEE'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(fee, 4500);
+    let refund: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(credit_paise),0)::bigint FROM ledger_entries WHERE account_key='CUSTOMER_REFUND_PAYABLE'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(refund, 5500);
+}

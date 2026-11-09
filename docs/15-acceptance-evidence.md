@@ -36,7 +36,7 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-30 | Wrong measurements on delivery → rework | `at_30_settlement_flow` covers damage/deductions/payout caps, not the wrong-measurements contractual refund | GAP |
 | AT-31 | Correct measurements → proceed | — | GAP |
 | AT-32 | Cleaning delayed into next booking | — | GAP |
-| AT-33 | Damage + late → settlement debit | — | GAP |
+| AT-33 | Damage + late → settlement debit | `settlement::at_33_damage_plus_late_settlement_debit` — REPAIR+LATE_FEE debit deposit 4500, owner share untouched, CANCELLATION_FEE/REFUND_PAYABLE ledger exact | PASS |
 | AT-34 | Admin changes rules → recompute | — | GAP |
 | AT-35 | Customer returns one item early | — | GAP |
 | AT-36 | UPI payout response lost → reconcile once | `at_36_lost_payout_response_reconciles_once` | PASS |
@@ -55,9 +55,9 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 
 ## Counts
 
-- **29 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **30 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **18 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **17 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 
