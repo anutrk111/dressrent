@@ -10,7 +10,7 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-04 | Multiple sizes and units listed | `at_04_multiple_units` | PASS |
 | AT-05 | Commitment expires without renewal | `at_05_commitment_expiry` | PASS |
 | AT-06 | Future rental extends commitment bound | `at_06_commitment_bound` | PASS |
-| AT-07 | Owner-held stock custody for booking | — | GAP |
+| AT-07 | Owner-held stock custody for booking | `slot_visit::at_07_owner_held_stock_bookable` — OWNER-custody unit bookable, occupancy HELD, custody stays OWNER until collection | PASS |
 | AT-08 | Two customers race same unit | `at_08_unit_race` | PASS |
 | AT-09 | Two checkouts race capacity | `at_09_capacity_race` | PASS |
 | AT-10 | Hold expiration worker releases stock | `crp0_expiry_releases_both_slots_once` + `crp0_shared_visit_retains_capacity` + `crp0_concurrent_expiry_new_checkout` + `crp0_session_state_matches_hold_state` + `at_10_injected_fault_rolls_back_all_expiry_mutations` — stale hold, real trigger fault mid-expiry, injected error surfaces, zero committed mutations, retry once | PASS |
@@ -55,9 +55,9 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 
 ## Counts
 
-- **32 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **33 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **15 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **14 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 

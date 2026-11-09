@@ -108,3 +108,27 @@ async fn distinct_visits_consume_distinct_capacity(pool: sqlx::PgPool) {
     assert_eq!(reserved, 2, "distinct visit labels → distinct capacity");
     assert_counters_ok(&pool).await;
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at_07_owner_held_stock_bookable(pool: sqlx::PgPool) {
+    let who = user(&pool).await;
+    let u = unit(&pool).await;
+    // Owner-held stock: custody sits at OWNER until the collection leg runs.
+    sqlx::query("UPDATE garment_units SET custody='OWNER' WHERE id=$1")
+        .bind(u)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let s = checkout_for(&pool, who, &[item(u, &dt("2026-11-08"), &dt("2026-11-10"), None, None)])
+        .await;
+    assert!(s.is_ok(), "owner-held unit must be bookable: {s:?}");
+    let (occ, custody): (i64, String) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM unit_occupancy WHERE unit_id=$1 AND state IN ('HELD','CONFIRMED')), (SELECT custody FROM garment_units WHERE id=$1)",
+    )
+    .bind(u)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(occ, 1, "occupancy reserved");
+    assert_eq!(custody, "OWNER", "physical custody stays with owner until collection");
+}
