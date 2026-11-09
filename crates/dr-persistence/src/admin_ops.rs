@@ -1062,3 +1062,95 @@ pub async fn list_inspections(
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct AgreementVersionRow {
+    pub id: Uuid,
+    pub kind: String,
+    pub version: String,
+    pub effective_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Agreements module: immutable accepted-terms versions.
+pub async fn list_agreement_versions(
+    pool: &PgPool,
+) -> Result<Vec<AgreementVersionRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,kind,version,effective_at FROM agreement_versions ORDER BY kind,effective_at DESC LIMIT 100",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| AgreementVersionRow {
+            id: r.get("id"),
+            kind: r.get("kind"),
+            version: r.get("version"),
+            effective_at: r.get("effective_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct PolicyVersionRow {
+    pub id: Uuid,
+    pub policy_key: String,
+    pub revision: i32,
+    pub scope: String,
+    pub effective_at: chrono::DateTime<chrono::Utc>,
+    pub provisional: bool,
+}
+
+/// Agreements/rules module: policy version history incl. provisional flags.
+pub async fn list_policy_versions(pool: &PgPool) -> Result<Vec<PolicyVersionRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,policy_key,revision,scope,effective_at,provisional FROM policy_versions ORDER BY policy_key,revision DESC LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PolicyVersionRow {
+            id: r.get("id"),
+            policy_key: r.get("policy_key"),
+            revision: r.get("revision"),
+            scope: r.get("scope"),
+            effective_at: r.get("effective_at"),
+            provisional: r.get("provisional"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct RenewalRow {
+    pub id: Uuid,
+    pub commitment_id: Uuid,
+    pub actor_user_id: Uuid,
+    pub state: String,
+    pub requested_at: chrono::DateTime<chrono::Utc>,
+    pub decided_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Renewals module: commitment renewal requests.
+pub async fn list_renewals(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<RenewalRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,commitment_id,actor_user_id,state,requested_at,decided_at FROM renewal_requests WHERE ($1::text IS NULL OR state=$1) ORDER BY requested_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| RenewalRow {
+            id: r.get("id"),
+            commitment_id: r.get("commitment_id"),
+            actor_user_id: r.get("actor_user_id"),
+            state: r.get("state"),
+            requested_at: r.get("requested_at"),
+            decided_at: r.get("decided_at"),
+        })
+        .collect())
+}

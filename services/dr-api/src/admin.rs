@@ -738,3 +738,80 @@ pub async fn inspections_list(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct AgreementVersionsResponse {
+    pub agreements: Vec<admin_ops::AgreementVersionRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct PolicyVersionsResponse {
+    pub versions: Vec<admin_ops::PolicyVersionRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct RenewalsResponse {
+    pub renewals: Vec<admin_ops::RenewalRow>,
+    pub request_id: Uuid,
+}
+
+/// Agreements module: immutable accepted-terms versions.
+#[utoipa::path(get, path = "/api/v1/admin/agreements", responses((status = 200, body = AgreementVersionsResponse)))]
+pub async fn agreements_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "policy.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_agreement_versions(&state.pool).await {
+        Ok(agreements) => Json(AgreementVersionsResponse {
+            agreements,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Rules module: policy version history incl. provisional rows.
+#[utoipa::path(get, path = "/api/v1/admin/policy-versions", responses((status = 200, body = PolicyVersionsResponse)))]
+pub async fn policy_versions_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "policy.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_policy_versions(&state.pool).await {
+        Ok(versions) => Json(PolicyVersionsResponse {
+            versions,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Renewals module: commitment renewal requests.
+#[utoipa::path(get, path = "/api/v1/admin/renewals", responses((status = 200, body = RenewalsResponse)))]
+pub async fn renewals_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "policy.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_renewals(&state.pool, f.state.as_deref()).await {
+        Ok(renewals) => Json(RenewalsResponse {
+            renewals,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

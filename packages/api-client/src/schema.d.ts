@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/admin/agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agreements module: immutable accepted-terms versions. */
+        get: operations["agreements_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/booking-policy": {
         parameters: {
             query?: never;
@@ -280,6 +297,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/policy-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rules module: policy version history incl. provisional rows. */
+        get: operations["policy_versions_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/refunds": {
         parameters: {
             query?: never;
@@ -288,6 +322,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["refunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/renewals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Renewals module: commitment renewal requests. */
+        get: operations["renewals_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1400,6 +1451,19 @@ export interface components {
             factor_token: string;
             pin: string;
         };
+        AgreementVersionRow: {
+            /** Format: date-time */
+            effective_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            version: string;
+        };
+        AgreementVersionsResponse: {
+            agreements: components["schemas"]["AgreementVersionRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         ApiError: {
             code: string;
             fields: unknown;
@@ -1867,6 +1931,22 @@ export interface components {
             /** Format: int32 */
             min_lead_minutes?: number | null;
         };
+        PolicyVersionRow: {
+            /** Format: date-time */
+            effective_at: string;
+            /** Format: uuid */
+            id: string;
+            policy_key: string;
+            provisional: boolean;
+            /** Format: int32 */
+            revision: number;
+            scope: string;
+        };
+        PolicyVersionsResponse: {
+            /** Format: uuid */
+            request_id: string;
+            versions: components["schemas"]["PolicyVersionRow"][];
+        };
         PublicationDecision: {
             approve: boolean;
         };
@@ -1944,6 +2024,24 @@ export interface components {
             boutique_name?: string | null;
             documents: string[];
             kind: string;
+        };
+        RenewalRow: {
+            /** Format: uuid */
+            actor_user_id: string;
+            /** Format: uuid */
+            commitment_id: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            requested_at: string;
+            state: string;
+        };
+        RenewalsResponse: {
+            renewals: components["schemas"]["RenewalRow"][];
+            /** Format: uuid */
+            request_id: string;
         };
         RescheduleRequest: {
             rental_end: string;
@@ -2176,6 +2274,25 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    agreements_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementVersionsResponse"];
+                };
+            };
+        };
+    };
     get_booking_policy: {
         parameters: {
             query?: never;
@@ -2462,6 +2579,25 @@ export interface operations {
         };
         responses: never;
     };
+    policy_versions_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyVersionsResponse"];
+                };
+            };
+        };
+    };
     refunds: {
         parameters: {
             query?: never;
@@ -2477,6 +2613,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefundsResponse"];
+                };
+            };
+        };
+    };
+    renewals_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewalsResponse"];
                 };
             };
         };
