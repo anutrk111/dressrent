@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::StoreError;
 
+#[derive(Debug)]
 pub enum Reserve {
     /// Record inserted — caller must run the effect and call complete().
     Proceed,
@@ -27,6 +28,16 @@ pub async fn reserve(
     key: &str,
     request_hash: &[u8],
 ) -> Result<Reserve, StoreError> {
+    // A proven-rollback record (-2) must not block a legitimate retry of
+    // the same logical intent — clear it first, then reserve normally.
+    sqlx::query(
+        "DELETE FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=-2",
+    )
+    .bind(actor)
+    .bind(operation)
+    .bind(key)
+    .execute(pool)
+    .await?;
     let inserted = sqlx::query(
         "INSERT INTO idempotency_records (actor_id,operation,key,request_hash,response,status_code)
          VALUES ($1,$2,$3,$4,$5,0) ON CONFLICT DO NOTHING",
@@ -43,16 +54,6 @@ pub async fn reserve(
     if inserted {
         return Ok(Reserve::Proceed);
     }
-    // A proven-rollback record must not block a legitimate retry of the
-    // same logical intent — clear it before the normal reservation check.
-    sqlx::query(
-        "DELETE FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=-2",
-    )
-    .bind(actor)
-    .bind(operation)
-    .bind(key)
-    .execute(pool)
-    .await?;
     let row = sqlx::query(
         "SELECT request_hash,response,status_code FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3",
     )
@@ -109,7 +110,7 @@ pub async fn pending_age_secs(
     key: &str,
 ) -> Result<Option<f64>, StoreError> {
     let age: Option<f64> = sqlx::query_scalar(
-        "SELECT EXTRACT(EPOCH FROM (now()-created_at)) FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=0",
+        "SELECT EXTRACT(EPOCH FROM (now()-created_at))::float8 FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=0",
     )
     .bind(actor).bind(operation).bind(key).fetch_optional(pool).await?;
     Ok(age)
@@ -128,4 +129,20 @@ pub async fn mark_failed(
     )
     .bind(actor).bind(operation).bind(key).execute(pool).await?;
     Ok(())
+}
+
+/// Atomically converts a stale PENDING into a single claimed attempt
+/// (status_code -1). Exactly one concurrent reconciler can win; losers get
+/// false and must not run the effect.
+pub async fn try_claim_pending(
+    pool: &PgPool,
+    actor: Uuid,
+    operation: &str,
+    key: &str,
+) -> Result<bool, StoreError> {
+    let n = sqlx::query(
+        "UPDATE idempotency_records SET status_code=-1 WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=0",
+    )
+    .bind(actor).bind(operation).bind(key).execute(pool).await?.rows_affected();
+    Ok(n == 1)
 }

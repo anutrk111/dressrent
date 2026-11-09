@@ -122,22 +122,82 @@ where
             );
             if stale {
                 if let Some(p) = probe {
-                    if let Ok(Some(mut receipt)) = p(&state.pool).await {
-                        if let Err(e) =
-                            idempotency::complete(&state.pool, actor, operation, key, &receipt, 200)
-                                .await
-                        {
-                            tracing::warn!(operation, error = %e, "receipt recovery failed");
-                            return ApiError::response(
-                                "IDEMPOTENCY_UNKNOWN",
-                                StatusCode::CONFLICT,
-                                id,
-                            );
+                    match p(&state.pool).await {
+                        // COMMITTED — recover + persist the receipt, no re-run.
+                        Ok(Some(mut receipt)) => {
+                            if let Err(e) = idempotency::complete(
+                                &state.pool,
+                                actor,
+                                operation,
+                                key,
+                                &receipt,
+                                200,
+                            )
+                            .await
+                            {
+                                tracing::warn!(operation, error = %e, "receipt recovery failed");
+                                return ApiError::response(
+                                    "IDEMPOTENCY_UNKNOWN",
+                                    StatusCode::CONFLICT,
+                                    id,
+                                );
+                            }
+                            receipt.as_object_mut().map(|m| {
+                                m.insert("request_id".into(), Value::String(id.0.to_string()))
+                            });
+                            return (StatusCode::OK, Json(receipt)).into_response();
                         }
-                        receipt.as_object_mut().map(|m| {
-                            m.insert("request_id".into(), Value::String(id.0.to_string()))
-                        });
-                        return (StatusCode::OK, Json(receipt)).into_response();
+                        // NOT_COMMITTED — atomic claim: exactly one reconciler
+                        // may execute; losers stay UNKNOWN.
+                        Ok(None) => {
+                            match idempotency::try_claim_pending(&state.pool, actor, operation, key)
+                                .await
+                            {
+                                Ok(true) => match run().await {
+                                    Ok((status, mut v)) => {
+                                        if let Err(e) = idempotency::complete(
+                                            &state.pool,
+                                            actor,
+                                            operation,
+                                            key,
+                                            &v,
+                                            i32::from(status.as_u16()),
+                                        )
+                                        .await
+                                        {
+                                            tracing::warn!(operation, error = %e, "idempotency receipt persistence failed");
+                                            return ApiError::response(
+                                                "IDEMPOTENCY_UNKNOWN",
+                                                StatusCode::SERVICE_UNAVAILABLE,
+                                                id,
+                                            );
+                                        }
+                                        v.as_object_mut().map(|m| {
+                                            m.insert(
+                                                "request_id".into(),
+                                                Value::String(id.0.to_string()),
+                                            )
+                                        });
+                                        return (status, Json(v)).into_response();
+                                    }
+                                    Err(r) => {
+                                        if let Err(e) = idempotency::mark_failed(
+                                            &state.pool,
+                                            actor,
+                                            operation,
+                                            key,
+                                        )
+                                        .await
+                                        {
+                                            tracing::warn!(operation, error = %e, "idempotency mark_failed failed");
+                                        }
+                                        return r;
+                                    }
+                                },
+                                _ => {}
+                            }
+                        }
+                        Err(_) => {}
                     }
                 }
             }
