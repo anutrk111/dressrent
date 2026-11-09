@@ -87,6 +87,9 @@ function CheckoutInner() {
         ...range,
         delivery_slot_id: delivery,
         pickup_slot_id: pickup,
+        // Shared visit labels — server scopes per user+kind+slot (P0-01).
+        delivery_visit_key: 'delivery',
+        pickup_visit_key: 'pickup',
         delivery_pincode: pincode,
       }], quoteKey.current ??= crypto.randomUUID());
       setQuoteTotal({ rent: q.total_rent_paise, deposit: q.total_deposit_paise });
