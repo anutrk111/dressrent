@@ -59,6 +59,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/listing-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Valuation desk: listing applications pipeline. */
+        get: operations["listing_applications_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/metrics": {
         parameters: {
             query?: never;
@@ -68,6 +85,23 @@ export interface paths {
         };
         /** Overview dashboard counts across operational domains. */
         get: operations["metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Valuation desk: offers issued against applications. */
+        get: operations["offers_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1423,6 +1457,28 @@ export interface components {
             /** Format: uuid */
             partner_profile_id: string;
         };
+        ListingApplicationRow: {
+            /** Format: uuid */
+            category_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            evidence_count: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            partner_profile_id: string;
+            /** Format: int32 */
+            revision: number;
+            state: string;
+            /** Format: uuid */
+            submitted_by: string;
+        };
+        ListingApplicationsResponse: {
+            applications: components["schemas"]["ListingApplicationRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         MeResponse: {
             display_name?: string | null;
             is_admin: boolean;
@@ -1467,6 +1523,34 @@ export interface components {
             rent_paise: number;
             /** Format: int64 */
             ttl_secs: number;
+        };
+        OfferRow: {
+            /** Format: uuid */
+            application_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            daily_late_paise: number;
+            /** Format: int64 */
+            deposit_paise: number;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            min_commitment_days: number;
+            /** Format: int32 */
+            owner_share_bps: number;
+            /** Format: int64 */
+            rent_paise: number;
+            state: string;
+            /** Format: int32 */
+            version: number;
+        };
+        OffersResponse: {
+            offers: components["schemas"]["OfferRow"][];
+            /** Format: uuid */
+            request_id: string;
         };
         OpsMetricsResponse: {
             /** Format: int64 */
@@ -1921,6 +2005,25 @@ export interface operations {
             };
         };
     };
+    listing_applications_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingApplicationsResponse"];
+                };
+            };
+        };
+    };
     metrics: {
         parameters: {
             query?: never;
@@ -1936,6 +2039,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpsMetricsResponse"];
+                };
+            };
+        };
+    };
+    offers_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffersResponse"];
                 };
             };
         };

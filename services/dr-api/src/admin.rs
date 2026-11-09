@@ -500,3 +500,56 @@ pub async fn identity_submissions_list(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct ListingApplicationsResponse {
+    pub applications: Vec<admin_ops::ListingApplicationRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct OffersResponse {
+    pub offers: Vec<admin_ops::OfferRow>,
+    pub request_id: Uuid,
+}
+
+/// Valuation desk: listing applications pipeline.
+#[utoipa::path(get, path = "/api/v1/admin/listing-applications", responses((status = 200, body = ListingApplicationsResponse)))]
+pub async fn listing_applications_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "valuation.review", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_listing_applications(&state.pool, f.state.as_deref()).await {
+        Ok(applications) => Json(ListingApplicationsResponse {
+            applications,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Valuation desk: offers issued against applications.
+#[utoipa::path(get, path = "/api/v1/admin/offers", responses((status = 200, body = OffersResponse)))]
+pub async fn offers_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "valuation.review", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_offers_admin(&state.pool, f.state.as_deref()).await {
+        Ok(offers) => Json(OffersResponse {
+            offers,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
