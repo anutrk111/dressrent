@@ -24,7 +24,7 @@ export default function OrderPage() {
     setUploading(true); setError('');
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const mediaId = await uploadMedia(BFF, '', 'IDENTITY', bytes, file.type || 'image/jpeg');
+      const mediaId = await uploadMedia(BFF, '', 'IDENTITY_DOCUMENT', bytes, file.type || 'image/jpeg');
       await submitIdentity(BFF, '', mediaId, 'CUSTOMER_BOOKING', id, idemKeyFor(`identity:${id}:${mediaId}`));
       toast.success('Identity submitted for review');
     } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }

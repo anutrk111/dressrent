@@ -17,6 +17,7 @@ async function handler(req: Request, ctx: { params: Promise<{ path: string[] }> 
       token: (await cookies()).get('dr_session')?.value,
       origin: req.headers.get('origin'),
       host: req.headers.get('host'),
+      requestOrigin: url.origin,
       csrf: req.headers.get('x-csrf'),
       idempotencyKey: req.headers.get('idempotency-key'),
       contentLength: Number(req.headers.get('content-length') ?? 0),

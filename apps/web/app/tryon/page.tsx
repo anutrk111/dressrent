@@ -27,7 +27,7 @@ function TryonInner() {
     setBusy(true); setError('');
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const mediaId = await uploadMedia(BFF, '', 'TRYON', bytes, file.type || 'image/jpeg');
+      const mediaId = await uploadMedia(BFF, '', 'TRYON_INPUT', bytes, file.type || 'image/jpeg');
       const s = await requestTryon(BFF, '', mediaId, listingId);
       setSession({ id: s.session_id, state: s.state });
       toast.success('Try-on queued');

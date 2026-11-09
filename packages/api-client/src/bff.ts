@@ -193,6 +193,7 @@ export interface ProxyArgs {
   token?: string;
   origin: string | null;
   host: string | null;
+  requestOrigin?: string;
   csrf: string | null;
   idempotencyKey?: string | null;
   contentLength: number;
@@ -206,11 +207,13 @@ export interface ProxyResult {
   body: Uint8Array;
 }
 
-function sameOrigin(origin: string | null, host: string | null): boolean {
+function sameOrigin(origin: string | null, host: string | null, requestOrigin?: string): boolean {
   if (!origin || !host) return origin === null; // no Origin header → non-browser; allow with x-csrf
   try {
     const u = new URL(origin);
-    return u.host === host && (u.protocol === 'https:' || u.protocol === 'http:');
+    if (u.host !== host || (u.protocol !== 'https:' && u.protocol !== 'http:')) return false;
+    // If the route provides the actual request origin, require an exact scheme/host match.
+    return !requestOrigin || u.origin === new URL(requestOrigin).origin;
   } catch {
     return false;
   }
@@ -221,7 +224,7 @@ export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyRes
   if (!safe) {
     // Layered CSRF: SameSite=Lax cookie + same-origin Origin header + marker.
     const isMediaPut = isSignedMediaPut(args.method, args.path);
-    if (!sameOrigin(args.origin, args.host) || args.csrf !== '1') {
+    if (!sameOrigin(args.origin, args.host, args.requestOrigin) || args.csrf !== '1') {
       return { status: 403, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'CSRF' })) };
     }
     // Enforce against the REAL received byte count, not just Content-Length —
