@@ -117,3 +117,11 @@ Phase-2 PRs: #37 metrics · #38 dispatch · #39 finance · #40 compliance · #41
 - #52 try-on: consent-gated upload + QUEUED→RENDERED polling; quota/feature states mapped
 
 Gate 3 pending items: e2e for paid/unpaid/expiry race, partial-item cancel, identity resubmit — flagged for Phase 5 hardening PRs.
+
+## Phase 4 status — mobile role slices
+
+- #53 customer: OTP sign-in (race-safe session), catalog, orders — NativeWind
+- #54 staff: task cards + pull-refresh; OTP custody flow preserved
+- #55 owner+boutique: token-styled workspaces; guards/uploads intact
+
+Gate 4 pending: Expo Android/iOS exports + physical-device validation (BLOCKED — no devices).
