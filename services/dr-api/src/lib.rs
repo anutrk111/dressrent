@@ -5,6 +5,7 @@ pub mod availability;
 pub mod boutiques;
 pub mod catalog;
 pub mod checkout;
+pub mod idem;
 pub mod media;
 pub mod notifications;
 pub mod ops;

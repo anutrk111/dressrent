@@ -20,6 +20,7 @@ utoipa.workspace = true
 dr-config = { path = "../../crates/dr-config" }
 dr-persistence = { path = "../../crates/dr-persistence" }
 dr-integrations = { path = "../../crates/dr-integrations" }
+sha2.workspace = true
 
 [features]
 default = []

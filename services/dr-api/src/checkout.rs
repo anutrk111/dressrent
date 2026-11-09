@@ -1,6 +1,7 @@
 use crate::{
     ApiError, AppState, RequestId,
     access::{AuthUser, require_permission},
+    idem,
 };
 use axum::{
     Extension, Json,
@@ -365,15 +366,27 @@ pub async fn cancel_item(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Path(item): Path<Uuid>,
 ) -> Response {
-    match dr_persistence::order_ops::cancel_item(&state.pool, item, user.0).await {
-        Ok(()) => ok(
-            serde_json::json!({"order_item_id":item,"cancelled":true}),
-            id,
-        ),
-        Err(e) => ops_err(e, id),
-    }
+    idem::wrap(
+        &state,
+        user.0,
+        &format!("order_item.cancel.{item}"),
+        &headers,
+        &serde_json::json!({}),
+        id,
+        || async {
+            match dr_persistence::order_ops::cancel_item(&state.pool, item, user.0).await {
+                Ok(()) => Ok((
+                    StatusCode::OK,
+                    serde_json::json!({"order_item_id":item,"cancelled":true}),
+                )),
+                Err(e) => Err(ops_err(e, id)),
+            }
+        },
+    )
+    .await
 }
 
 /// Refund initiation (BR-26/59): server reserves funds first; the provider

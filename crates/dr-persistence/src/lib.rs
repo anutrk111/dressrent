@@ -4,6 +4,7 @@ pub mod availability;
 pub mod catalog;
 pub mod checkout;
 pub mod crypto;
+pub mod idempotency;
 pub mod identity;
 pub mod invariants;
 pub mod media;

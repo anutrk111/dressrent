@@ -1,10 +1,12 @@
 use crate::{
     ApiError, AppState, RequestId,
     access::{AuthUser, require_permission},
+    idem,
 };
 use axum::{
     Extension, Json,
     extract::{Path, State},
+    http::HeaderMap,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -36,18 +38,18 @@ fn ok(value: serde_json::Value, id: RequestId) -> Response {
     Json(v).into_response()
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct RegistrationRequest {
     pub kind: String,
     pub boutique_name: Option<String>,
     pub documents: Vec<Uuid>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct Decision {
     pub decision: String,
     pub reason: Option<String>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct IdentitySubmissionRequest {
     pub purpose: String,
     pub media_id: Uuid,
@@ -61,16 +63,16 @@ pub struct ListingApplicationRequest {
     pub category_id: Uuid,
     pub evidence: Vec<Uuid>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct EvidenceRequest {
     pub evidence: Vec<Uuid>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct ValuationRequest {
     pub valuation_paise: i64,
     pub media: Vec<Uuid>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct OfferRequest {
     pub rent_paise: i64,
     pub deposit_paise: i64,
@@ -102,23 +104,39 @@ pub async fn create_registration(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<RegistrationRequest>,
 ) -> Response {
     if !matches!(body.kind.as_str(), "INDIVIDUAL" | "BOUTIQUE") {
         return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
-    match catalog::create_registration(
-        &state.pool,
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
         user.0,
-        &body.kind,
-        body.boutique_name.as_deref(),
-        &body.documents,
+        "partner.applications.create",
+        &headers,
+        &bj,
+        id,
+        || async {
+            match catalog::create_registration(
+                &state.pool,
+                user.0,
+                &body.kind,
+                body.boutique_name.as_deref(),
+                &body.documents,
+            )
+            .await
+            {
+                Ok(app) => Ok((
+                    StatusCode::OK,
+                    serde_json::json!({"application_id":app,"revision":1}),
+                )),
+                Err(e) => Err(map(e, id)),
+            }
+        },
     )
     .await
-    {
-        Ok(app) => ok(serde_json::json!({"application_id":app,"revision":1}), id),
-        Err(e) => map(e, id),
-    }
 }
 
 #[utoipa::path(post, path = "/api/v1/partner-applications/{id}/decisions", request_body = Decision)]
@@ -126,6 +144,7 @@ pub async fn decide_registration(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Path(app): Path<Uuid>,
     Json(body): Json<Decision>,
 ) -> Response {
@@ -138,6 +157,26 @@ pub async fn decide_registration(
     if let Err(r) = require_permission(&state, user, "compliance.review", None, None, id).await {
         return r;
     }
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    return idem::wrap(
+        &state,
+        user.0,
+        &format!("partner.decide.{app}"),
+        &headers,
+        &bj,
+        id,
+        || async { decide_registration_inner(&state, id, user, app, body).await },
+    )
+    .await;
+}
+
+async fn decide_registration_inner(
+    state: &AppState,
+    id: RequestId,
+    user: AuthUser,
+    app: Uuid,
+    body: Decision,
+) -> Result<(StatusCode, serde_json::Value), Response> {
     match catalog::decide_registration(
         &state.pool,
         app,
@@ -147,11 +186,11 @@ pub async fn decide_registration(
     )
     .await
     {
-        Ok(partner) => ok(
+        Ok(partner) => Ok((
+            StatusCode::OK,
             serde_json::json!({"application_id":app,"partner_profile_id":partner}),
-            id,
-        ),
-        Err(e) => map(e, id),
+        )),
+        Err(e) => Err(map(e, id)),
     }
 }
 
@@ -160,18 +199,42 @@ pub async fn submit_identity(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<IdentitySubmissionRequest>,
 ) -> Response {
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    return idem::wrap(
+        &state,
+        user.0,
+        "identity.submit",
+        &headers,
+        &bj,
+        id,
+        || async { submit_identity_inner(&state, id, user, body).await },
+    )
+    .await;
+}
+
+async fn submit_identity_inner(
+    state: &AppState,
+    id: RequestId,
+    user: AuthUser,
+    body: IdentitySubmissionRequest,
+) -> Result<(StatusCode, serde_json::Value), Response> {
     match body.purpose.as_str() {
         "SUPPLIER_APPLICATION" => {
             match catalog::submit_supplier_identity(&state.pool, user.0, body.media_id).await {
-                Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
-                Err(e) => map(e, id),
+                Ok(s) => Ok((StatusCode::OK, serde_json::json!({"submission_id":s}))),
+                Err(e) => Err(map(e, id)),
             }
         }
         "CUSTOMER_BOOKING" => {
             let Some(order) = body.order_id else {
-                return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
+                return Err(err(
+                    "VALIDATION_FAILED",
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    id,
+                ));
             };
             match dr_persistence::order_ops::submit_customer_identity(
                 &state.pool,
@@ -181,20 +244,28 @@ pub async fn submit_identity(
             )
             .await
             {
-                Ok(s) => ok(serde_json::json!({"submission_id":s}), id),
+                Ok(s) => Ok((StatusCode::OK, serde_json::json!({"submission_id":s}))),
                 Err(dr_persistence::order_ops::OrderOpsError::VerificationRequired) => {
-                    err("PAYMENT_NOT_CAPTURED", StatusCode::CONFLICT, id)
+                    Err(err("PAYMENT_NOT_CAPTURED", StatusCode::CONFLICT, id))
                 }
                 Err(dr_persistence::order_ops::OrderOpsError::Forbidden) => {
-                    err("FORBIDDEN", StatusCode::FORBIDDEN, id)
+                    Err(err("FORBIDDEN", StatusCode::FORBIDDEN, id))
                 }
                 Err(dr_persistence::order_ops::OrderOpsError::InvalidState) => {
-                    err("STATE_CONFLICT", StatusCode::CONFLICT, id)
+                    Err(err("STATE_CONFLICT", StatusCode::CONFLICT, id))
                 }
-                Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+                Err(_) => Err(err(
+                    "DATABASE_UNAVAILABLE",
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    id,
+                )),
             }
         }
-        _ => err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id),
+        _ => Err(err(
+            "VALIDATION_FAILED",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            id,
+        )),
     }
 }
 
@@ -203,6 +274,7 @@ pub async fn decide_identity(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Path(submission): Path<Uuid>,
     Json(body): Json<Decision>,
 ) -> Response {
@@ -212,6 +284,26 @@ pub async fn decide_identity(
     if let Err(r) = require_permission(&state, user, "identity.review", None, None, id).await {
         return r;
     }
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    return idem::wrap(
+        &state,
+        user.0,
+        &format!("identity.decide.{submission}"),
+        &headers,
+        &bj,
+        id,
+        || async { decide_identity_inner(&state, id, submission, user, body).await },
+    )
+    .await;
+}
+
+async fn decide_identity_inner(
+    state: &AppState,
+    id: RequestId,
+    submission: Uuid,
+    user: AuthUser,
+    body: Decision,
+) -> Result<(StatusCode, serde_json::Value), Response> {
     // Dispatch on purpose: customer approvals also write the reusable
     // customer_verification record (P5).
     let purpose: Option<String> =
@@ -230,8 +322,11 @@ pub async fn decide_identity(
             )
             .await
             {
-                Ok(()) => ok(serde_json::json!({"submission_id":submission}), id),
-                Err(_) => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+                Ok(()) => Ok((
+                    StatusCode::OK,
+                    serde_json::json!({"submission_id":submission}),
+                )),
+                Err(_) => Err(err("STATE_CONFLICT", StatusCode::CONFLICT, id)),
             }
         }
         Some("SUPPLIER_APPLICATION") => {
@@ -244,11 +339,14 @@ pub async fn decide_identity(
             )
             .await
             {
-                Ok(()) => ok(serde_json::json!({"submission_id":submission}), id),
-                Err(e) => map(e, id),
+                Ok(()) => Ok((
+                    StatusCode::OK,
+                    serde_json::json!({"submission_id":submission}),
+                )),
+                Err(e) => Err(map(e, id)),
             }
         }
-        _ => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        _ => Err(err("NOT_FOUND", StatusCode::NOT_FOUND, id)),
     }
 }
 
@@ -278,24 +376,37 @@ pub async fn decide_evidence(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Path(app): Path<Uuid>,
     Json(body): Json<Decision>,
 ) -> Response {
     if let Err(r) = require_permission(&state, user, "valuation.review", None, None, id).await {
         return r;
     }
-    match catalog::decide_evidence(
-        &state.pool,
-        app,
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
         user.0,
-        &body.decision,
-        body.reason.as_deref(),
+        &format!("evidence.decide.{app}"),
+        &headers,
+        &bj,
+        id,
+        || async {
+            match catalog::decide_evidence(
+                &state.pool,
+                app,
+                user.0,
+                &body.decision,
+                body.reason.as_deref(),
+            )
+            .await
+            {
+                Ok(()) => Ok((StatusCode::OK, serde_json::json!({"application_id":app}))),
+                Err(e) => Err(map(e, id)),
+            }
+        },
     )
     .await
-    {
-        Ok(()) => ok(serde_json::json!({"application_id":app}), id),
-        Err(e) => map(e, id),
-    }
 }
 
 #[utoipa::path(post, path = "/api/v1/listing-applications/{id}/evidence", request_body = EvidenceRequest)]
@@ -317,18 +428,37 @@ pub async fn create_valuation(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Path(app): Path<Uuid>,
     Json(body): Json<ValuationRequest>,
 ) -> Response {
     if let Err(r) = require_permission(&state, user, "valuation.review", None, None, id).await {
         return r;
     }
-    match catalog::create_valuation(&state.pool, app, user.0, body.valuation_paise, &body.media)
-        .await
-    {
-        Ok(v) => ok(serde_json::json!({"valuation_id":v}), id),
-        Err(e) => map(e, id),
-    }
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
+        user.0,
+        &format!("valuation.create.{app}"),
+        &headers,
+        &bj,
+        id,
+        || async {
+            match catalog::create_valuation(
+                &state.pool,
+                app,
+                user.0,
+                body.valuation_paise,
+                &body.media,
+            )
+            .await
+            {
+                Ok(v) => Ok((StatusCode::OK, serde_json::json!({"valuation_id":v}))),
+                Err(e) => Err(map(e, id)),
+            }
+        },
+    )
+    .await
 }
 
 #[utoipa::path(post, path = "/api/v1/listing-applications/{id}/offers", request_body = OfferRequest)]
@@ -336,6 +466,7 @@ pub async fn create_offer(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Path(app): Path<Uuid>,
     Json(body): Json<OfferRequest>,
 ) -> Response {
@@ -345,6 +476,25 @@ pub async fn create_offer(
             return r;
         }
     }
+    let bj = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
+        user.0,
+        &format!("offer.create.{app}"),
+        &headers,
+        &bj,
+        id,
+        || async { create_offer_inner(&state, id, app, body).await },
+    )
+    .await
+}
+
+async fn create_offer_inner(
+    state: &AppState,
+    id: RequestId,
+    app: Uuid,
+    body: OfferRequest,
+) -> Result<(StatusCode, serde_json::Value), Response> {
     match catalog::create_offer(
         &state.pool,
         app,
@@ -360,8 +510,8 @@ pub async fn create_offer(
     )
     .await
     {
-        Ok(o) => ok(serde_json::json!({"offer_id":o}), id),
-        Err(e) => map(e, id),
+        Ok(o) => Ok((StatusCode::OK, serde_json::json!({"offer_id":o}))),
+        Err(e) => Err(map(e, id)),
     }
 }
 
@@ -370,12 +520,27 @@ pub async fn accept_offer(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Path(offer): Path<Uuid>,
 ) -> Response {
-    match catalog::accept_offer(&state.pool, offer, user.0).await {
-        Ok(()) => ok(serde_json::json!({"offer_id":offer,"accepted":true}), id),
-        Err(e) => map(e, id),
-    }
+    idem::wrap(
+        &state,
+        user.0,
+        &format!("offer.accept.{offer}"),
+        &headers,
+        &serde_json::json!({}),
+        id,
+        || async {
+            match catalog::accept_offer(&state.pool, offer, user.0).await {
+                Ok(()) => Ok((
+                    StatusCode::OK,
+                    serde_json::json!({"offer_id":offer,"accepted":true}),
+                )),
+                Err(e) => Err(map(e, id)),
+            }
+        },
+    )
+    .await
 }
 
 #[utoipa::path(post, path = "/api/v1/listing-applications/{id}/publication-decisions", request_body = PublicationDecision)]

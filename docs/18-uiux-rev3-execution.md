@@ -137,3 +137,12 @@ Gate 4 pending: Expo Android/iOS exports + physical-device validation (BLOCKED �
 - Analytics wiring: reuse PR #34 taxonomy — not merged into this stack yet
 - Physical device, provider sandbox, restore drills, store accounts: BLOCKED (external)
 - Release gate: NO-GO until evidence exists
+
+## C-2 progress — idempotency (PR #57)
+
+- BFF: allowlisted `Idempotency-Key` forwarded on mutations (CSRF unchanged)
+- dr-persistence::idempotency: reserve (PENDING) → run → complete (receipt) / release (failure → reusable); reuse→409 REUSED, in-flight→409 IN_PROGRESS
+- dr-api::idem::wrap on: assign_task, queue_notification, request_tryon, create_registration, submit_identity, decide_registration, decide_identity, decide_evidence, create_valuation, create_offer, accept_offer, cancel_item
+- Resource-scoped ops fold path ids into operation string
+- Honest boundary: reservation and effect are separate txs — crash between effect and complete() replays as 409 IN_PROGRESS (full single-tx needs &mut Tx refactor of each effect fn)
+- C-1 stays OPEN: require_permission callers pass None scope — tighten vs document needs business sign-off

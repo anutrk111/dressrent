@@ -16,6 +16,7 @@ async function handler(req: Request, ctx: { params: Promise<{ path: string[] }> 
       origin: req.headers.get('origin'),
       host: req.headers.get('host'),
       csrf: req.headers.get('x-csrf'),
+      idempotencyKey: req.headers.get('idempotency-key'),
       contentLength: Number(req.headers.get('content-length') ?? 0),
       contentType: req.headers.get('content-type') ?? 'application/json',
       body: req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.text(),
