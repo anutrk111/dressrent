@@ -606,3 +606,104 @@ pub async fn units_list(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct CitiesResponse {
+    pub cities: Vec<admin_ops::CityRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct PincodesResponse {
+    pub pincodes: Vec<admin_ops::PincodeRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct SlotTemplatesResponse {
+    pub templates: Vec<admin_ops::SlotTemplateRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct SlotInstancesResponse {
+    pub instances: Vec<admin_ops::SlotInstanceRow>,
+    pub request_id: Uuid,
+}
+
+/// Planning: active cities (picker data).
+#[utoipa::path(get, path = "/api/v1/admin/cities", responses((status = 200, body = CitiesResponse)))]
+pub async fn cities_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "policy.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_cities_admin(&state.pool).await {
+        Ok(cities) => Json(CitiesResponse {
+            cities,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Planning: serviceable pincodes by city.
+#[utoipa::path(get, path = "/api/v1/admin/pincodes", responses((status = 200, body = PincodesResponse)))]
+pub async fn pincodes_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "policy.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_pincodes(&state.pool).await {
+        Ok(pincodes) => Json(PincodesResponse {
+            pincodes,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Planning: slot templates by city/kind.
+#[utoipa::path(get, path = "/api/v1/admin/slot-templates", responses((status = 200, body = SlotTemplatesResponse)))]
+pub async fn slot_templates_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "calendar.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_slot_templates(&state.pool).await {
+        Ok(templates) => Json(SlotTemplatesResponse {
+            templates,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Planning: upcoming slot instances with capacity usage.
+#[utoipa::path(get, path = "/api/v1/admin/slot-instances", responses((status = 200, body = SlotInstancesResponse)))]
+pub async fn slot_instances_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "calendar.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_slot_instances(&state.pool).await {
+        Ok(instances) => Json(SlotInstancesResponse {
+            instances,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

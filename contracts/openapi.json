@@ -38,6 +38,27 @@
         "responses": {}
       }
     },
+    "/api/v1/admin/cities": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Planning: active cities (picker data).",
+        "operationId": "cities_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/cleaning-jobs": {
       "get": {
         "tags": [
@@ -244,6 +265,27 @@
         }
       }
     },
+    "/api/v1/admin/pincodes": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Planning: serviceable pincodes by city.",
+        "operationId": "pincodes_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PincodesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/pincodes/{pincode}": {
       "put": {
         "tags": [
@@ -304,7 +346,47 @@
         }
       }
     },
+    "/api/v1/admin/slot-instances": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Planning: upcoming slot instances with capacity usage.",
+        "operationId": "slot_instances_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotInstancesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/slot-templates": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Planning: slot templates by city/kind.",
+        "operationId": "slot_templates_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotTemplatesResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "admin"
@@ -1836,6 +1918,49 @@
           }
         }
       },
+      "CitiesResponse": {
+        "type": "object",
+        "required": [
+          "cities",
+          "request_id"
+        ],
+        "properties": {
+          "cities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CityRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CityRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "timezone",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        }
+      },
       "CleaningJobRow": {
         "type": "object",
         "required": [
@@ -2963,6 +3088,54 @@
           }
         }
       },
+      "PincodeRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "city_id",
+          "city_name",
+          "pincode",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "city_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "city_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pincode": {
+            "type": "string"
+          }
+        }
+      },
+      "PincodesResponse": {
+        "type": "object",
+        "required": [
+          "pincodes",
+          "request_id"
+        ],
+        "properties": {
+          "pincodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PincodeRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "PolicyRequest": {
         "type": "object",
         "properties": {
@@ -3399,6 +3572,75 @@
           }
         }
       },
+      "SlotInstanceRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "city_id",
+          "city_name",
+          "kind",
+          "start_at",
+          "end_at",
+          "capacity",
+          "reserved_count",
+          "confirmed_count"
+        ],
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "city_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "city_name": {
+            "type": "string"
+          },
+          "confirmed_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reserved_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SlotInstancesResponse": {
+        "type": "object",
+        "required": [
+          "instances",
+          "request_id"
+        ],
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlotInstanceRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "SlotTemplateRequest": {
         "type": "object",
         "required": [
@@ -3423,6 +3665,43 @@
           }
         }
       },
+      "SlotTemplateRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "city_id",
+          "city_name",
+          "kind",
+          "start_time",
+          "end_time",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "city_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "city_name": {
+            "type": "string"
+          },
+          "end_time": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "start_time": {
+            "type": "string"
+          }
+        }
+      },
       "SlotTemplateUpdate": {
         "type": "object",
         "required": [
@@ -3431,6 +3710,25 @@
         "properties": {
           "active": {
             "type": "boolean"
+          }
+        }
+      },
+      "SlotTemplatesResponse": {
+        "type": "object",
+        "required": [
+          "templates",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlotTemplateRow"
+            }
           }
         }
       },
