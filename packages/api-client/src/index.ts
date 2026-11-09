@@ -186,3 +186,13 @@ export const getAgreement = (b: string, t: string, id: string) =>
 
 export interface OpsMetrics { open_reviews: number; recon_queue: number; pending_partner_applications: number; pending_identity_submissions: number; pending_listing_applications: number; tasks_due_today: number }
 export const getOpsMetrics = (b: string, t: string) => req<OpsMetrics>(b, 'GET', '/api/v1/admin/metrics', t);
+
+export interface StaffTask { id: string; kind: string; state: string; order_item_id: string | null; unit_id: string | null; visit_id: string | null; assigned_to: string | null; notes: string | null; created_at: string }
+export interface StaffUser { id: string; mobile: string; display_name: string | null }
+export interface CleaningJob { id: string; cleaner_name: string; state: string; items: number; dispatched_at: string | null; returned_at: string | null }
+export interface Visit { id: string; slot_id: string; kind: string; state: string; item_refcount: number }
+export const listStaffTasks = (b: string, t: string, state?: string, kind?: string) =>
+  req<{ tasks: StaffTask[] }>(b, 'GET', `/api/v1/admin/staff-tasks${state || kind ? `?${state ? `state=${state}` : ''}${state && kind ? '&' : ''}${kind ? `kind=${kind}` : ''}` : ''}`, t);
+export const listStaff = (b: string, t: string) => req<{ staff: StaffUser[] }>(b, 'GET', '/api/v1/admin/staff', t);
+export const listCleaningJobs = (b: string, t: string) => req<{ jobs: CleaningJob[] }>(b, 'GET', '/api/v1/admin/cleaning-jobs', t);
+export const listVisits = (b: string, t: string) => req<{ visits: Visit[] }>(b, 'GET', '/api/v1/admin/visits', t);

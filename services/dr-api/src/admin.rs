@@ -262,3 +262,110 @@ pub async fn metrics(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct StaffTasksResponse {
+    pub tasks: Vec<admin_ops::StaffTaskRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct StaffDirectoryResponse {
+    pub staff: Vec<admin_ops::StaffUser>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct CleaningJobsResponse {
+    pub jobs: Vec<admin_ops::CleaningJobRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct VisitsResponse {
+    pub visits: Vec<admin_ops::VisitRow>,
+    pub request_id: Uuid,
+}
+#[derive(Deserialize)]
+pub struct TaskFilter {
+    pub state: Option<String>,
+    pub kind: Option<String>,
+}
+
+/// Dispatch board: staff tasks with optional state/kind filters.
+#[utoipa::path(get, path = "/api/v1/admin/staff-tasks", responses((status = 200, body = StaffTasksResponse)))]
+pub async fn staff_tasks(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<TaskFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_staff_tasks(&state.pool, f.state.as_deref(), f.kind.as_deref()).await {
+        Ok(tasks) => Json(StaffTasksResponse {
+            tasks,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Assignable staff directory for task-assignment pickers.
+#[utoipa::path(get, path = "/api/v1/admin/staff", responses((status = 200, body = StaffDirectoryResponse)))]
+pub async fn staff_directory(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_staff_directory(&state.pool).await {
+        Ok(staff) => Json(StaffDirectoryResponse {
+            staff,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Cleaning job list (dispatch board).
+#[utoipa::path(get, path = "/api/v1/admin/cleaning-jobs", responses((status = 200, body = CleaningJobsResponse)))]
+pub async fn cleaning_jobs(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_cleaning_jobs(&state.pool).await {
+        Ok(jobs) => Json(CleaningJobsResponse {
+            jobs,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Slot visits (delivery/pickup grouping view).
+#[utoipa::path(get, path = "/api/v1/admin/visits", responses((status = 200, body = VisitsResponse)))]
+pub async fn visits(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_visits(&state.pool).await {
+        Ok(visits) => Json(VisitsResponse {
+            visits,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}

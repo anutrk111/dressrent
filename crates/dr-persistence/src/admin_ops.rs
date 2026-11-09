@@ -373,7 +373,7 @@ pub async fn resolve_ops_review(pool: &PgPool, actor: Uuid, id: Uuid) -> Result<
     Ok(())
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct OpsMetrics {
     pub open_reviews: i64,
     pub recon_queue: i64,
@@ -404,4 +404,127 @@ pub async fn ops_metrics(pool: &PgPool) -> Result<OpsMetrics, AdminError> {
         pending_listing_applications: row.get("pending_listing_applications"),
         tasks_due_today: row.get("tasks_due_today"),
     })
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct StaffTaskRow {
+    pub id: Uuid,
+    pub kind: String,
+    pub state: String,
+    pub order_item_id: Option<Uuid>,
+    pub unit_id: Option<Uuid>,
+    pub visit_id: Option<Uuid>,
+    pub assigned_to: Option<Uuid>,
+    pub notes: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Dispatch board: recent tasks, optional state/kind filters.
+pub async fn list_staff_tasks(
+    pool: &PgPool,
+    state: Option<&str>,
+    kind: Option<&str>,
+) -> Result<Vec<StaffTaskRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,kind,state,order_item_id,unit_id,visit_id,assigned_to,notes,created_at FROM staff_tasks WHERE ($1::text IS NULL OR state=$1) AND ($2::text IS NULL OR kind=$2) ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .bind(kind)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| StaffTaskRow {
+            id: r.get("id"),
+            kind: r.get("kind"),
+            state: r.get("state"),
+            order_item_id: r.get("order_item_id"),
+            unit_id: r.get("unit_id"),
+            visit_id: r.get("visit_id"),
+            assigned_to: r.get("assigned_to"),
+            notes: r.get("notes"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct StaffUser {
+    pub id: Uuid,
+    pub mobile: String,
+    pub display_name: Option<String>,
+}
+
+/// Assignable directory: active users holding at least one role binding.
+pub async fn list_staff_directory(pool: &PgPool) -> Result<Vec<StaffUser>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT u.id,u.mobile,u.display_name FROM users u WHERE u.status='ACTIVE' AND EXISTS(SELECT 1 FROM role_bindings rb WHERE rb.user_id=u.id) ORDER BY u.display_name NULLS LAST, u.mobile LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| StaffUser {
+            id: r.get("id"),
+            mobile: r.get("mobile"),
+            display_name: r.get("display_name"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct CleaningJobRow {
+    pub id: Uuid,
+    pub cleaner_name: String,
+    pub state: String,
+    pub items: i64,
+    pub dispatched_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub returned_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+pub async fn list_cleaning_jobs(pool: &PgPool) -> Result<Vec<CleaningJobRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT c.id,c.cleaner_name,c.state,c.dispatched_at,c.returned_at,(SELECT count(*) FROM cleaning_job_items i WHERE i.job_id=c.id) AS items FROM cleaning_jobs c ORDER BY c.dispatched_at DESC NULLS LAST LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| CleaningJobRow {
+            id: r.get("id"),
+            cleaner_name: r.get("cleaner_name"),
+            state: r.get("state"),
+            items: r.get("items"),
+            dispatched_at: r.get("dispatched_at"),
+            returned_at: r.get("returned_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct VisitRow {
+    pub id: Uuid,
+    pub slot_id: Uuid,
+    pub kind: String,
+    pub state: String,
+    pub item_refcount: i32,
+}
+
+/// Slot visits for the dispatch board (scheduled work by slot).
+pub async fn list_visits(pool: &PgPool) -> Result<Vec<VisitRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,slot_id,kind,state,item_refcount FROM visits ORDER BY slot_id LIMIT 400",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| VisitRow {
+            id: r.get("id"),
+            slot_id: r.get("slot_id"),
+            kind: r.get("kind"),
+            state: r.get("state"),
+            item_refcount: r.get("item_refcount"),
+        })
+        .collect())
 }
