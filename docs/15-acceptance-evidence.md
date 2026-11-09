@@ -38,11 +38,11 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-32 | Cleaning delayed into next booking | — | GAP |
 | AT-33 | Damage + late → settlement debit | `settlement::at_33_damage_plus_late_settlement_debit` — REPAIR+LATE_FEE debit deposit 4500, owner share untouched, CANCELLATION_FEE/REFUND_PAYABLE ledger exact | PASS |
 | AT-34 | Admin changes rules → recompute | — | GAP |
-| AT-35 | Customer returns one item early | — | GAP |
+| AT-35 | Customer returns one item early | `settlement::at_35_customer_returns_one_item_early` — per-item inspect→SETTLED while sibling stays CONFIRMED | PASS |
 | AT-36 | UPI payout response lost → reconcile once | `at_36_lost_payout_response_reconciles_once` | PASS |
 | AT-37 | Customer cancellation refund | `cr2_finance::at37_cancel_item_reserves_refund_once` — item CANCELLED, full paid amount refunded, retry rejected; BUT no CANCELLATION_FEE/owner-share is computed (refund path verified, earned-charge policy not implemented — O-decision pending) | GAP |
 | AT-38 | Non-return after prior → block | — | GAP |
-| AT-39 | Lost clothing liability | — | GAP |
+| AT-39 | Lost clothing liability | `settlement::at_39_lost_clothing_liability_capped_at_deposit` — NOT_RETURNED+NON_RETURN at full deposit; above-deposit rejected | PASS |
 | AT-40 | Repair cost below threshold | — | GAP |
 | AT-41 | Deletion during try-on → result erased | `at_41_late_tryon_result_erased_after_deletion` | PASS |
 | AT-42 | Try-on disabled/no provider | try-on provider credentials absent — live test cannot run | BLOCKED |
@@ -55,9 +55,9 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 
 ## Counts
 
-- **30 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **32 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **17 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **15 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 

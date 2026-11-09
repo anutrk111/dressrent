@@ -1,5 +1,6 @@
 #![cfg(feature = "db-tests")]
 mod common;
+use common::captured_order;
 
 use axum::{
     body::Body,
@@ -410,4 +411,62 @@ async fn at_33_damage_plus_late_settlement_debit(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(refund, 5500);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at_39_lost_clothing_liability_capped_at_deposit(pool: PgPool) {
+    let app = app(&pool);
+    let admin_tok = admin(&pool, &app, "+919990000039").await;
+    let (item, _) = seed_item(&pool).await;
+    // NOT_RETURNED inspection: full-deposit NON_RETURN deduction is the max.
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{item}/inspections"),
+        Some(&admin_tok),
+        &json!({"outcome":"NOT_RETURNED","evidence":[],"deductions":[{"component":"NON_RETURN","paise":10000}]}).to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Above-deposit deduction is capped/rejected.
+    let (item2, _) = seed_item(&pool).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{item2}/inspections"),
+        Some(&admin_tok),
+        &json!({"outcome":"NOT_RETURNED","evidence":[],"deductions":[{"component":"NON_RETURN","paise":15000}]}).to_string(),
+    )
+    .await;
+    assert!(matches!(status, StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY), "deduction above deposit must be capped, got {status}");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn at_35_customer_returns_one_item_early(pool: PgPool) {
+    let app = app(&pool);
+    let admin_tok = admin(&pool, &app, "+919990000035").await;
+    let (_, items, _) = captured_order(&pool, 2).await;
+    let (i1, i2) = (items[0], items[1]);
+    // Items start CONFIRMED → inspect item1 as RETURNED-clean, settle it.
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/order-items/{i1}/inspections"),
+        Some(&admin_tok),
+        &json!({"outcome":"CLEAN","evidence":[],"deductions":[]}).to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let s1: String = sqlx::query_scalar("SELECT state FROM order_items WHERE id=$1")
+        .bind(i1)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let s2: String = sqlx::query_scalar("SELECT state FROM order_items WHERE id=$1")
+        .bind(i2)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(s1, "SETTLED", "returned item settles independently");
+    assert_eq!(s2, "CONFIRMED", "unreturned item unaffected");
 }
