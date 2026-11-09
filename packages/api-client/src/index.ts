@@ -253,3 +253,10 @@ export interface Renewal { id: string; commitment_id: string; actor_user_id: str
 export const listAgreementVersions = (b: string, t: string) => req<{ agreements: AgreementVersion[] }>(b, 'GET', '/api/v1/admin/agreements', t);
 export const listPolicyVersions = (b: string, t: string) => req<{ versions: PolicyVersion[] }>(b, 'GET', '/api/v1/admin/policy-versions', t);
 export const listRenewals = (b: string, t: string, state?: string) => req<{ renewals: Renewal[] }>(b, 'GET', `/api/v1/admin/renewals${state ? `?state=${state}` : ''}`, t);
+
+export interface TryonSession { id: string; user_id: string; listing_id: string | null; state: string; retention_until: string; created_at: string }
+export interface AdminNotification { id: string; recipient_user_id: string; channel: string; template_key: string; state: string; created_at: string; sent_at: string | null }
+export interface NotificationTemplate { id: string; key: string; channel: string; active: boolean }
+export const listTryonSessions = (b: string, t: string, state?: string) => req<{ sessions: TryonSession[] }>(b, 'GET', `/api/v1/admin/tryon-sessions${state ? `?state=${state}` : ''}`, t);
+export const listNotifications = (b: string, t: string, state?: string) => req<{ notifications: AdminNotification[] }>(b, 'GET', `/api/v1/admin/notifications${state ? `?state=${state}` : ''}`, t);
+export const listNotificationTemplates = (b: string, t: string) => req<{ templates: NotificationTemplate[] }>(b, 'GET', '/api/v1/admin/notification-templates', t);
