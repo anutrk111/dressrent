@@ -1,0 +1,89 @@
+# UI/UX Rev-3 Execution Board
+
+Living tracker for the Revision-3 implementation. One row per deliverable; status values: `TODO`, `IN-PROGRESS`, `REVIEW`, `DONE`, `BLOCKED (reason)`. Baseline: `origin/main @ cfb36ee`. Update on every slice PR.
+
+## Gates
+
+| Gate | Criterion | Status |
+| --- | --- | --- |
+| Gate 0 | `docs/17` inventory complete; five contracts reviewed; conflicts marked | REVIEW (artifact written; eng sign-off pending) |
+| Gate 1 | Tokens/themes render all 3 apps; component-contract doc; a11y lint; shell proof slice; no legacy regression | TODO |
+| Gate 2 | 15/15 admin modules audited vs docs/06 + BR + scopes; flagged rollout; zero regression | TODO |
+| Gate 3 | Customer journeys e2e (paid/unpaid, expiry race, partial cancel, identity paths, refund states, try-on states) | TODO |
+| Gate 4 | Expo exports + physical-device checklist (device gap stays BLOCKED until hardware) | TODO |
+| Gate 5 | Visual regression, negative authz, concurrency/fault injection, observability, flags+rollback, release-gate evidence | TODO |
+
+## Phase 0 — Contract freeze
+
+| Item | Status |
+| --- | --- |
+| docs/17-ui-contract-inventory.md | REVIEW |
+| C-1..C-8 conflict decisions | TODO (needs eng/security/product owners) |
+
+## Phase 1 — Foundation
+
+| Item | Status |
+| --- | --- |
+| packages/design-tokens (+tokens.css) | TODO |
+| packages/ui (Tailwind preset + primitives) | TODO |
+| NativeWind theme adapter + gen script | TODO |
+| docs/design-tokens.md / ui-component-contract.md / ui-style-guide.md | TODO |
+| Admin shell + login proof slice | TODO |
+| jsx-a11y in eslint | TODO |
+
+## Phase 2 — Admin slices (one PR each, order fixed)
+
+| Slice | Backend gap | Status |
+| --- | --- | --- |
+| 1 Ops overview + reviews | `GET /admin/metrics` | TODO |
+| 2 Dispatch + tasks + custody | `GET /admin/staff-tasks|staff|visits|cleaning-jobs` (+attempt endpoint decision C-6) | TODO |
+| 3 Finance (recon/refunds/payouts/settlements) | `GET /admin/refunds|payouts|settlements|orders` | TODO |
+| 4 Compliance + identity review | `GET /admin/partner-applications|identity-submissions` + C3 viewer | TODO |
+| 5 Valuation desk | `GET /admin/listing-applications` | TODO |
+| 6 Catalog/inventory | `GET /admin/listings|units|unit-blocks` | TODO |
+| 7 Planning (calendar/serviceability/slots/policy) | `GET /admin/pincodes|cities|slot-templates|slots|policy-versions` | TODO |
+| 8 Assessment | `GET /admin/inspections|condition-reports` | TODO |
+| 9 Agreements/rules + Renewals | `GET /admin/agreement-versions|offer-acceptances|commitments|renewal-requests` | TODO |
+| 10 Try-on + Messaging | `GET/PUT /admin/tryon-settings|tryon-sessions|notifications|notification-templates` | TODO |
+| 11 Content | `GET/PUT /admin/categories|compliance-requirements|content-pages` (C-5 decision) | TODO |
+| 12 Security/audit | `GET/POST/DELETE /admin/users|role-bindings|audit-events` (C-8 bootstrap) | TODO |
+| BFF header forwarding + media viewing path (C3/C4) | bff.ts allowlist + media view route | TODO |
+
+## Phase 3 — Customer web
+
+| Journey | Status |
+| --- | --- |
+| Discover / Listing | TODO |
+| Booking + hold countdown (C2 G-T1 `server_now`) | TODO |
+| Orders / identity / changes | TODO |
+| Deposit/deduction/refund transparency (BR-61 compliant) | TODO |
+| Try-on journey (consent/quota/flag/delete) | TODO |
+| Login/account | TODO |
+
+## Phase 4 — Mobile roles
+
+| Role | Status |
+| --- | --- |
+| Customer | TODO |
+| Owner | TODO |
+| Boutique | TODO |
+| Staff (server-confirmed OTP/custody; offline=drafts only, C-4 contract) | TODO |
+| Physical device checklist | BLOCKED (no device) |
+
+## Phase 5 — Hardening
+
+| Item | Status |
+| --- | --- |
+| Visual regression baselines | TODO |
+| Negative-authz e2e suite | TODO |
+| Concurrency/fault-injection checks | TODO |
+| Privacy-safe analytics (reuse PR #34 taxonomy; opt-in, off by default) | TODO (coordinate #34 merge) |
+| Observability/alerts | TODO |
+| Feature-flag + rollback proof | TODO |
+| Release gate | NO-GO (all ATs evidenced, providers sandbox-verified, O-decisions resolved, devices validated) |
+
+## PR log
+
+| PR | Slice | Baseline | Result |
+| --- | --- | --- | --- |
+| #35 | Phase 0 docs (docs/17 + docs/18) | cfb36ee | OPEN — awaiting eng sign-off (Gate 0) |
