@@ -13,7 +13,7 @@ export interface Column<T> {
 }
 
 /** Cursor-paginated table matching the API `Pagination` envelope contract. */
-export function DataTable<T extends { id?: string }>({ columns, rows, loading, empty, rowKey, onRowClick, nextCursor, onNextPage, className }: {
+export function DataTable<T>({ columns, rows, loading, empty, rowKey, onRowClick, nextCursor, onNextPage, className }: {
   columns: Column<T>[];
   rows: T[] | null;
   loading?: boolean;

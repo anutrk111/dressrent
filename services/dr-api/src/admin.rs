@@ -969,3 +969,109 @@ pub async fn variants_list(
         Err(e) => map(e, id),
     }
 }
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct AdminUsersResponse {
+    pub users: Vec<admin_ops::AdminUserRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct RoleBindingsResponse {
+    pub bindings: Vec<admin_ops::RoleBindingRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct RolesResponse {
+    pub roles: Vec<admin_ops::RoleRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct AuditEventsResponse {
+    pub events: Vec<admin_ops::AuditEventRow>,
+    pub request_id: Uuid,
+}
+#[derive(Deserialize)]
+pub struct EventTypeFilter {
+    pub event_type: Option<String>,
+}
+
+/// Security module: staff users (admin.access — secrets never leave DB).
+#[utoipa::path(get, path = "/api/v1/admin/users", responses((status = 200, body = AdminUsersResponse)))]
+pub async fn admin_users_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "admin.access", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_admin_users(&state.pool).await {
+        Ok(users) => Json(AdminUsersResponse {
+            users,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Security module: role grants with city/boutique scope.
+#[utoipa::path(get, path = "/api/v1/admin/role-bindings", responses((status = 200, body = RoleBindingsResponse)))]
+pub async fn role_bindings_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "admin.access", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_role_bindings(&state.pool).await {
+        Ok(bindings) => Json(RoleBindingsResponse {
+            bindings,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Security module: role catalog.
+#[utoipa::path(get, path = "/api/v1/admin/roles", responses((status = 200, body = RolesResponse)))]
+pub async fn roles_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "admin.access", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_roles(&state.pool).await {
+        Ok(roles) => Json(RolesResponse {
+            roles,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+/// Security module: append-only audit trail (payload withheld).
+#[utoipa::path(get, path = "/api/v1/admin/audit-events", responses((status = 200, body = AuditEventsResponse)))]
+pub async fn audit_events_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<EventTypeFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "admin.access", None, None, id).await {
+        return r;
+    }
+    match admin_ops::list_audit_events(&state.pool, f.event_type.as_deref()).await {
+        Ok(events) => Json(AuditEventsResponse {
+            events,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
