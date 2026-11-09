@@ -137,7 +137,7 @@ async fn failed_record_rejects_different_payload_and_preserves_original_hash(poo
          WHERE actor_id=$1 AND operation=$2 AND key=$3"
     ).bind(actor).bind(OP).bind("hash-check").fetch_one(&pool).await.unwrap();
     assert_eq!(status, -2);
-    assert_eq!(original, b"original");
+    assert_eq!(original.as_slice(), b"original");
     // Explicitly proven rollback can be retried ONCE for that same payload.
     assert!(matches!(reserve(&pool, actor, "hash-check", "original").await, Reserve::Proceed));
     let (count, current): (i64, i32) = sqlx::query_as(
@@ -158,8 +158,8 @@ async fn failed_record_concurrent_rearm_only_one_execution(pool: sqlx::PgPool) {
         reserve(&pool, actor, "concurrent-rearm", "body")
     );
     let results = [a, b];
-    assert_eq!(results.iter().filter(|r| matches!(r, Reserve::Proceed)).count(), 1);
-    assert_eq!(results.iter().filter(|r| matches!(r, Reserve::InProgress)).count(), 1);
+    assert_eq!(results.iter().filter(|r| matches!(**r, Reserve::Proceed)).count(), 1);
+    assert_eq!(results.iter().filter(|r| matches!(**r, Reserve::InProgress)).count(), 1);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

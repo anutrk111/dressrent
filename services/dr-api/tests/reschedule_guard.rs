@@ -6,7 +6,6 @@ use axum::{body::{Body,to_bytes},http::{Request,StatusCode}};
 use dr_api::{AppState,router};
 use sqlx::PgPool;
 use tower::ServiceExt;
-use uuid::Uuid;
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn at_27_unpaid_direct_reschedule_keeps_original_booking(pool: PgPool) {
