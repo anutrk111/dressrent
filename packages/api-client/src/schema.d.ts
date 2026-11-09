@@ -2248,6 +2248,14 @@ export interface components {
             quote_id: string;
             /** Format: uuid */
             request_id: string;
+            /** Format: int64 */
+            total_deposit_paise: number;
+            /**
+             * Format: int64
+             * @description Server-computed totals — authoritative; clients must display these,
+             *     never their own estimate (rounding/charge periods live server-side).
+             */
+            total_rent_paise: number;
         };
         ReconciliationResponse: {
             items: components["schemas"]["ReconciliationRow"][];

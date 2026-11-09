@@ -43,6 +43,7 @@ function CheckoutInner() {
   const [session, setSession] = useState('');
   const [paid, setPaid] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<string | null>(null);
+  const [quoteTotal, setQuoteTotal] = useState<{ rent: number; deposit: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -62,14 +63,18 @@ function CheckoutInner() {
   async function checkout() {
     setError(''); setBusy(true);
     try {
+      const idem = crypto.randomUUID();
       const q = await createQuote(BFF, '', [{
-        unit_id: unit, rental_start: start, rental_end: end,
+        unit_id: unit,
+        rental_start: new Date(`${start}T00:00:00`).toISOString(),
+        rental_end: new Date(`${end}T00:00:00`).toISOString(),
         ...(delivery ? { delivery_slot_id: delivery } : {}),
         ...(pickup ? { pickup_slot_id: pickup } : {}),
         ...(pincode ? { delivery_pincode: pincode } : {}),
-      }]);
+      }], idem);
+      setQuoteTotal({ rent: q.total_rent_paise, deposit: q.total_deposit_paise });
       const ag = await currentAgreement(BFF, '', 'CUSTOMER');
-      const c = await createCheckout(BFF, '', q.quote_id, ag.agreement_id);
+      const c = await createCheckout(BFF, '', q.quote_id, ag.agreement_id, idem);
       setSession(c.checkout_session_id);
       setHold({ expiresAt: c.hold_expires_at, serverNow: c.server_now });
       toast.success('Hold created — complete payment before it expires');
@@ -91,7 +96,7 @@ function CheckoutInner() {
   async function pay() {
     setError(''); setBusy(true);
     try {
-      const p = await createPaymentOrder(BFF, '', session);
+      const p = await createPaymentOrder(BFF, '', session, crypto.randomUUID());
       setPaid(p.payment_id);
     } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }
     finally { setBusy(false); }
@@ -124,7 +129,7 @@ function CheckoutInner() {
           {!hold ? (
             <Button size="lg" loading={busy} disabled={!unit || !start || !end || !agree} onClick={() => void checkout()}>Reserve hold</Button>
           ) : !paid ? (
-            <Button size="lg" loading={busy} disabled={expired} onClick={() => void pay()}>Pay <MoneyText paise={est} /></Button>
+            <Button size="lg" loading={busy} disabled={expired} onClick={() => void pay()}>Pay <MoneyText paise={quoteTotal ? quoteTotal.rent + quoteTotal.deposit : est + detail.deposit_paise} /></Button>
           ) : confirmed ? (
             <Button onClick={() => router.push(`/orders/${confirmed}`)}>View order</Button>
           ) : (
@@ -133,10 +138,10 @@ function CheckoutInner() {
         </CardContent></Card>
       <Card className="h-fit"><CardHeader><CardTitle className="text-base">Summary</CardTitle></CardHeader>
         <CardContent className="grid gap-2 text-sm">
-          <div className="flex justify-between"><span className="text-muted-foreground">Rent ({days} days)</span><MoneyText paise={est} /></div>
-          <div className="flex justify-between"><span className="text-muted-foreground">Deposit (refundable)</span><MoneyText paise={detail.deposit_paise} /></div>
+          <div className="flex justify-between"><span className="text-muted-foreground">Rent ({quoteTotal ? 'server quote' : `${days} days estimate`})</span><MoneyText paise={quoteTotal?.rent ?? est} /></div>
+          <div className="flex justify-between"><span className="text-muted-foreground">Deposit (refundable)</span><MoneyText paise={quoteTotal?.deposit ?? detail.deposit_paise} /></div>
           <Separator className="my-1" />
-          <div className="flex justify-between font-semibold"><span>Total due now</span><MoneyText paise={est + detail.deposit_paise} /></div>
+          <div className="flex justify-between font-semibold"><span>Total due now</span><MoneyText paise={quoteTotal ? quoteTotal.rent + quoteTotal.deposit : est + detail.deposit_paise} /></div>
           {hold ? <Hold expiresAt={hold.expiresAt} serverNow={hold.serverNow} onExpire={() => setExpired(true)} /> : null}
           {paid && !confirmed && !failed ? <Badge variant="info">Payment initiated — verifying with provider…</Badge> : null}
           {confirmed ? <Badge variant="success">Payment confirmed — order placed</Badge> : null}

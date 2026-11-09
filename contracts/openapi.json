@@ -4050,6 +4050,8 @@
         "type": "object",
         "required": [
           "quote_id",
+          "total_rent_paise",
+          "total_deposit_paise",
           "request_id"
         ],
         "properties": {
@@ -4060,6 +4062,15 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "total_deposit_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_rent_paise": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server-computed totals — authoritative; clients must display these,\nnever their own estimate (rounding/charge periods live server-side)."
           }
         }
       },

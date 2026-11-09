@@ -101,6 +101,10 @@ pub struct ReconciliationResponse {
 #[derive(Serialize, ToSchema)]
 pub struct QuoteResponse {
     pub quote_id: Uuid,
+    /// Server-computed totals — authoritative; clients must display these,
+    /// never their own estimate (rounding/charge periods live server-side).
+    pub total_rent_paise: i64,
+    pub total_deposit_paise: i64,
     pub request_id: Uuid,
 }
 #[derive(Serialize, ToSchema)]
@@ -158,11 +162,25 @@ pub async fn create_quote(
         })
         .collect();
     match checkout::create_quote(&state.pool, user.0, &items).await {
-        Ok(quote) => Json(QuoteResponse {
-            quote_id: quote,
-            request_id: id.0,
-        })
-        .into_response(),
+        Ok(quote) => {
+            let totals: Option<(i64, i64)> = sqlx::query_as(
+                "SELECT total_rent_paise,total_deposit_paise FROM quotes WHERE id=$1",
+            )
+            .bind(quote)
+            .fetch_optional(&state.pool)
+            .await
+            .unwrap_or_default();
+            let Some((total_rent_paise, total_deposit_paise)) = totals else {
+                return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id);
+            };
+            Json(QuoteResponse {
+                quote_id: quote,
+                total_rent_paise,
+                total_deposit_paise,
+                request_id: id.0,
+            })
+            .into_response()
+        }
         Err(e) => map(e, id),
     }
 }
