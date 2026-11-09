@@ -30,14 +30,14 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-24 | Late custody handover chain | `at_24_custody_chain` covers transitions; the customer-ready/late-team → no-customer-penalty outcome is not asserted | GAP |
 | AT-25 | Customer misses pickup | — | GAP |
 | AT-26 | Grace expires → charge | — | GAP |
-| AT-27 | Unpaid extension after grace | — | GAP |
+| AT-27 | Unpaid extension after grace | Direct reschedule now returns `RESCHEDULE_REQUIRES_TEAM_APPROVAL_AND_SETTLED_PAYMENT`; API regression test added, but full extension/grace lifecycle still requires implementation and verification | GAP |
 | AT-28 | Payment for date change | — | GAP |
 | AT-29 | Lower-priced approved reschedule → refund | settlement test covers damage/deductions, NOT the reschedule-refund scenario | GAP |
 | AT-30 | Wrong measurements on delivery → rework | `at_30_settlement_flow` covers damage/deductions/payout caps, not the wrong-measurements contractual refund | GAP |
 | AT-31 | Correct measurements → proceed | — | GAP |
 | AT-32 | Cleaning delayed into next booking | — | GAP |
 | AT-33 | Damage + late → settlement debit | `settlement::at_33_damage_plus_late_settlement_debit` — REPAIR+LATE_FEE debit deposit 4500, owner share untouched, CANCELLATION_FEE/REFUND_PAYABLE ledger exact | PASS |
-| AT-34 | Admin changes rules → recompute | — | GAP |
+| AT-34 | Admin changes rules → recompute | `crp0_policy::at_34_confirmed_booking_price_and_policy_snapshot_are_immutable` added; run against migrated PostgreSQL before promoting to PASS | GAP |
 | AT-35 | Customer returns one item early | `settlement::at_35_customer_returns_one_item_early` — per-item inspect→SETTLED while sibling stays CONFIRMED | PASS |
 | AT-36 | UPI payout response lost → reconcile once | `at_36_lost_payout_response_reconciles_once` | PASS |
 | AT-37 | Customer cancellation refund | `cr2_finance::at37_cancel_item_reserves_refund_once` — item CANCELLED, full paid amount refunded, retry rejected; BUT no CANCELLATION_FEE/owner-share is computed (refund path verified, earned-charge policy not implemented — O-decision pending) | GAP |
@@ -66,3 +66,8 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 - O-01..O-13 remain PROPOSED — business decisions pending.
 
 Release gate: **NO-GO** — Phase C evidence incomplete (14 GAP + 1 provider BLOCKED) and external gates open. The numbers reflect documented test mappings; latest PR CI must be executed before independent verification.
+
+## Critical Fix Sprint verification note
+
+- The direct `/api/v1/order-items/{id}/reschedule` mutation is temporarily fail-closed under BR-33/34: dates cannot be changed without team approval and verified payment/refund. This is a protective guard, **not** completion of the rescheduling workflow.
+- Added AT-27 negative API and AT-34 snapshot regression tests. Their source presence does not constitute executed PASS evidence; acceptance counts remain unchanged until real DB tests run.

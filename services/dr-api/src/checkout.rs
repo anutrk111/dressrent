@@ -374,31 +374,24 @@ fn ops_err(e: dr_persistence::order_ops::OrderOpsError, id: RequestId) -> Respon
     }
 }
 
-/// Reschedule (§9.7): the original allocation stays effective until the
-/// replacement commits inside one transaction.
+/// A direct customer reschedule is NOT an approved date change.
+/// BR-33/34 require an authorized team decision and a server-verified
+/// additional captured payment (or an authorized difference refund).
+/// Until that transactional workflow exists, keep the accepted dates,
+/// occupancy, visits and payment allocations untouched. Fail closed.
 #[utoipa::path(post, path = "/api/v1/order-items/{id}/reschedule", request_body = RescheduleRequest)]
 pub async fn reschedule_item(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Extension(id): Extension<RequestId>,
-    user: AuthUser,
-    Path(item): Path<Uuid>,
-    Json(body): Json<RescheduleRequest>,
+    _user: AuthUser,
+    Path(_item): Path<Uuid>,
+    Json(_body): Json<RescheduleRequest>,
 ) -> Response {
-    match dr_persistence::order_ops::reschedule_item(
-        &state.pool,
-        item,
-        user.0,
-        &body.rental_start,
-        &body.rental_end,
+    err(
+        "RESCHEDULE_REQUIRES_TEAM_APPROVAL_AND_SETTLED_PAYMENT",
+        StatusCode::CONFLICT,
+        id,
     )
-    .await
-    {
-        Ok(()) => ok(
-            serde_json::json!({"order_item_id":item,"rescheduled":true}),
-            id,
-        ),
-        Err(e) => ops_err(e, id),
-    }
 }
 
 /// Cancel one order item: releases all its resources and reserves a refund —
