@@ -22,8 +22,8 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 | AT-16 | Cancel one item | `at_16_cancel_item` | PASS |
 | AT-17 | Pending refund retried once | `crp0_lost_refund_response_no_duplicate` + `crp0_unknown_keeps_reservation` + `crp0_parallel_refunds_never_exceed_capture` — lost response → UNKNOWN, reservation retained, reconcile queued, no duplicate | PASS |
 | AT-18 | ID rejected after review → blocked | `at_18_identity_gate` | PASS |
-| AT-19 | ID pending → cannot book | — | GAP |
-| AT-20 | Previously approved identity reused | — | GAP |
+| AT-19 | ID pending → cannot book | `customer_identity::at_19_verified_payment_required` + `at_19_no_verified_payment_no_submission` + `at_19_media_must_be_owned_and_finalized` — captured payment required, ownership, dup-pending blocked, owned+finalized media | PASS |
+| AT-20 | Previously approved identity reused | `customer_identity::at_20_approved_identity_writes_reusable_verification` — approval writes `customer_verification`, replay decision rejected, one record per customer | PASS |
 | AT-21 | Grouped OTP delivery to customer | `cr2_staff_otp` suite (manifest-bound, per-item, replay/lockout) | PASS |
 | AT-22 | OTP reused/stale rejected | `cr2_correct_otp_completes_and_replay_fails`, `cr2_reissue_after_expiry_and_resend_cap` | PASS |
 | AT-23 | Staff completes another's task | `at_23_scope_unassigned_denied` + `cr2_unauthorized_actor_cannot_burn_attempts` | PASS |
@@ -55,9 +55,9 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 
 ## Counts
 
-- **27 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
+- **29 / 48 automated PASS** (db tests; mobile session/upload guard suite adds 23 component tests).
 - **1 BLOCKED** (AT-42: try-on provider credentials — external gate).
-- **20 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
+- **18 GAP** — no automated workflow test; each needs either a new db test (in-process flows) or a manual/E2E record.
 
 ## Explicitly not claimed
 
