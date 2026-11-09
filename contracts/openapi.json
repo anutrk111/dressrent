@@ -99,6 +99,46 @@
         "responses": {}
       }
     },
+    "/api/v1/admin/orders": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "orders_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrdersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payouts": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "payouts",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/pincodes/{pincode}": {
       "put": {
         "tags": [
@@ -117,6 +157,46 @@
           "required": true
         },
         "responses": {}
+      }
+    },
+    "/api/v1/admin/refunds": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "refunds",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settlements": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "settlements_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementsResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/admin/slot-templates": {
@@ -2177,6 +2257,55 @@
           }
         }
       },
+      "OrderRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "order_ref",
+          "user_id",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_ref": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OrdersResponse": {
+        "type": "object",
+        "required": [
+          "orders",
+          "request_id"
+        ],
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "OtpRequest": {
         "type": "object",
         "required": [
@@ -2258,6 +2387,73 @@
           },
           "business_ref": {
             "type": "string"
+          }
+        }
+      },
+      "PayoutRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "business_ref",
+          "owner_id",
+          "amount_paise",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "amount_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "business_ref": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider_payout_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "settlement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "PayoutsResponse": {
+        "type": "object",
+        "required": [
+          "payouts",
+          "request_id"
+        ],
+        "properties": {
+          "payouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -2512,6 +2708,70 @@
           }
         }
       },
+      "RefundRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "business_ref",
+          "payment_id",
+          "amount_paise",
+          "reason",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "amount_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "business_ref": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider_refund_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "RefundsResponse": {
+        "type": "object",
+        "required": [
+          "refunds",
+          "request_id"
+        ],
+        "properties": {
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "RegistrationRequest": {
         "type": "object",
         "required": [
@@ -2566,6 +2826,76 @@
           "settlement_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "SettlementRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "order_item_id",
+          "owner_id",
+          "owner_share_paise",
+          "company_share_paise",
+          "deductions_paise",
+          "owner_payable_paise",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "company_share_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deductions_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_payable_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "owner_share_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "SettlementsResponse": {
+        "type": "object",
+        "required": [
+          "settlements",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "settlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementRow"
+            }
           }
         }
       },

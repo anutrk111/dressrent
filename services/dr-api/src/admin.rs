@@ -369,3 +369,81 @@ pub async fn visits(
         Err(e) => map(e, id),
     }
 }
+
+macro_rules! scoped_list {
+    ($name:ident, $perm:literal, $resp:ident, $field:ident, $path:literal, $call:expr) => {
+        #[utoipa::path(get, path = $path, responses((status = 200, body = $resp)))]
+        pub async fn $name(
+            State(state): State<AppState>,
+            Extension(id): Extension<RequestId>,
+            user: AuthUser,
+            Query(f): Query<TaskFilter>,
+        ) -> Response {
+            if let Err(r) = require_permission(&state, user, $perm, None, None, id).await {
+                return r;
+            }
+            match $call(&state.pool, f.state.as_deref()).await {
+                Ok($field) => Json($resp {
+                    $field,
+                    request_id: id.0,
+                })
+                .into_response(),
+                Err(e) => map(e, id),
+            }
+        }
+    };
+}
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct RefundsResponse {
+    pub refunds: Vec<admin_ops::RefundRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct PayoutsResponse {
+    pub payouts: Vec<admin_ops::PayoutRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct SettlementsResponse {
+    pub settlements: Vec<admin_ops::SettlementRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct OrdersResponse {
+    pub orders: Vec<admin_ops::OrderRow>,
+    pub request_id: Uuid,
+}
+
+scoped_list!(
+    refunds,
+    "refund.execute",
+    RefundsResponse,
+    refunds,
+    "/api/v1/admin/refunds",
+    admin_ops::list_refunds
+);
+scoped_list!(
+    payouts,
+    "payout.execute",
+    PayoutsResponse,
+    payouts,
+    "/api/v1/admin/payouts",
+    admin_ops::list_payouts
+);
+scoped_list!(
+    settlements_list,
+    "refund.execute",
+    SettlementsResponse,
+    settlements,
+    "/api/v1/admin/settlements",
+    admin_ops::list_settlements
+);
+scoped_list!(
+    orders_list,
+    "order.view",
+    OrdersResponse,
+    orders,
+    "/api/v1/admin/orders",
+    admin_ops::list_orders_admin
+);

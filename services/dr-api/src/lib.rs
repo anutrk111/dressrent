@@ -318,6 +318,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/staff", get(admin::staff_directory))
         .route("/api/v1/admin/cleaning-jobs", get(admin::cleaning_jobs))
         .route("/api/v1/admin/visits", get(admin::visits))
+        .route("/api/v1/admin/refunds", get(admin::refunds))
+        .route("/api/v1/admin/payouts", get(admin::payouts))
+        .route("/api/v1/admin/settlements", get(admin::settlements_list))
+        .route("/api/v1/admin/orders", get(admin::orders_list))
         .route(
             "/api/v1/admin/ops-reviews/{id}/resolve",
             post(admin::resolve_ops_review),
@@ -443,6 +447,10 @@ async fn echo(
         admin::staff_directory,
         admin::cleaning_jobs,
         admin::visits,
+        admin::refunds,
+        admin::payouts,
+        admin::settlements_list,
+        admin::orders_list,
     ),
     components(schemas(
         Health,
@@ -468,6 +476,10 @@ async fn echo(
         admin::StaffDirectoryResponse,
         admin::CleaningJobsResponse,
         admin::VisitsResponse,
+        admin::RefundsResponse,
+        admin::PayoutsResponse,
+        admin::SettlementsResponse,
+        admin::OrdersResponse,
         boutiques::MemberGrant,
         boutiques::MemberResponse,
         catalog::RegistrationRequest,

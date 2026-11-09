@@ -528,3 +528,144 @@ pub async fn list_visits(pool: &PgPool) -> Result<Vec<VisitRow>, AdminError> {
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct RefundRow {
+    pub id: Uuid,
+    pub business_ref: String,
+    pub payment_id: Uuid,
+    pub amount_paise: i64,
+    pub reason: String,
+    pub state: String,
+    pub provider_refund_id: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct PayoutRow {
+    pub id: Uuid,
+    pub business_ref: String,
+    pub owner_id: Uuid,
+    pub settlement_id: Option<Uuid>,
+    pub amount_paise: i64,
+    pub state: String,
+    pub provider_payout_id: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct SettlementRow {
+    pub id: Uuid,
+    pub order_item_id: Uuid,
+    pub owner_id: Uuid,
+    pub owner_share_paise: i64,
+    pub company_share_paise: i64,
+    pub deductions_paise: i64,
+    pub owner_payable_paise: i64,
+    pub state: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OrderRow {
+    pub id: Uuid,
+    pub order_ref: String,
+    pub user_id: Uuid,
+    pub state: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn list_refunds(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<RefundRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,business_ref,payment_id,amount_paise,reason,state,provider_refund_id,created_at FROM refund_requests WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| RefundRow {
+            id: r.get("id"),
+            business_ref: r.get("business_ref"),
+            payment_id: r.get("payment_id"),
+            amount_paise: r.get("amount_paise"),
+            reason: r.get("reason"),
+            state: r.get("state"),
+            provider_refund_id: r.get("provider_refund_id"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+pub async fn list_payouts(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<PayoutRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,business_ref,owner_id,settlement_id,amount_paise,state,provider_payout_id,created_at FROM payouts WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PayoutRow {
+            id: r.get("id"),
+            business_ref: r.get("business_ref"),
+            owner_id: r.get("owner_id"),
+            settlement_id: r.get("settlement_id"),
+            amount_paise: r.get("amount_paise"),
+            state: r.get("state"),
+            provider_payout_id: r.get("provider_payout_id"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+pub async fn list_settlements(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<SettlementRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,order_item_id,owner_id,owner_share_paise,company_share_paise,deductions_paise,owner_payable_paise,state,created_at FROM settlements WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| SettlementRow {
+            id: r.get("id"),
+            order_item_id: r.get("order_item_id"),
+            owner_id: r.get("owner_id"),
+            owner_share_paise: r.get("owner_share_paise"),
+            company_share_paise: r.get("company_share_paise"),
+            deductions_paise: r.get("deductions_paise"),
+            owner_payable_paise: r.get("owner_payable_paise"),
+            state: r.get("state"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+
+pub async fn list_orders_admin(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<OrderRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,order_ref,user_id,state,created_at FROM orders WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| OrderRow {
+            id: r.get("id"),
+            order_ref: r.get("order_ref"),
+            user_id: r.get("user_id"),
+            state: r.get("state"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
