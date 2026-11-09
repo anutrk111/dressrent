@@ -23,6 +23,8 @@ export default function OrderPage() {
   async function uploadId(file: File) {
     setUploading(true); setError('');
     try {
+      if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('IMAGE_SIZE_INVALID');
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('IMAGE_TYPE_INVALID');
       const bytes = new Uint8Array(await file.arrayBuffer());
       const mediaId = await uploadMedia(BFF, '', 'IDENTITY_DOCUMENT', bytes, file.type || 'image/jpeg');
       await submitIdentity(BFF, '', mediaId, 'CUSTOMER_BOOKING', id, idemKeyFor(`identity:${id}:${mediaId}`));

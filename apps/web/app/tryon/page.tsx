@@ -26,6 +26,8 @@ function TryonInner() {
   async function start(file: File) {
     setBusy(true); setError('');
     try {
+      if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('IMAGE_SIZE_INVALID');
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('IMAGE_TYPE_INVALID');
       const bytes = new Uint8Array(await file.arrayBuffer());
       const mediaId = await uploadMedia(BFF, '', 'TRYON_INPUT', bytes, file.type || 'image/jpeg');
       const s = await requestTryon(BFF, '', mediaId, listingId, idemKeyFor(`tryon:${mediaId}:${listingId}`));

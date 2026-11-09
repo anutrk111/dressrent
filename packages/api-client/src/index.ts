@@ -168,9 +168,14 @@ export const submitIdentity = (b: string, t: string, mediaId: string, purpose: '
 
 // Full upload: intent -> PUT bytes to signed URL -> finalize. Returns the
 // finalized media id; caller must still attach it to an application.
+export type UploadPurpose =
+  | 'IDENTITY_DOCUMENT' | 'LISTING_EVIDENCE' | 'TRANSFER_EVIDENCE'
+  | 'INSPECTION_EVIDENCE' | 'PROFILE' | 'TRYON_INPUT' | 'CATALOG_PUBLIC';
 export async function uploadMedia(
-  base: string, token: string, purpose: string, bytes: Uint8Array, mime: string,
+  base: string, token: string, purpose: UploadPurpose, bytes: Uint8Array, mime: string,
 ): Promise<string> {
+  if (bytes.byteLength === 0 || bytes.byteLength > 10 * 1024 * 1024) throw new Error('IMAGE_SIZE_INVALID');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) throw new Error('IMAGE_TYPE_INVALID');
   const intent = await createUploadIntent(base, token, purpose, mime, bytes.byteLength);
   const put = await fetch(`${base.replace(/\/$/, '')}${intent.url}`, {
     method: 'PUT',
