@@ -285,3 +285,7 @@ export const getTryon = (b: string, t: string, id: string) =>
 export interface SessionStatus { session_id: string; state: string; order_id: string | null; payment_state: string | null; server_now: string }
 export const getCheckoutSession = (b: string, t: string, id: string) =>
   req<SessionStatus>(b, 'GET', `/api/v1/checkout-sessions/${id}`, t);
+
+export interface DownloadIntent { media_id: string; url: string; expires_at: string }
+export const downloadIntent = (b: string, t: string, mediaId: string) =>
+  req<DownloadIntent>(b, 'POST', `/api/v1/media/${mediaId}/download-intent`, t, {});

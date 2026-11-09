@@ -1,7 +1,7 @@
 'use client';
-import { decideIdentity, listIdentitySubmissions } from '@dressrent/api-client';
+import { decideIdentity, downloadIntent, listIdentitySubmissions } from '@dressrent/api-client';
 import type { IdentitySubmission } from '@dressrent/api-client';
-import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, AlertDialogFooter, Button, Column, DataTable, DateTimeText, IdChip, PageHeader, StatusBadge, toast } from '@dressrent/ui';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, AlertDialogFooter, Button, DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle, DialogTrigger, SecureImage, Column, DataTable, DateTimeText, IdChip, PageHeader, StatusBadge, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
 
@@ -21,9 +21,16 @@ export default function IdentityReviews() {
     { key: 'user', header: 'User', cell: (s) => <IdChip value={s.user_id} /> },
     { key: 'purpose', header: 'Purpose', cell: (s) => s.purpose },
     { key: 'rev', header: 'Rev', cell: (s) => s.revision },
-    { key: 'media', header: 'Document', cell: (s) => s.media_id
-      ? <span className="text-xs text-muted-foreground">Restricted — opens in secure viewer (C3 viewer pending)</span>
-      : '—' },
+    { key: 'media', header: 'Document', cell: (s) => s.media_id ? (
+      <DialogRoot>
+        <DialogTrigger asChild><Button size="sm" variant="secondary">View</Button></DialogTrigger>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader><DialogTitle>Identity document</DialogTitle>
+            <DialogDescription>Short-lived authorized view — the URL is never logged or stored.</DialogDescription></DialogHeader>
+          <SecureImage mediaId={s.media_id} intentFor={(m) => downloadIntent(BFF, '', m)} alt="Identity document" className="max-h-[70vh] w-full" />
+        </DialogContent>
+      </DialogRoot>
+    ) : '—' },
     { key: 'status', header: 'Status', cell: (s) => <StatusBadge state={s.status === 'PENDING_REVIEW' ? 'PENDING' : s.status} /> },
     { key: 'created', header: 'Submitted', cell: (s) => <DateTimeText iso={s.created_at} /> },
     { key: 'act', header: 'Review', cell: (s) => s.status === 'PENDING_REVIEW' ? (

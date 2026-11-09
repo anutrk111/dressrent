@@ -1,0 +1,40 @@
+import { useCallback, useEffect, useState } from 'react';
+import { cn } from '../lib/cn';
+
+export interface SecureImageProps {
+  mediaId: string;
+  /** Fetches a short-lived signed URL — the URL is a bearer capability and
+   * is never logged or persisted; callers pass their BFF intent call. */
+  intentFor: (mediaId: string) => Promise<{ url: string; expires_at: string }>;
+  alt: string;
+  className?: string;
+}
+
+export function SecureImage({ mediaId, intentFor, alt, className }: SecureImageProps) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [exp, setExp] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    void intentFor(mediaId)
+      .then((r) => { setSrc(r.url); setExp(new Date(r.expires_at).getTime()); })
+      .catch(() => setFailed(true));
+  }, [mediaId, intentFor]);
+  useEffect(() => {
+    load();
+    return () => setSrc(null); // drop the capability on unmount
+  }, [load]);
+  // Refresh slightly before the 300s URL expiry instead of a broken image.
+  useEffect(() => {
+    if (!exp) return;
+    const t = setTimeout(load, Math.max(0, exp - Date.now() - 30_000));
+    return () => clearTimeout(t);
+  }, [exp, load]);
+  if (failed) {
+    return <div className={cn('flex items-center justify-center rounded-md bg-muted text-xs text-muted-foreground', className)}>Preview unavailable</div>;
+  }
+  if (!src) {
+    return <div className={cn('animate-pulse rounded-md bg-muted', className)} aria-label="Loading document" />;
+  }
+  return <img src={src} alt={alt} className={cn('rounded-md object-contain', className)} />;
+}
