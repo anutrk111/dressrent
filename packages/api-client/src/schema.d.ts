@@ -76,6 +76,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog module: published listings with latest terms. */
+        get: operations["listings_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/metrics": {
         parameters: {
             query?: never;
@@ -319,6 +336,23 @@ export interface paths {
         };
         /** Dispatch board: staff tasks with optional state/kind filters. */
         get: operations["staff_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog module: physical garment units. */
+        get: operations["units_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1479,6 +1513,30 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        ListingRow: {
+            /** Format: uuid */
+            application_id: string;
+            /** Format: uuid */
+            category_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            deposit_paise?: number | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            owner_share_bps?: number | null;
+            /** Format: uuid */
+            partner_profile_id: string;
+            publication_state: string;
+            /** Format: int64 */
+            rent_paise?: number | null;
+        };
+        ListingsResponse: {
+            listings: components["schemas"]["ListingRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         MeResponse: {
             display_name?: string | null;
             is_admin: boolean;
@@ -1899,6 +1957,24 @@ export interface components {
             session_id: string;
             state: string;
         };
+        UnitRow: {
+            /** Format: int32 */
+            condition_revision: number;
+            /** Format: date-time */
+            created_at: string;
+            custody: string;
+            /** Format: uuid */
+            id: string;
+            readiness: string;
+            serial: string;
+            /** Format: uuid */
+            variant_id: string;
+        };
+        UnitsResponse: {
+            /** Format: uuid */
+            request_id: string;
+            units: components["schemas"]["UnitRow"][];
+        };
         UploadIntent: {
             declared_mime: string;
             purpose: string;
@@ -2020,6 +2096,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListingApplicationsResponse"];
+                };
+            };
+        };
+    };
+    listings_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingsResponse"];
                 };
             };
         };
@@ -2267,6 +2362,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StaffTasksResponse"];
+                };
+            };
+        };
+    };
+    units_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitsResponse"];
                 };
             };
         };

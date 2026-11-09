@@ -101,6 +101,27 @@
         }
       }
     },
+    "/api/v1/admin/listings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Catalog module: published listings with latest terms.",
+        "operationId": "listings_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/metrics": {
       "get": {
         "tags": [
@@ -376,6 +397,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StaffTasksResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/units": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Catalog module: physical garment units.",
+        "operationId": "units_list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitsResponse"
                 }
               }
             }
@@ -2220,6 +2262,82 @@
           }
         }
       },
+      "ListingRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "application_id",
+          "partner_profile_id",
+          "category_id",
+          "publication_state",
+          "created_at"
+        ],
+        "properties": {
+          "application_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deposit_paise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_share_bps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "partner_profile_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publication_state": {
+            "type": "string"
+          },
+          "rent_paise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ListingsResponse": {
+        "type": "object",
+        "required": [
+          "listings",
+          "request_id"
+        ],
+        "properties": {
+          "listings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MeResponse": {
         "type": "object",
         "required": [
@@ -3596,6 +3714,64 @@
           },
           "state": {
             "type": "string"
+          }
+        }
+      },
+      "UnitRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "variant_id",
+          "serial",
+          "custody",
+          "readiness",
+          "condition_revision",
+          "created_at"
+        ],
+        "properties": {
+          "condition_revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "custody": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "readiness": {
+            "type": "string"
+          },
+          "serial": {
+            "type": "string"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "UnitsResponse": {
+        "type": "object",
+        "required": [
+          "units",
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnitRow"
+            }
           }
         }
       },

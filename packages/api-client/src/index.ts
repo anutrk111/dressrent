@@ -225,3 +225,10 @@ export const createValuation = (b: string, t: string, appId: string, body: Recor
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/valuations`, t, body);
 export const createOffer = (b: string, t: string, appId: string, body: Record<string, unknown>) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/offers`, t, body);
+
+export interface AdminListing { id: string; application_id: string; partner_profile_id: string; category_id: string; publication_state: string; rent_paise: number | null; deposit_paise: number | null; owner_share_bps: number | null; created_at: string }
+export interface Unit { id: string; variant_id: string; serial: string; custody: string; readiness: string; condition_revision: number; created_at: string }
+export const listAdminListings = (b: string, t: string, state?: string) => req<{ listings: AdminListing[] }>(b, 'GET', `/api/v1/admin/listings${state ? `?state=${state}` : ''}`, t);
+export const listUnits = (b: string, t: string, readiness?: string) => req<{ units: Unit[] }>(b, 'GET', `/api/v1/admin/units${readiness ? `?readiness=${readiness}` : ''}`, t);
+export const decidePublication = (b: string, t: string, appId: string, approve: boolean) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/publication-decisions`, t, { approve });
