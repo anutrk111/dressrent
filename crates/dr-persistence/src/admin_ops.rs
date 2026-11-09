@@ -1022,3 +1022,43 @@ pub async fn list_slot_instances(pool: &PgPool) -> Result<Vec<SlotInstanceRow>, 
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct InspectionRow {
+    pub id: Uuid,
+    pub order_item_id: Uuid,
+    pub inspector_id: Uuid,
+    pub outcome: String,
+    pub deduction_paise: i64,
+    pub deduction_count: i64,
+    pub evidence_count: i64,
+    pub notes: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Assessment module: recorded inspections with deduction rollups.
+pub async fn list_inspections(
+    pool: &PgPool,
+    outcome: Option<&str>,
+) -> Result<Vec<InspectionRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT i.id,i.order_item_id,i.inspector_id,i.outcome,i.notes,i.created_at,jsonb_array_length(i.evidence) AS evidence_count,COALESCE(d.total,0) AS deduction_paise,COALESCE(d.cnt,0) AS deduction_count FROM inspections i LEFT JOIN LATERAL (SELECT sum(paise) AS total,count(*) AS cnt FROM deductions WHERE inspection_id=i.id) d ON true WHERE ($1::text IS NULL OR i.outcome=$1) ORDER BY i.created_at DESC LIMIT 200",
+    )
+    .bind(outcome)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| InspectionRow {
+            id: r.get("id"),
+            order_item_id: r.get("order_item_id"),
+            inspector_id: r.get("inspector_id"),
+            outcome: r.get("outcome"),
+            deduction_paise: r.get("deduction_paise"),
+            deduction_count: r.get("deduction_count"),
+            evidence_count: r.get("evidence_count"),
+            notes: r.get("notes"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}

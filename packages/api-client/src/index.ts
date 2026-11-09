@@ -241,3 +241,8 @@ export const listCities = (b: string, t: string) => req<{ cities: AdminCity[] }>
 export const listPincodes = (b: string, t: string) => req<{ pincodes: Pincode[] }>(b, 'GET', '/api/v1/admin/pincodes', t);
 export const listSlotTemplates = (b: string, t: string) => req<{ templates: SlotTemplate[] }>(b, 'GET', '/api/v1/admin/slot-templates', t);
 export const listSlotInstances = (b: string, t: string) => req<{ instances: SlotInstance[] }>(b, 'GET', '/api/v1/admin/slot-instances', t);
+
+export interface Inspection { id: string; order_item_id: string; inspector_id: string; outcome: string; deduction_paise: number; deduction_count: number; evidence_count: number; notes: string | null; created_at: string }
+export const listInspections = (b: string, t: string, outcome?: string) => req<{ inspections: Inspection[] }>(b, 'GET', `/api/v1/admin/inspections${outcome ? `?outcome=${outcome}` : ''}`, t);
+export const recordInspection = (b: string, t: string, itemId: string, body: { outcome: string; evidence?: string[]; deductions: { component: string; paise: number }[] }) =>
+  req<{ inspection_id: string }>(b, 'POST', `/api/v1/order-items/${itemId}/inspections`, t, { evidence: [], ...body });

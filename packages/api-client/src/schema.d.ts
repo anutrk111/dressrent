@@ -76,6 +76,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/inspections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Assessment module: recorded inspections with deduction rollups. */
+        get: operations["inspections_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/listing-applications": {
         parameters: {
             query?: never;
@@ -1548,6 +1565,29 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        InspectionRow: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            deduction_count: number;
+            /** Format: int64 */
+            deduction_paise: number;
+            /** Format: int64 */
+            evidence_count: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            inspector_id: string;
+            notes?: string | null;
+            /** Format: uuid */
+            order_item_id: string;
+            outcome: string;
+        };
+        InspectionsResponse: {
+            inspections: components["schemas"]["InspectionRow"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         ListingApplicationRequest: {
             /** Format: uuid */
             category_id: string;
@@ -2213,6 +2253,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdentitySubmissionsResponse"];
+                };
+            };
+        };
+    };
+    inspections_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionsResponse"];
                 };
             };
         };
