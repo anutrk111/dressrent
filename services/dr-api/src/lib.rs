@@ -238,6 +238,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/quotes", post(checkout::create_quote))
         .route("/api/v1/checkout-sessions", post(checkout::create_checkout))
         .route(
+            "/api/v1/checkout-sessions/{id}",
+            get(checkout::get_checkout),
+        )
+        .route(
             "/api/v1/checkout-sessions/{id}/payment-orders",
             post(checkout::create_payment_order),
         )
@@ -417,6 +421,7 @@ async fn echo(
         availability::check_availability,
         checkout::create_quote,
         checkout::create_checkout,
+        checkout::get_checkout,
         checkout::create_payment_order,
         checkout::payment_webhook,
         checkout::get_order,
@@ -559,6 +564,7 @@ async fn echo(
         checkout::ReconciliationResponse,
         checkout::QuoteResponse,
         checkout::CheckoutResponse,
+        checkout::SessionStatusResponse,
         checkout::PaymentOrderResponse,
         checkout::OrderResponse,
         checkout::RescheduleRequest,

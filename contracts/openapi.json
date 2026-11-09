@@ -1145,6 +1145,27 @@
         }
       }
     },
+    "/api/v1/checkout-sessions/{id}": {
+      "get": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Checkout status: owner-only, server-time for poll/expiry decisions.",
+        "operationId": "get_checkout",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/checkout-sessions/{id}/payment-orders": {
       "post": {
         "tags": [
@@ -4411,6 +4432,44 @@
             "items": {
               "$ref": "#/components/schemas/RoleRow"
             }
+          }
+        }
+      },
+      "SessionStatusResponse": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "state",
+          "server_now",
+          "request_id"
+        ],
+        "properties": {
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "payment_state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "server_now": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
           }
         }
       },

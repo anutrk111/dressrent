@@ -516,3 +516,42 @@ pub async fn my_partner(
         Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }
+
+#[derive(Serialize, ToSchema)]
+pub struct SessionStatusResponse {
+    pub session_id: Uuid,
+    pub state: String,
+    pub order_id: Option<Uuid>,
+    pub payment_state: Option<String>,
+    pub server_now: String,
+    pub request_id: Uuid,
+}
+
+/// Checkout status: owner-only, server-time for poll/expiry decisions.
+#[utoipa::path(get, path = "/api/v1/checkout-sessions/{id}", responses((status = 200, body = SessionStatusResponse)))]
+pub async fn get_checkout(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(session): Path<Uuid>,
+) -> Response {
+    match checkout::session_status(&state.pool, session, user.0).await {
+        Ok(None) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Ok(Some(v)) => {
+            let server_now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap_or_else(|_| chrono::Utc::now());
+            Json(SessionStatusResponse {
+                session_id: session,
+                state: v["state"].as_str().unwrap_or_default().to_owned(),
+                order_id: v["order_id"].as_str().and_then(|s| s.parse().ok()),
+                payment_state: v["payment_state"].as_str().map(str::to_owned),
+                server_now: server_now.to_rfc3339(),
+                request_id: id.0,
+            })
+            .into_response()
+        }
+        Err(e) => map(e, id),
+    }
+}

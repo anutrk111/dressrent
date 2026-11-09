@@ -838,6 +838,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/checkout-sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Checkout status: owner-only, server-time for poll/expiry decisions. */
+        get: operations["get_checkout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/checkout-sessions/{id}/payment-orders": {
         parameters: {
             query?: never;
@@ -2340,6 +2357,17 @@ export interface components {
             request_id: string;
             roles: components["schemas"]["RoleRow"][];
         };
+        SessionStatusResponse: {
+            /** Format: uuid */
+            order_id?: string | null;
+            payment_state?: string | null;
+            /** Format: uuid */
+            request_id: string;
+            server_now: string;
+            /** Format: uuid */
+            session_id: string;
+            state: string;
+        };
         SettlementResponse: {
             /** Format: uuid */
             request_id: string;
@@ -3584,6 +3612,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckoutResponse"];
+                };
+            };
+        };
+    };
+    get_checkout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionStatusResponse"];
                 };
             };
         };

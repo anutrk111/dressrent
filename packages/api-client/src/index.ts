@@ -281,3 +281,7 @@ export const requestTryon = (b: string, t: string, sourceMediaId: string, listin
   req<{ session_id: string; state: string }>(b, 'POST', '/api/v1/tryon', t, { source_media_id: sourceMediaId, ...(listingId ? { listing_id: listingId } : {}) });
 export const getTryon = (b: string, t: string, id: string) =>
   req<{ state: string }>(b, 'GET', `/api/v1/tryon/${id}`, t);
+
+export interface SessionStatus { session_id: string; state: string; order_id: string | null; payment_state: string | null; server_now: string }
+export const getCheckoutSession = (b: string, t: string, id: string) =>
+  req<SessionStatus>(b, 'GET', `/api/v1/checkout-sessions/${id}`, t);

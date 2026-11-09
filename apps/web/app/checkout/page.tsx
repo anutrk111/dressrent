@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createCheckout, createPaymentOrder, createQuote, currentAgreement, getListing, getMe, listSlots } from '@dressrent/api-client';
+import { createCheckout, createPaymentOrder, createQuote, currentAgreement, getCheckoutSession, getListing, getMe, listSlots } from '@dressrent/api-client';
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, CheckboxRoot, EmptyState, FormField, Input, Label, MoneyText, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, Separator, TableSkeleton, toast } from '@dressrent/ui';
 import { BFF } from '../../lib/session';
 import { SiteHeader } from '../../components/site-header';
@@ -42,6 +42,8 @@ function CheckoutInner() {
   const [hold, setHold] = useState<{ expiresAt: string; serverNow: string } | null>(null);
   const [session, setSession] = useState('');
   const [paid, setPaid] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -74,6 +76,17 @@ function CheckoutInner() {
     } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }
     finally { setBusy(false); }
   }
+
+  useEffect(() => {
+    if (!paid || !session) return;
+    const t = setInterval(() => {
+      void getCheckoutSession(BFF, '', session).then((s) => {
+        if (s.state === 'CONFIRMED' && s.order_id) { setConfirmed(s.order_id); }
+        if (s.state === 'EXPIRED' || s.payment_state === 'FAILED') setFailed(true);
+      }).catch(() => {});
+    }, 2500);
+    return () => clearInterval(t);
+  }, [paid, session]);
 
   async function pay() {
     setError(''); setBusy(true);
@@ -112,6 +125,8 @@ function CheckoutInner() {
             <Button size="lg" loading={busy} disabled={!unit || !start || !end || !agree} onClick={() => void checkout()}>Reserve hold</Button>
           ) : !paid ? (
             <Button size="lg" loading={busy} disabled={expired} onClick={() => void pay()}>Pay <MoneyText paise={est} /></Button>
+          ) : confirmed ? (
+            <Button onClick={() => router.push(`/orders/${confirmed}`)}>View order</Button>
           ) : (
             <Button variant="secondary" onClick={() => router.push('/account')}>View my orders</Button>
           )}
@@ -123,7 +138,9 @@ function CheckoutInner() {
           <Separator className="my-1" />
           <div className="flex justify-between font-semibold"><span>Total due now</span><MoneyText paise={est + detail.deposit_paise} /></div>
           {hold ? <Hold expiresAt={hold.expiresAt} serverNow={hold.serverNow} onExpire={() => setExpired(true)} /> : null}
-          {paid ? <Badge variant="success">Payment initiated — confirm on the gateway. Order appears in your account.</Badge> : null}
+          {paid && !confirmed && !failed ? <Badge variant="info">Payment initiated — verifying with provider…</Badge> : null}
+          {confirmed ? <Badge variant="success">Payment confirmed — order placed</Badge> : null}
+          {failed ? <Badge variant="destructive">Payment failed or hold expired — re-quote to retry</Badge> : null}
         </CardContent></Card>
     </div>
   );

@@ -1394,3 +1394,28 @@ pub async fn current_agreement(
     .fetch_optional(pool)
     .await
 }
+
+/// Checkout session status for client polling: owner-only, server-authoritative
+/// state + time (C-2 countdown/polling contract).
+pub async fn session_status(
+    pool: &PgPool,
+    session: Uuid,
+    user: Uuid,
+) -> Result<Option<serde_json::Value>, CheckoutError> {
+    let row = sqlx::query(
+        "SELECT cs.state,p.order_id,p.state AS payment_state FROM checkout_sessions cs
+         LEFT JOIN payments p ON p.checkout_session_id=cs.id
+         WHERE cs.id=$1 AND cs.user_id=$2",
+    )
+    .bind(session)
+    .bind(user)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    Ok(Some(serde_json::json!({
+        "session_id": session,
+        "state": row.get::<String, _>("state"),
+        "order_id": row.get::<Option<Uuid>, _>("order_id"),
+        "payment_state": row.get::<Option<String>, _>("payment_state"),
+    })))
+}
