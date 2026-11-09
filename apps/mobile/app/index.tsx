@@ -1,61 +1,102 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
-import { getMe, requestOtp, verifyOtp } from '@dressrent/api-client';
+import { ScrollView, TextInput, View } from 'react-native';
+import { cssInterop } from 'nativewind';
+import { getCatalog, getMe, myOrders, requestOtp, verifyOtp, type CatalogEntry, type MyOrder } from '@dressrent/api-client';
+import { AppButton, AppText, Card, StatusBadge } from '../components/ui/core';
 import { completeSignIn } from '../lib/authFlow';
 import { clearToken, getToken, session, subscribe } from '../lib/session';
 
+const Input = cssInterop(TextInput, { className: 'style' });
+const StyledView = cssInterop(View, { className: 'style' });
 const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://127.0.0.1:8787';
-const input = { borderWidth: 1, padding: 8, minWidth: 220 } as const;
+const inr = (p: number) => `₹${(p / 100).toLocaleString('en-IN')}`;
 
-export default function Home() {
+export default function Customer() {
   const [mobile, setMobile] = useState('');
   const [challenge, setChallenge] = useState('');
   const [code, setCode] = useState('');
   const [me, setMe] = useState<{ mobile: string; permissions: string[] } | null>(null);
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  const [orders, setOrders] = useState<MyOrder[]>([]);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => subscribe(() => { if (!getToken()) { setMe(null); setOrders([]); } }), []);
 
-  // Identity display tracks the session: cleared instantly on logout.
-  useEffect(() => subscribe(() => { if (!getToken()) setMe(null); }), []);
-
-  async function run(fn: () => Promise<void>) {
-    setError('');
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setError('');
     try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }
+    finally { setBusy(false); }
+  };
+
+  async function load() {
+    const [m, c, o] = await Promise.all([getMe(API, getToken() ?? ''), getCatalog(API), myOrders(API, getToken() ?? '')]);
+    setMe(m as { mobile: string; permissions: string[] });
+    setCatalog(c.items);
+    setOrders(o.orders);
   }
 
   return (
-    <View style={{ padding: 24, gap: 16 }}>
-      <Text style={{ fontSize: 24 }}>Helios Micro Systems</Text>
-      {me ? (
-        <>
-          <Text>Signed in as {me.mobile}</Text>
-          <Pressable accessibilityRole="button" onPress={() => void run(async () => { await clearToken(); })}>
-            <Text>Sign out</Text>
-          </Pressable>
-          <Text>Capabilities: {me.permissions.length ? me.permissions.join(', ') : 'customer'}</Text>
-          <Text>Use the tabs below for your enabled roles.</Text>
-        </>
-      ) : (
-        <>
-          <TextInput style={input} placeholder="Mobile number" value={mobile} onChangeText={setMobile} keyboardType="phone-pad" />
-          <Pressable accessibilityRole="button" onPress={() => void run(async () => setChallenge((await requestOtp(API, mobile)).challenge_id))}>
-            <Text>Send code</Text>
-          </Pressable>
-          {challenge ? (
-            <>
-              <TextInput style={input} placeholder="Code" value={code} onChangeText={setCode} keyboardType="number-pad" />
-              <Pressable accessibilityRole="button" onPress={() => void run(async () => {
-                const tokens = await verifyOtp(API, challenge, code);
-                const profile = await completeSignIn(session, tokens.access_token, (t) => getMe(API, t));
-                // Superseded/stale sign-in: discard the response entirely.
-                if (profile) setMe(profile);
-              })}>
-                <Text>Verify</Text>
-              </Pressable>
-            </>
-          ) : null}
-        </>
-      )}
-      {error ? <Text accessibilityRole="alert">Error: {error}</Text> : null}
-    </View>
+    <ScrollView className="flex-1 bg-background">
+      <StyledView className="gap-4 p-5">
+        <AppText variant="display">DressRent</AppText>
+        <AppText variant="caption">Occasion wear on rent — Raipur</AppText>
+        {!me ? (
+          <Card>
+            <StyledView className="gap-3">
+              <AppText variant="title">Sign in</AppText>
+              <AppText variant="caption">OTP verification on your mobile number.</AppText>
+              <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Mobile number" placeholderTextColor="#71717a" keyboardType="phone-pad" value={mobile} onChangeText={setMobile} />
+              {!challenge ? (
+                <AppButton loading={busy} disabled={!mobile} onPress={() => void run(async () => setChallenge((await requestOtp(API, mobile)).challenge_id))}>Send code</AppButton>
+              ) : (
+                <>
+                  <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Verification code" placeholderTextColor="#71717a" keyboardType="number-pad" value={code} onChangeText={setCode} />
+                  <AppButton loading={busy} disabled={!code} onPress={() => void run(async () => { const t = await verifyOtp(API, challenge, code); await completeSignIn(session, t.access_token, (tk) => getMe(API, tk)); await load(); })}>Verify</AppButton>
+                </>
+              )}
+            </StyledView>
+          </Card>
+        ) : (
+          <Card>
+            <StyledView className="flex-row items-center justify-between">
+              <StyledView>
+                <AppText variant="title">{me.mobile}</AppText>
+                <AppText variant="caption">{me.permissions.length ? me.permissions.join(', ') : 'customer'}</AppText>
+              </StyledView>
+              <AppButton variant="secondary" size="sm" onPress={() => void run(async () => { await clearToken(); setMe(null); })}>Sign out</AppButton>
+            </StyledView>
+          </Card>
+        )}
+        {error ? <AppText variant="caption" className="text-destructive">Error: {error}</AppText> : null}
+        {me ? (
+          <>
+            <AppText variant="title">Catalog</AppText>
+            {catalog.map((i) => (
+              <Card key={i.listing_id}>
+                <StyledView className="flex-row items-center justify-between">
+                  <StyledView>
+                    <AppText>{i.category}</AppText>
+                    <AppText variant="caption">Deposit {inr(i.deposit_paise)}</AppText>
+                  </StyledView>
+                  <AppText className="font-semibold">{inr(i.rent_paise)}/day</AppText>
+                </StyledView>
+              </Card>
+            ))}
+            <AppText variant="title">My orders</AppText>
+            {orders.length === 0 ? <AppText variant="caption">No orders yet.</AppText> : orders.map((o) => (
+              <Card key={o.order_id}>
+                <StyledView className="flex-row items-center justify-between">
+                  <StyledView>
+                    <AppText className="font-mono">{o.order_ref}</AppText>
+                    <AppText variant="caption">{o.item_count} item(s)</AppText>
+                  </StyledView>
+                  <StatusBadge state={o.state} />
+                </StyledView>
+              </Card>
+            ))}
+          </>
+        ) : null}
+      </StyledView>
+    </ScrollView>
   );
 }
