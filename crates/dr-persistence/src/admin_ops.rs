@@ -1252,3 +1252,76 @@ pub async fn list_notification_templates(
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct CategoryRow {
+    pub id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub name: String,
+    pub measurement_rules: serde_json::Value,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct DesignRow {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub category_name: String,
+    pub name: String,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct VariantRow {
+    pub id: Uuid,
+    pub listing_id: Uuid,
+    pub size_label: String,
+    pub measurements: serde_json::Value,
+}
+
+/// Content module: taxonomy management.
+pub async fn list_categories(pool: &PgPool) -> Result<Vec<CategoryRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,parent_id,name,measurement_rules FROM categories ORDER BY name LIMIT 500",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| CategoryRow {
+            id: r.get("id"),
+            parent_id: r.get("parent_id"),
+            name: r.get("name"),
+            measurement_rules: r.get("measurement_rules"),
+        })
+        .collect())
+}
+
+pub async fn list_designs(pool: &PgPool) -> Result<Vec<DesignRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT d.id,d.category_id,c.name AS category_name,d.name FROM designs d JOIN categories c ON c.id=d.category_id ORDER BY c.name,d.name LIMIT 500",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| DesignRow {
+            id: r.get("id"),
+            category_id: r.get("category_id"),
+            category_name: r.get("category_name"),
+            name: r.get("name"),
+        })
+        .collect())
+}
+
+/// Content module: listing size variants.
+pub async fn list_variants(pool: &PgPool) -> Result<Vec<VariantRow>, AdminError> {
+    let rows = sqlx::query("SELECT id,listing_id,size_label,measurements FROM variants ORDER BY listing_id,size_label LIMIT 500")
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| VariantRow {
+            id: r.get("id"),
+            listing_id: r.get("listing_id"),
+            size_label: r.get("size_label"),
+            measurements: r.get("measurements"),
+        })
+        .collect())
+}
