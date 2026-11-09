@@ -1,11 +1,13 @@
 import { cookies } from 'next/headers';
-import { bffProxy } from '@dressrent/api-client';
+import { bffProxy, readBffBody } from '@dressrent/api-client';
 
 const API = process.env.API_URL ?? 'http://127.0.0.1:8787';
 
 async function handler(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
   const url = new URL(req.url);
   const { path } = await ctx.params;
+  const bounded = await readBffBody(req, path);
+  if (!bounded.ok) return Response.json({ code: bounded.code }, { status: bounded.status });
   const result = await bffProxy(
     { apiUrl: API },
     {
@@ -19,7 +21,7 @@ async function handler(req: Request, ctx: { params: Promise<{ path: string[] }> 
       idempotencyKey: req.headers.get('idempotency-key'),
       contentLength: Number(req.headers.get('content-length') ?? 0),
       contentType: req.headers.get('content-type') ?? 'application/json',
-      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : new Uint8Array(await req.arrayBuffer()),
+      body: bounded.body,
     },
   );
   const isMedia = path[0] === 'api' && path[1] === 'v1' && path[2] === 'media';

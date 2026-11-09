@@ -4,10 +4,44 @@
 
 export const SESSION_COOKIE = 'dr_session';
 export const REFRESH_COOKIE = 'dr_refresh';
-const MAX_BODY_BYTES = 1_048_576;
-// Signed media URLs are bearer capabilities; binary payloads pass through
-// untouched — backend MAX_UPLOAD_BYTES stays authoritative.
-const MAX_MEDIA_BODY_BYTES = 16 * 1_048_576;
+export const MAX_BODY_BYTES = 1_048_576;
+// Mirror dr-persistence::media::MAX_UPLOAD_BYTES.
+export const MAX_MEDIA_BODY_BYTES = 10 * 1_048_576;
+export const isSignedMediaPut = (method: string, path: string[]) =>
+  method === 'PUT' && path.length === 5 && path[0] === 'api' && path[1] === 'v1' && path[2] === 'media' && path[4] === 'content';
+
+/** Bounded incremental reader: untrusted bytes are rejected before the body is fully buffered. */
+export async function readBffBody(req: Request, path: string[]): Promise<{ ok: true; body?: Uint8Array } | { ok: false; code: string; status: number }> {
+  if (req.method === 'GET' || req.method === 'HEAD') return { ok: true };
+  const cap = isSignedMediaPut(req.method, path) ? MAX_MEDIA_BODY_BYTES : MAX_BODY_BYTES;
+  const header = req.headers.get('content-length');
+  if (header && (!/^\d+$/.test(header) || Number(header) > cap)) return { ok: false, code: 'TOO_LARGE', status: 413 };
+  if (!req.body) return { ok: true, body: new Uint8Array() };
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > cap) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, code: 'TOO_LARGE', status: 413 };
+      }
+      chunks.push(part.value);
+    }
+  } catch {
+    return { ok: false, code: 'BAD_BODY', status: 400 };
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return { ok: true, body };
+}
+
 const UPSTREAM_TIMEOUT_MS = 10_000;
 const REFRESH_COOKIE_AGE = 60 * 60 * 24 * 30; // 30d — server session TTL wins
 
@@ -186,7 +220,7 @@ export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyRes
   const safe = args.method === 'GET' || args.method === 'HEAD';
   if (!safe) {
     // Layered CSRF: SameSite=Lax cookie + same-origin Origin header + marker.
-    const isMediaPut = args.method === 'PUT' && args.path[0] === 'api' && args.path[1] === 'v1' && args.path[2] === 'media';
+    const isMediaPut = isSignedMediaPut(args.method, args.path);
     if (!sameOrigin(args.origin, args.host) || args.csrf !== '1') {
       return { status: 403, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'CSRF' })) };
     }

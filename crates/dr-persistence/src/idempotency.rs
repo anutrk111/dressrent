@@ -103,18 +103,3 @@ pub async fn pending_age_secs(
     Ok(age)
 }
 
-/// Atomically converts a stale PENDING into a single claimed attempt
-/// (status_code -1). Exactly one concurrent reconciler can win; losers get
-/// false and must not run the effect.
-pub async fn try_claim_pending(
-    pool: &PgPool,
-    actor: Uuid,
-    operation: &str,
-    key: &str,
-) -> Result<bool, StoreError> {
-    let n = sqlx::query(
-        "UPDATE idempotency_records SET status_code=-1 WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=0",
-    )
-    .bind(actor).bind(operation).bind(key).execute(pool).await?.rows_affected();
-    Ok(n == 1)
-}

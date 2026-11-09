@@ -228,11 +228,17 @@ pub async fn download_content(
         return err("MEDIA_STATE_INVALID", StatusCode::CONFLICT, id);
     }
     match state.storage.get(&asset.storage_key).await {
-        Ok(bytes) => (
-            [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
-            bytes,
-        )
-            .into_response(),
+        Ok(bytes) => {
+            let mime = media::sniff_mime(&bytes).unwrap_or("application/octet-stream");
+            (
+                [
+                    (axum::http::header::CONTENT_TYPE, mime),
+                    (axum::http::header::CACHE_CONTROL, "private, no-store"),
+                    (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
+                bytes,
+            ).into_response()
+        },
         Err(_) => err("STORAGE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }

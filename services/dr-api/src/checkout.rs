@@ -65,11 +65,11 @@ pub struct QuoteItemBody {
     pub pickup_visit_key: Option<String>,
     pub delivery_pincode: Option<String>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct QuoteRequest {
     pub items: Vec<QuoteItemBody>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct CheckoutRequest {
     pub quote_id: Uuid,
     pub agreement_id: Uuid,
@@ -145,12 +145,12 @@ pub async fn create_quote(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<QuoteRequest>,
 ) -> Response {
-    let items: Vec<QuoteItem> = body
-        .items
-        .iter()
-        .map(|i| QuoteItem {
+    let request = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(&state, user.0, "quote.create", &headers, &request, id, || async {
+        let items: Vec<QuoteItem> = body.items.iter().map(|i| QuoteItem {
             unit_id: i.unit_id,
             rental_start: i.rental_start.clone(),
             rental_end: i.rental_end.clone(),
@@ -159,30 +159,19 @@ pub async fn create_quote(
             delivery_visit_key: i.delivery_visit_key.clone(),
             pickup_visit_key: i.pickup_visit_key.clone(),
             delivery_pincode: i.delivery_pincode.clone(),
-        })
-        .collect();
-    match checkout::create_quote(&state.pool, user.0, &items).await {
-        Ok(quote) => {
-            let totals: Option<(i64, i64)> = sqlx::query_as(
-                "SELECT total_rent_paise,total_deposit_paise FROM quotes WHERE id=$1",
-            )
-            .bind(quote)
-            .fetch_optional(&state.pool)
-            .await
-            .unwrap_or_default();
-            let Some((total_rent_paise, total_deposit_paise)) = totals else {
-                return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id);
-            };
-            Json(QuoteResponse {
-                quote_id: quote,
-                total_rent_paise,
-                total_deposit_paise,
-                request_id: id.0,
-            })
-            .into_response()
-        }
-        Err(e) => map(e, id),
-    }
+        }).collect();
+        let quote = checkout::create_quote(&state.pool, user.0, &items).await
+            .map_err(|e| map(e, id))?;
+        let totals: (i64, i64) = sqlx::query_as(
+            "SELECT total_rent_paise,total_deposit_paise FROM quotes WHERE id=$1"
+        ).bind(quote).fetch_one(&state.pool).await
+            .map_err(|_| err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
+        Ok((StatusCode::OK, serde_json::json!({
+            "quote_id": quote,
+            "total_rent_paise": totals.0,
+            "total_deposit_paise": totals.1,
+        })))
+    }).await
 }
 
 #[utoipa::path(post, path = "/api/v1/checkout-sessions", request_body = CheckoutRequest, responses((status = 200, body = CheckoutResponse)))]
@@ -190,33 +179,29 @@ pub async fn create_checkout(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<CheckoutRequest>,
 ) -> Response {
     if !body.agreement_accepted {
         return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
-    match checkout::create_checkout(&state.pool, user.0, body.quote_id, body.agreement_id).await {
-        Ok(session) => {
-            let expiry: Option<chrono::DateTime<chrono::Utc>> =
-                sqlx::query_scalar("SELECT hold_expires_at FROM checkout_sessions WHERE id=$1")
-                    .bind(session)
-                    .fetch_optional(&state.pool)
-                    .await
-                    .unwrap_or_default();
-            let server_now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
-                .fetch_one(&state.pool)
-                .await
-                .unwrap_or_else(|_| chrono::Utc::now());
-            Json(CheckoutResponse {
-                checkout_session_id: session,
-                hold_expires_at: expiry.map(|e| e.to_rfc3339()).unwrap_or_default(),
-                server_now: server_now.to_rfc3339(),
-                request_id: id.0,
-            })
-            .into_response()
-        }
-        Err(e) => map(e, id),
-    }
+    let request = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(&state, user.0, "checkout.create", &headers, &request, id, || async {
+        let session = checkout::create_checkout(&state.pool, user.0, body.quote_id, body.agreement_id)
+            .await.map_err(|e| map(e, id))?;
+        let expiry: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+            "SELECT hold_expires_at FROM checkout_sessions WHERE id=$1"
+        ).bind(session).fetch_one(&state.pool).await
+            .map_err(|_| err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
+        let server_now: chrono::DateTime<chrono::Utc> =
+            sqlx::query_scalar("SELECT now()").fetch_one(&state.pool).await
+            .map_err(|_| err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
+        Ok((StatusCode::OK, serde_json::json!({
+            "checkout_session_id": session,
+            "hold_expires_at": expiry.to_rfc3339(),
+            "server_now": server_now.to_rfc3339()
+        })))
+    }).await
 }
 
 #[utoipa::path(post, path = "/api/v1/checkout-sessions/{id}/payment-orders", responses((status = 200, body = PaymentOrderResponse)))]
