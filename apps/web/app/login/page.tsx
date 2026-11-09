@@ -1,9 +1,13 @@
 'use client';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { getMe, requestOtp } from '@dressrent/api-client';
 import { BFF, signOut } from '../../lib/session';
 
-export default function Login() {
+function LoginInner() {
+  const params = useSearchParams();
+  const next = params.get('next');
+  const safeNext = next?.startsWith('/') && !next.startsWith('//') ? next : null;
   const [mobile, setMobile] = useState('');
   const [challenge, setChallenge] = useState('');
   const [code, setCode] = useState('');
@@ -28,7 +32,7 @@ export default function Login() {
       ) : (
         <section style={{ display: 'grid', gap: 12 }}>
           <label>Mobile number<input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" /></label>
-          <button onClick={() => void run(async () => setChallenge((await requestOtp(BFF, '')).challenge_id))}>Send code</button>
+          <button onClick={() => void run(async () => setChallenge((await requestOtp(BFF, mobile)).challenge_id))}>Send code</button>
           {challenge ? (
             <>
               <label>Code<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /></label>
@@ -37,7 +41,8 @@ export default function Login() {
                 const v = await r.json();
                 if (!r.ok) throw new Error(v.code ?? 'FAILED');
                 if (v.admin_factor_required) { setFactor(v.factor_token); return; }
-                setMe(await getMe(BFF, ''));
+                const m = await getMe(BFF, ''); setMe(m);
+                if (safeNext) location.assign(safeNext);
               })}>Verify</button>
             </>
           ) : null}
@@ -57,3 +62,5 @@ export default function Login() {
     </main>
   );
 }
+
+export default function Login() { return <Suspense><LoginInner /></Suspense>; }

@@ -10,7 +10,8 @@ async function post<T>(baseUrl: string, path: string, body: unknown, token?: str
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {})
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(baseUrl.startsWith('/') ? { 'x-csrf': '1' } : {})
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(5000)
@@ -72,14 +73,15 @@ export interface OrderItemView { order_item_id: string; state: string; rent_pais
 export interface OrderView { order_id: string; order_ref: string; state: string; items: number; item_details: OrderItemView[] }
 export interface MyOrder { order_id: string; order_ref: string; state: string; item_count: number; created_at: string }
 
-async function req<T>(baseUrl: string, method: string, path: string, token?: string, body?: unknown): Promise<T> {
+async function req<T>(baseUrl: string, method: string, path: string, token?: string, body?: unknown, idemKey?: string): Promise<T> {
   const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
     method,
     headers: {
       'content-type': 'application/json',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       // BFF proxy (relative baseUrl) requires the CSRF marker on mutations.
-      ...(baseUrl.startsWith('/') && method !== 'GET' && method !== 'HEAD' ? { 'x-csrf': '1' } : {})
+      ...(baseUrl.startsWith('/') && method !== 'GET' && method !== 'HEAD' ? { 'x-csrf': '1' } : {}),
+      ...(idemKey && method !== 'GET' && method !== 'HEAD' ? { 'idempotency-key': idemKey } : {})
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
@@ -96,17 +98,17 @@ async function req<T>(baseUrl: string, method: string, path: string, token?: str
 export const getCatalog = (b: string) => req<{ items: CatalogEntry[] }>(b, 'GET', '/api/v1/catalog');
 export const getListing = (b: string, id: string) => req<{ detail: ListingDetail }>(b, 'GET', `/api/v1/listings/${id}`);
 export const listSlots = (b: string, t: string, kind: 'DELIVERY' | 'PICKUP', days = 14) => req<{ slots: OpenSlot[] }>(b, 'GET', `/api/v1/slots?kind=${kind}&days=${days}`, t);
-export const createQuote = (b: string, t: string, items: QuoteItem[]) => req<{ quote_id: string }>(b, 'POST', '/api/v1/quotes', t, { items });
-export const createCheckout = (b: string, t: string, quoteId: string, agreementId: string) =>
-  req<{ checkout_session_id: string; hold_expires_at: string; server_now: string }>(b, 'POST', '/api/v1/checkout-sessions', t, { quote_id: quoteId, agreement_id: agreementId, agreement_accepted: true });
-export const createPaymentOrder = (b: string, t: string, session: string) =>
-  req<{ payment_id: string; amount_paise: number }>(b, 'POST', `/api/v1/checkout-sessions/${session}/payment-orders`, t, {});
+export const createQuote = (b: string, t: string, items: QuoteItem[], idemKey?: string) => req<{ quote_id: string; total_rent_paise: number; total_deposit_paise: number }>(b, 'POST', '/api/v1/quotes', t, { items }, idemKey);
+export const createCheckout = (b: string, t: string, quoteId: string, agreementId: string, idemKey?: string) =>
+  req<{ checkout_session_id: string; hold_expires_at: string; server_now: string }>(b, 'POST', '/api/v1/checkout-sessions', t, { quote_id: quoteId, agreement_id: agreementId, agreement_accepted: true }, idemKey);
+export const createPaymentOrder = (b: string, t: string, session: string, idemKey?: string) =>
+  req<{ payment_id: string; amount_paise: number }>(b, 'POST', `/api/v1/checkout-sessions/${session}/payment-orders`, t, {}, idemKey);
 export const getOrder = (b: string, t: string, id: string) => req<OrderView>(b, 'GET', `/api/v1/orders/${id}`, t);
 export const myOrders = (b: string, t: string) => req<{ orders: MyOrder[] }>(b, 'GET', '/api/v1/me/orders', t);
 export const currentAgreement = (b: string, t: string, kind: 'CUSTOMER' | 'SUPPLIER') =>
   req<{ agreement_id: string; version: string }>(b, 'GET', `/api/v1/agreements/${kind}/current`, t);
-export const cancelItem = (b: string, t: string, item: string) =>
-  req<Record<string, unknown>>(b, 'POST', `/api/v1/order-items/${item}/cancel`, t, {});
+export const cancelItem = (b: string, t: string, item: string, idemKey?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/order-items/${item}/cancel`, t, {}, idemKey);
 
 export interface BookingPolicy { revision: number; hold_secs: number; horizon_days: number; min_lead_minutes: number; max_rental_days: number | null; provisional: boolean }
 export interface OpsReview { id: string; kind: string; subject_id: string; reason: string; state: string; created_at: string }
@@ -161,8 +163,8 @@ export const submitEvidence = (b: string, t: string, application: string, mediaI
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${application}/evidence`, t, { evidence: mediaIds });
 export const acceptOffer = (b: string, t: string, offer: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/offers/${offer}/acceptances`, t, {});
-export const submitIdentity = (b: string, t: string, mediaId: string, purpose: 'SUPPLIER_APPLICATION' | 'CUSTOMER_BOOKING', orderId?: string) =>
-  req<Record<string, unknown>>(b, 'POST', '/api/v1/me/identity-submissions', t, { purpose, media_id: mediaId, ...(orderId ? { order_id: orderId } : {}) });
+export const submitIdentity = (b: string, t: string, mediaId: string, purpose: 'SUPPLIER_APPLICATION' | 'CUSTOMER_BOOKING', orderId?: string, idemKey?: string) =>
+  req<Record<string, unknown>>(b, 'POST', '/api/v1/me/identity-submissions', t, { purpose, media_id: mediaId, ...(orderId ? { order_id: orderId } : {}) }, idemKey);
 
 // Full upload: intent -> PUT bytes to signed URL -> finalize. Returns the
 // finalized media id; caller must still attach it to an application.
@@ -277,8 +279,8 @@ export const listRoleBindings = (b: string, t: string) => req<{ bindings: RoleBi
 export const listRoles = (b: string, t: string) => req<{ roles: Role[] }>(b, 'GET', '/api/v1/admin/roles', t);
 export const listAuditEvents = (b: string, t: string, eventType?: string) => req<{ events: AuditEvent[] }>(b, 'GET', `/api/v1/admin/audit-events${eventType ? `?event_type=${eventType}` : ''}`, t);
 
-export const requestTryon = (b: string, t: string, sourceMediaId: string, listingId?: string) =>
-  req<{ session_id: string; state: string }>(b, 'POST', '/api/v1/tryon', t, { source_media_id: sourceMediaId, ...(listingId ? { listing_id: listingId } : {}) });
+export const requestTryon = (b: string, t: string, sourceMediaId: string, listingId?: string, idemKey?: string) =>
+  req<{ session_id: string; state: string }>(b, 'POST', '/api/v1/tryon', t, { source_media_id: sourceMediaId, ...(listingId ? { listing_id: listingId } : {}) }, idemKey);
 export const getTryon = (b: string, t: string, id: string) =>
   req<{ state: string }>(b, 'GET', `/api/v1/tryon/${id}`, t);
 
