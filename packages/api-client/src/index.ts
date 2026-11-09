@@ -174,7 +174,7 @@ export async function uploadMedia(
   const intent = await createUploadIntent(base, token, purpose, mime, bytes.byteLength);
   const put = await fetch(`${base.replace(/\/$/, '')}${intent.url}`, {
     method: 'PUT',
-    headers: { 'content-type': mime },
+    headers: { 'content-type': mime, ...(base.startsWith('/') ? { 'x-csrf': '1' } : {}) },
     body: bytes as unknown as BodyInit,
     signal: AbortSignal.timeout(30000),
   });

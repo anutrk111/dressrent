@@ -9,16 +9,19 @@ export interface SecureImageProps {
   intentFor: (mediaId: string) => Promise<{ url: string; expires_at: string }>;
   alt: string;
   className?: string;
+  /** Prepended to the relative signed URL (e.g. BFF base) — the bare
+   * signed path hits the app origin and 404s. */
+  urlBase?: string;
 }
 
-export function SecureImage({ mediaId, intentFor, alt, className }: SecureImageProps) {
+export function SecureImage({ mediaId, intentFor, alt, className, urlBase = '' }: SecureImageProps) {
   const [src, setSrc] = useState<string | null>(null);
   const [exp, setExp] = useState(0);
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
     setFailed(false);
     void intentFor(mediaId)
-      .then((r) => { setSrc(r.url); setExp(new Date(r.expires_at).getTime()); })
+      .then((r) => { setSrc(`${urlBase}${r.url}`); setExp(new Date(r.expires_at).getTime()); })
       .catch(() => setFailed(true));
   }, [mediaId, intentFor]);
   useEffect(() => {
