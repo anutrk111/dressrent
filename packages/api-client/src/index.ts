@@ -312,3 +312,30 @@ export function idemKeyFor(intent: string): string {
   return k;
 }
 export function idemKeyReset(intent: string): void { intentKeys.delete(intent); }
+
+
+/** Indian service-date for an actual backend slot instant. */
+export function istCalendarDate(instant: string): string {
+  const d = new Date(instant);
+  if (!Number.isFinite(d.getTime())) throw new Error('INVALID_SLOT_TIME');
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(d);
+  const part = (name: string) => parts.find((p) => p.type === name)?.value ?? '';
+  return part('year') + '-' + part('month') + '-' + part('day');
+}
+
+/** Rental endpoints come from selected delivery/pickup slots, not invented midnight times. */
+export function rentalWindowFromSlots(
+  delivery: { starts_at: string; ends_at: string },
+  pickup: { starts_at: string; ends_at: string },
+  startDay: string, endDay: string,
+): { rental_start: string; rental_end: string } {
+  if (istCalendarDate(delivery.starts_at) !== startDay || istCalendarDate(pickup.starts_at) !== endDay) {
+    throw new Error('SLOT_DATE_MISMATCH');
+  }
+  const start = new Date(delivery.starts_at).getTime();
+  const end = new Date(pickup.ends_at).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_RANGE');
+  return { rental_start: new Date(start).toISOString(), rental_end: new Date(end).toISOString() };
+}

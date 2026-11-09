@@ -1,7 +1,7 @@
 'use client';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cancelItem, getMe, getOrder, submitIdentity, uploadMedia } from '@dressrent/api-client';
+import { cancelItem, getMe, getOrder, idemKeyFor, submitIdentity, uploadMedia } from '@dressrent/api-client';
 import type { OrderView } from '@dressrent/api-client';
 import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Column, DataTable, DateTimeText, MoneyText, PageHeader, StatusBadge, toast } from '@dressrent/ui';
 import { BFF } from '../../../lib/session';
@@ -25,7 +25,7 @@ export default function OrderPage() {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const mediaId = await uploadMedia(BFF, '', 'IDENTITY', bytes, file.type || 'image/jpeg');
-      await submitIdentity(BFF, '', mediaId, 'CUSTOMER_BOOKING', id, crypto.randomUUID());
+      await submitIdentity(BFF, '', mediaId, 'CUSTOMER_BOOKING', id, idemKeyFor(`identity:${id}:${mediaId}`));
       toast.success('Identity submitted for review');
     } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }
     finally { setUploading(false); if (fileRef.current) fileRef.current.value = ''; }
@@ -45,7 +45,7 @@ export default function OrderPage() {
           <AlertDialogDescription>Refund (if any) is calculated server-side to your original payment method — the amount shown in your account after processing.</AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel />
-            <AlertDialogAction destructive onClick={() => void cancelItem(BFF, '', i.order_item_id, crypto.randomUUID()).then(() => { toast.success('Item cancelled'); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}>Cancel item</AlertDialogAction>
+            <AlertDialogAction destructive onClick={() => void cancelItem(BFF, '', i.order_item_id, idemKeyFor(`cancel:${id}:${i.order_item_id}`)).then(() => { toast.success('Item cancelled'); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}>Cancel item</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialogRoot>

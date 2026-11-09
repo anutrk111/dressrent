@@ -33,7 +33,7 @@ function LoginInner() {
         <section style={{ display: 'grid', gap: 12 }}>
           <label>Mobile number<input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" /></label>
           <button disabled={!/^\+?\d{8,15}$/.test(mobile)} onClick={() => void run(async () => setChallenge((await requestOtp(BFF, mobile)).challenge_id))}>Send code</button>
-          {challenge ? (
+          {challenge && !factor ? (
             <>
               <label>Code<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /></label>
               <button onClick={() => void run(async () => {
@@ -52,7 +52,8 @@ function LoginInner() {
               <button onClick={() => void run(async () => {
                 const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ factor_token: factor, pin }) });
                 if (!r.ok) throw new Error(((await r.json()) as { code?: string }).code ?? 'FAILED');
-                setMe(await getMe(BFF, ''));
+                const m = await getMe(BFF, ''); setMe(m);
+                if (safeNext) location.assign(safeNext);
               })}>Continue</button>
             </>
           ) : null}

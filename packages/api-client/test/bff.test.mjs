@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bffProxy,
+  readBffBody,
+  MAX_BODY_BYTES,
+  MAX_MEDIA_BODY_BYTES,
   decodeExp,
   sessionLogin,
   sessionLogout,
@@ -181,4 +184,35 @@ test('proxy: non-http scheme origin rejected', async () => {
   const deps = { apiUrl: 'http://x', fetchImpl: async () => new Response('{}') };
   const r = await bffProxy(deps, { method: 'POST', path: ['api'], search: '', origin: 'javascript:alert(1)', host: 'a', csrf: '1', contentLength: 0, contentType: 'application/json', body: new Uint8Array(0) });
   assert.equal(r.status, 403);
+});
+
+
+test('bounded body rejects unknown-length oversized JSON without reading the full stream', async () => {
+  let pulls = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      pulls += 1;
+      controller.enqueue(new Uint8Array(700_000));
+      if (pulls > 8) controller.close();
+    },
+  });
+  const req = new Request('https://app.test/api/bff/api/v1/quotes', { method: 'POST', body: stream, duplex: 'half' });
+  const result = await readBffBody(req, ['api','v1','quotes']);
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 413);
+  assert.ok(pulls < 8);
+});
+
+test('binary media preserves bytes and enforces exactly 10 MiB', async () => {
+  const payload = new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]);
+  const req = new Request('https://app.test/api/bff/api/v1/media/id/content', { method: 'PUT', body: payload });
+  const success = await readBffBody(req, ['api','v1','media','id','content']);
+  assert.equal(success.ok, true);
+  assert.deepEqual(success.body, payload);
+  assert.equal(MAX_MEDIA_BODY_BYTES, 10 * 1024 * 1024);
+  assert.equal(MAX_BODY_BYTES, 1024 * 1024);
+  const large = new Request('https://app.test/api/bff/api/v1/media/id/content', { method: 'PUT', body: new Uint8Array(MAX_MEDIA_BODY_BYTES + 1) });
+  const failed = await readBffBody(large, ['api','v1','media','id','content']);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.status, 413);
 });

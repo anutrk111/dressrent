@@ -22,6 +22,8 @@ export function SecureImage({ mediaId, intentFor, alt, className, urlBase = '' }
   const load = useCallback(() => {
     const gen = ++genRef.current;
     setFailed(false);
+    setSrc(null);
+    setExp(0);
     void intentFor(mediaId)
       .then((r) => {
         if (gen !== genRef.current) return; // stale response — viewer moved on
@@ -32,7 +34,7 @@ export function SecureImage({ mediaId, intentFor, alt, className, urlBase = '' }
   }, [mediaId, intentFor, urlBase]);
   useEffect(() => {
     load();
-    return () => setSrc(null); // drop the capability on unmount
+    return () => { genRef.current += 1; }; // invalidate pending capability fetches on close
   }, [load]);
   // Refresh slightly before the 300s URL expiry instead of a broken image.
   useEffect(() => {
@@ -46,5 +48,5 @@ export function SecureImage({ mediaId, intentFor, alt, className, urlBase = '' }
   if (!src) {
     return <div className={cn('animate-pulse rounded-md bg-muted', className)} aria-label="Loading document" />;
   }
-  return <img src={src} alt={alt} className={cn('rounded-md object-contain', className)} />;
+  return <img src={src} alt={alt} onError={() => setFailed(true)} className={cn('rounded-md object-contain', className)} />;
 }
