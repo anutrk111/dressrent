@@ -1,52 +1,72 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
-import Link from 'next/link';
-import { cancelItem, getMe, getOrder } from '@dressrent/api-client';
+import { useParams, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { cancelItem, getMe, getOrder, submitIdentity, uploadMedia } from '@dressrent/api-client';
 import type { OrderView } from '@dressrent/api-client';
-import { BFF, day, paise } from '../../../lib/session';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Column, DataTable, DateTimeText, MoneyText, PageHeader, StatusBadge, toast } from '@dressrent/ui';
+import { BFF } from '../../../lib/session';
+import { SiteHeader } from '../../../components/site-header';
 
 export default function OrderPage() {
   const { id } = useParams<{ id: string }>();
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const router = useRouter();
+  const fileRef = useRef<HTMLInputElement>(null);
   const [order, setOrder] = useState<OrderView | null>(null);
   const [error, setError] = useState('');
-
-  useEffect(() => { void getMe(BFF, '').then(() => setSignedIn(true)).catch(() => setSignedIn(false)); }, []);
+  const [uploading, setUploading] = useState(false);
+  useEffect(() => { void getMe(BFF, '').catch(() => router.replace(`/login?next=/orders/${id}`)); }, [id, router]);
   const load = useCallback(() => {
-    if (signedIn !== true) { setError('SIGN_IN_REQUIRED'); return; }
     void getOrder(BFF, '', id).then(setOrder).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
-  }, [id, signedIn]);
+  }, [id]);
   useEffect(load, [load]);
 
-  async function cancel(item: string) {
-    setError('');
+  async function uploadId(file: File) {
+    setUploading(true); setError('');
     try {
-      await cancelItem(BFF, '', item);
-      load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'FAILED');
-    }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const mediaId = await uploadMedia(BFF, '', 'IDENTITY', bytes, file.type || 'image/jpeg');
+      await submitIdentity(BFF, '', mediaId, 'CUSTOMER_BOOKING', id);
+      toast.success('Identity submitted for review');
+    } catch (e) { setError(e instanceof Error ? e.message : 'FAILED'); }
+    finally { setUploading(false); if (fileRef.current) fileRef.current.value = ''; }
   }
 
-  if (!order) return <main style={{ padding: 24 }}><p>{error || 'Loading…'}</p></main>;
+  const cols: Column<OrderView['item_details'][number]>[] = [
+    { key: 'id', header: 'Item', cell: (i) => <span className="font-mono text-xs">{i.order_item_id.slice(0, 8)}…</span> },
+    { key: 'state', header: 'State', cell: (i) => <StatusBadge state={i.state} /> },
+    { key: 'dates', header: 'Rental', cell: (i) => <span className="text-xs"><DateTimeText iso={i.rental_start} /> → <DateTimeText iso={i.rental_end} /></span> },
+    { key: 'rent', header: 'Rent', cell: (i) => <MoneyText paise={i.rent_paise} /> },
+    { key: 'dep', header: 'Deposit', cell: (i) => <MoneyText paise={i.deposit_paise} /> },
+    { key: 'act', header: '', cell: (i) => i.state === 'CONFIRMED' ? (
+      <AlertDialogRoot>
+        <AlertDialogTrigger asChild><Button size="sm" variant="secondary">Cancel</Button></AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogTitle>Cancel this item?</AlertDialogTitle>
+          <AlertDialogDescription>Refund (if any) is calculated server-side to your original payment method — the amount shown in your account after processing.</AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel />
+            <AlertDialogAction destructive onClick={() => void cancelItem(BFF, '', i.order_item_id).then(() => { toast.success('Item cancelled'); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}>Cancel item</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialogRoot>
+    ) : null },
+  ];
   return (
-    <main style={{ padding: 24, maxWidth: 640, margin: '0 auto' }}>
-      <p><Link href="/account">← My orders</Link></p>
-      <h1>Order {order.order_ref}</h1>
-      <p>Status: {order.state}</p>
-      <ul style={{ display: 'grid', gap: 12, padding: 0, listStyle: 'none' }}>
-        {order.item_details.map((it) => (
-          <li key={it.order_item_id} style={{ border: '1px solid #ccc', padding: 12 }}>
-            <p>{it.state} · rent {paise(it.rent_paise)} · deposit {paise(it.deposit_paise)}</p>
-            <p>{day(it.rental_start)} → {day(it.rental_end)}</p>
-            {it.state === 'CONFIRMED' ? (
-              <button onClick={() => void cancel(it.order_item_id)}>Cancel this item</button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      {error ? <p role="alert">Error: {error}</p> : null}
-    </main>
+    <>
+      <SiteHeader />
+      <main className="mx-auto max-w-4xl px-4 py-8">
+        <PageHeader title={order ? `Order ${order.order_ref}` : 'Order'} description={order ? `${order.items} item(s) — payment verified server-side` : undefined} actions={order ? <StatusBadge state={order.state} /> : null} />
+        {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
+        <div className="grid gap-6">
+          <DataTable columns={cols} rows={order?.item_details ?? null} loading={order === null && !error} rowKey={(i) => i.order_item_id} empty={{ title: 'No items' }} />
+          <Card><CardHeader><CardTitle className="text-base">Identity verification</CardTitle>
+            <CardDescription>Required before delivery — a photo ID is reviewed by staff. Never emailed or shown publicly.</CardDescription></CardHeader>
+            <CardContent>
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="Upload identity document" onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadId(f); }} />
+              <Button loading={uploading} onClick={() => fileRef.current?.click()}>Upload photo ID</Button>
+            </CardContent></Card>
+        </div>
+      </main>
+    </>
   );
 }
