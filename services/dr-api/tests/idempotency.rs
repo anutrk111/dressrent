@@ -123,3 +123,50 @@ async fn crash_before_effect_blocks_forever_until_stale(pool: sqlx::PgPool) {
         Reserve::InProgress
     ));
 }
+
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn failed_record_rejects_different_payload_and_preserves_original_hash(pool: sqlx::PgPool) {
+    let actor = user(&pool).await;
+    assert!(matches!(reserve(&pool, actor, "hash-check", "original").await, Reserve::Proceed));
+    idempotency::mark_failed(&pool, actor, OP, "hash-check").await.unwrap();
+    // Different body with the same key may never erase/rearm the failed record.
+    assert!(matches!(reserve(&pool, actor, "hash-check", "changed").await, Reserve::Reused));
+    let (status, original): (i32, Vec<u8>) = sqlx::query_as(
+        "SELECT status_code,request_hash FROM idempotency_records
+         WHERE actor_id=$1 AND operation=$2 AND key=$3"
+    ).bind(actor).bind(OP).bind("hash-check").fetch_one(&pool).await.unwrap();
+    assert_eq!(status, -2);
+    assert_eq!(original, b"original");
+    // Explicitly proven rollback can be retried ONCE for that same payload.
+    assert!(matches!(reserve(&pool, actor, "hash-check", "original").await, Reserve::Proceed));
+    let (count, current): (i64, i32) = sqlx::query_as(
+        "SELECT count(*)::bigint, max(status_code) FROM idempotency_records
+         WHERE actor_id=$1 AND operation=$2 AND key=$3"
+    ).bind(actor).bind(OP).bind("hash-check").fetch_one(&pool).await.unwrap();
+    assert_eq!((count, current), (1, 0), "audit row must be rearmed, not deleted");
+    assert!(matches!(reserve(&pool, actor, "hash-check", "original").await, Reserve::InProgress));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn failed_record_concurrent_rearm_only_one_execution(pool: sqlx::PgPool) {
+    let actor = user(&pool).await;
+    assert!(matches!(reserve(&pool, actor, "concurrent-rearm", "body").await, Reserve::Proceed));
+    idempotency::mark_failed(&pool, actor, OP, "concurrent-rearm").await.unwrap();
+    let (a, b) = tokio::join!(
+        reserve(&pool, actor, "concurrent-rearm", "body"),
+        reserve(&pool, actor, "concurrent-rearm", "body")
+    );
+    let results = [a, b];
+    assert_eq!(results.iter().filter(|r| matches!(r, Reserve::Proceed)).count(), 1);
+    assert_eq!(results.iter().filter(|r| matches!(r, Reserve::InProgress)).count(), 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn completed_receipt_is_immutable(pool: sqlx::PgPool) {
+    let actor = user(&pool).await;
+    assert!(matches!(reserve(&pool, actor, "terminal", "body").await, Reserve::Proceed));
+    idempotency::complete(&pool, actor, OP, "terminal", &serde_json::json!({"v":1}), 200).await.unwrap();
+    assert!(idempotency::complete(&pool, actor, OP, "terminal", &serde_json::json!({"v":2}), 200).await.is_err());
+    assert!(matches!(reserve(&pool, actor, "terminal", "body").await, Reserve::Replay(_, 200)));
+}

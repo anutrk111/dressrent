@@ -28,16 +28,23 @@ pub async fn reserve(
     key: &str,
     request_hash: &[u8],
 ) -> Result<Reserve, StoreError> {
-    // A proven-rollback record (-2) must not block a legitimate retry of
-    // the same logical intent — clear it first, then reserve normally.
-    sqlx::query(
-        "DELETE FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=-2",
+    // Re-arm only a verified rollback for the SAME payload. A different
+    // request hash must retain the original record and return Reused.
+    // Atomic UPDATE preserves audit history and admits one concurrent winner.
+    let rearmed = sqlx::query(
+        "UPDATE idempotency_records SET status_code=0,response='\"PENDING\"'::jsonb,created_at=now()
+         WHERE actor_id=$1 AND operation=$2 AND key=$3 AND request_hash=$4 AND status_code=-2",
     )
     .bind(actor)
     .bind(operation)
     .bind(key)
+    .bind(request_hash)
     .execute(pool)
-    .await?;
+    .await?
+    .rows_affected() == 1;
+    if rearmed {
+        return Ok(Reserve::Proceed);
+    }
     let inserted = sqlx::query(
         "INSERT INTO idempotency_records (actor_id,operation,key,request_hash,response,status_code)
          VALUES ($1,$2,$3,$4,$5,0) ON CONFLICT DO NOTHING",
@@ -79,11 +86,17 @@ pub async fn complete(
     response: &Value,
     status_code: i32,
 ) -> Result<(), StoreError> {
-    sqlx::query(
-        "UPDATE idempotency_records SET response=$4,status_code=$5 WHERE actor_id=$1 AND operation=$2 AND key=$3",
+    // A completed or explicitly failed reservation must not be overwritten
+    // by a late worker/reconciler. Never turn a terminal receipt into another.
+    let changed = sqlx::query(
+        "UPDATE idempotency_records SET response=$4,status_code=$5
+         WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code IN (0,-1)",
     )
     .bind(actor).bind(operation).bind(key).bind(response).bind(status_code)
-    .execute(pool).await?;
+    .execute(pool).await?.rows_affected();
+    if changed != 1 {
+        return Err(StoreError::Database(sqlx::Error::RowNotFound));
+    }
     Ok(())
 }
 
@@ -99,10 +112,9 @@ pub async fn release(
     Ok(())
 }
 
-/// Crash-consistency machinery — the probe itself is the tri-state verdict:
-/// `Some(receipt)` = provably COMMITTED; `Ok(None)` = provably NOT_COMMITTED
-/// (the probe only returns None when the post-effect row provably cannot
-/// exist). A MISSING probe is never treated as NOT_COMMITTED.
+/// A pending record's age alone does not prove that its effect stopped.
+/// Reconciliation must independently determine whether the effect committed.
+/// Absence of an audit row cannot safely authorize immediate re-execution.
 pub async fn pending_age_secs(
     pool: &PgPool,
     actor: Uuid,
@@ -116,8 +128,9 @@ pub async fn pending_age_secs(
     Ok(age)
 }
 
-/// Marks a claimed attempt as FAILED_WITH_PROVEN_ROLLBACK — the record stays
-/// for audit, and `reserve()` reclaims the key on the next identical request.
+/// For EXPLICIT reconciliation only, after authoritative evidence proves that
+/// no business side effect committed. A handler returning Err is NOT proof.
+/// Retains the record for audit; `reserve()` rearms only the same request hash.
 pub async fn mark_failed(
     pool: &PgPool,
     actor: Uuid,

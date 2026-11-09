@@ -65,4 +65,4 @@ Status legend: **PASS** = automated db/API/mobile test exercises the workflow (n
 - Live-provider flows (Razorpay/Whatsapp/try-on) — **BLOCKED** without sandbox credentials.
 - O-01..O-13 remain PROPOSED — business decisions pending.
 
-Release gate: **NO-GO** — Phase C evidence incomplete (20 GAP + 1 provider BLOCKED) and external gates open.
+Release gate: **NO-GO** — Phase C evidence incomplete (14 GAP + 1 provider BLOCKED) and external gates open. The numbers reflect documented test mappings; latest PR CI must be executed before independent verification.

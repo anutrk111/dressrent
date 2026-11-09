@@ -90,7 +90,7 @@ async fn jpeg_upload_finalize_download_byte_exact(pool: PgPool) {
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    // 4. download-intent (owner: their own identity doc → media.private.read covered? owner allowed)
+    // 4. Owner must be able to obtain a signed download intent.
     let (s, b, _) = call(
         &app,
         "POST",
@@ -100,18 +100,13 @@ async fn jpeg_upload_finalize_download_byte_exact(pool: PgPool) {
         None,
     )
     .await;
-    // Owner reading their own finalized media is allowed; if permission-scoped
-    // out, assert we never silently succeed either way.
-    if s == StatusCode::OK {
-        let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
-        let get_url = v["url"].as_str().unwrap();
-        let (s, body, ct) = call(&app, "GET", get_url, None, Body::empty(), None).await;
-        assert_eq!(s, StatusCode::OK);
-        assert_eq!(&*body, JPEG, "download must return byte-exact content");
-        assert!(ct.starts_with("image/jpeg"), "content-type: {ct}");
-    } else {
-        assert_eq!(s, StatusCode::FORBIDDEN);
-    }
+    assert_eq!(s, StatusCode::OK, "owner of finalized media must receive download intent");
+    let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
+    let get_url = v["url"].as_str().unwrap();
+    let (s, body, ct) = call(&app, "GET", get_url, None, Body::empty(), None).await;
+    assert_eq!(s, StatusCode::OK, "signed GET must succeed");
+    assert_eq!(&*body, JPEG, "download must return byte-exact content");
+    assert!(ct.starts_with("image/jpeg"), "content-type: {ct}");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

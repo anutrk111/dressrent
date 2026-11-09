@@ -28,8 +28,8 @@ pub fn key<'a>(headers: &'a HeaderMap) -> Key<'a> {
     }
 }
 
-/// Crash-recovery probe: inspects authoritative state and returns the receipt
-/// when the effect provably committed, `None` when it provably didn't.
+/// Optional recovery probe: Some(receipt) is authoritative COMMITTED evidence.
+/// None means no conclusive committed receipt was found, NOT permission to retry.
 pub type Probe = Box<
     dyn for<'a> FnOnce(
             &'a sqlx::PgPool,
@@ -56,9 +56,8 @@ where
     wrap_p(state, actor, operation, headers, body, id, run, None).await
 }
 
-/// Probe: committed iff an audit/decision row exists for the aggregate —
-/// the audit insert lives in the SAME tx as the effect, so its presence is
-/// provable COMMITTED and its absence provable NOT_COMMITTED.
+/// An audit event written in the business transaction proves commit.
+/// Missing audit evidence does NOT prove rollback while work may be in-flight.
 pub fn audit_done(event: &'static str, aggregate: Uuid, receipt: Value) -> Probe {
     Box::new(move |p| {
         Box::pin(async move {
@@ -147,55 +146,12 @@ where
                             });
                             return (StatusCode::OK, Json(receipt)).into_response();
                         }
-                        // NOT_COMMITTED — atomic claim: exactly one reconciler
-                        // may execute; losers stay UNKNOWN.
+                        // No authoritative committed receipt. The original
+                        // worker may still be in-flight after 30 seconds;
+                        // neither age nor absent audit proves rollback.
+                        // Leave PENDING for explicit operator reconciliation.
                         Ok(None) => {
-                            match idempotency::try_claim_pending(&state.pool, actor, operation, key)
-                                .await
-                            {
-                                Ok(true) => match run().await {
-                                    Ok((status, mut v)) => {
-                                        if let Err(e) = idempotency::complete(
-                                            &state.pool,
-                                            actor,
-                                            operation,
-                                            key,
-                                            &v,
-                                            i32::from(status.as_u16()),
-                                        )
-                                        .await
-                                        {
-                                            tracing::warn!(operation, error = %e, "idempotency receipt persistence failed");
-                                            return ApiError::response(
-                                                "IDEMPOTENCY_UNKNOWN",
-                                                StatusCode::SERVICE_UNAVAILABLE,
-                                                id,
-                                            );
-                                        }
-                                        v.as_object_mut().map(|m| {
-                                            m.insert(
-                                                "request_id".into(),
-                                                Value::String(id.0.to_string()),
-                                            )
-                                        });
-                                        return (status, Json(v)).into_response();
-                                    }
-                                    Err(r) => {
-                                        if let Err(e) = idempotency::mark_failed(
-                                            &state.pool,
-                                            actor,
-                                            operation,
-                                            key,
-                                        )
-                                        .await
-                                        {
-                                            tracing::warn!(operation, error = %e, "idempotency mark_failed failed");
-                                        }
-                                        return r;
-                                    }
-                                },
-                                _ => {}
-                            }
+                            tracing::warn!(operation, "stale idempotency outcome remains unknown");
                         }
                         Err(_) => {}
                     }
