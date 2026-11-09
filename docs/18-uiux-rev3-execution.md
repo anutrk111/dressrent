@@ -146,3 +146,12 @@ Gate 4 pending: Expo Android/iOS exports + physical-device validation (BLOCKED �
 - Resource-scoped ops fold path ids into operation string
 - Honest boundary: reservation and effect are separate txs — crash between effect and complete() replays as 409 IN_PROGRESS (full single-tx needs &mut Tx refactor of each effect fn)
 - C-1 stays OPEN: require_permission callers pass None scope — tighten vs document needs business sign-off
+
+## Phase 5 additions
+
+- #58 payment status: owner-scoped GET /checkout-sessions/{id} (state+order_id+payment_state+server_now); /checkout 2.5s polling — no optimistic success
+- #59 C-3 secure media viewer: SecureImage (300s URL refresh/drop) + /identity View dialog; identity.review enforced server-side
+- #60 analytics: PR #34 module cherry-picked; track()/identify() over disabled adapter — PostHog swap is one line; authoritative events backend-only
+
+### Closed contracts
+C-2 idempotency (BFF + 12 mutations) · C-3 private media viewer · C-5 money. C-1 scope-tightening stays OPEN (business sign-off).

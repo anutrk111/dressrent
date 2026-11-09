@@ -4,6 +4,7 @@ import { cssInterop } from 'nativewind';
 import { getCatalog, getMe, myOrders, requestOtp, verifyOtp, type CatalogEntry, type MyOrder } from '@dressrent/api-client';
 import { AppButton, AppText, Card, StatusBadge } from '../components/ui/core';
 import { completeSignIn } from '../lib/authFlow';
+import { track } from '../lib/analyticsClient';
 import { clearToken, getToken, session, subscribe } from '../lib/session';
 
 const Input = cssInterop(TextInput, { className: 'style' });
@@ -20,7 +21,7 @@ export default function Customer() {
   const [orders, setOrders] = useState<MyOrder[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => subscribe(() => { if (!getToken()) { setMe(null); setOrders([]); } }), []);
+  useEffect(() => { track('app_opened'); return subscribe(() => { if (!getToken()) { setMe(null); setOrders([]); } }); }, []);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setError('');
@@ -51,7 +52,7 @@ export default function Customer() {
               ) : (
                 <>
                   <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Verification code" placeholderTextColor="#71717a" keyboardType="number-pad" value={code} onChangeText={setCode} />
-                  <AppButton loading={busy} disabled={!code} onPress={() => void run(async () => { const t = await verifyOtp(API, challenge, code); await completeSignIn(session, t.access_token, (tk) => getMe(API, tk)); await load(); })}>Verify</AppButton>
+                  <AppButton loading={busy} disabled={!code} onPress={() => void run(async () => { const t = await verifyOtp(API, challenge, code); await completeSignIn(session, t.access_token, (tk) => getMe(API, tk)); track('login_completed'); await load(); })}>Verify</AppButton>
                 </>
               )}
             </StyledView>
