@@ -146,3 +146,36 @@ pub async fn try_claim_pending(
     .bind(actor).bind(operation).bind(key).execute(pool).await?.rows_affected();
     Ok(n == 1)
 }
+
+/// Reconciliation surface (P0-02): uncommitted reservations older than
+/// `older_than_secs` — RESERVED/EXECUTING/UNKNOWN records an operator must
+/// reconcile. Never returns request bodies or stored responses (privacy).
+pub struct StaleRecord {
+    pub actor_id: Uuid,
+    pub operation: String,
+    pub key: String,
+    pub status_code: i32,
+    pub age_secs: f64,
+}
+
+pub async fn list_stale(
+    pool: &PgPool,
+    older_than_secs: i64,
+) -> Result<Vec<StaleRecord>, StoreError> {
+    let rows = sqlx::query(
+        "SELECT actor_id,operation,key,status_code,EXTRACT(EPOCH FROM (now()-created_at))::float8 AS age FROM idempotency_records WHERE status_code<=0 AND created_at < now()-(make_interval(secs=>$1)) ORDER BY created_at",
+    )
+    .bind(older_than_secs)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| StaleRecord {
+            actor_id: r.get("actor_id"),
+            operation: r.get("operation"),
+            key: r.get("key"),
+            status_code: r.get("status_code"),
+            age_secs: r.get("age"),
+        })
+        .collect())
+}

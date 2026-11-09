@@ -380,7 +380,11 @@ pub fn router(state: AppState) -> Router {
             get(admin::role_bindings_list),
         )
         .route("/api/v1/admin/roles", get(admin::roles_list))
-        .route("/api/v1/admin/audit-events", get(admin::audit_events_list));
+        .route("/api/v1/admin/audit-events", get(admin::audit_events_list))
+        .route(
+            "/api/v1/admin/idempotency-records",
+            get(admin::idempotency_records_list),
+        );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
     router
@@ -531,6 +535,7 @@ async fn echo(
         admin::role_bindings_list,
         admin::roles_list,
         admin::audit_events_list,
+        admin::idempotency_records_list,
     ),
     components(schemas(
         Health,

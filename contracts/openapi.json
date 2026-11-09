@@ -164,6 +164,20 @@
         }
       }
     },
+    "/api/v1/admin/idempotency-records": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "P0-02: uncommitted idempotency reservations for manual reconciliation —\nstatus metadata only; request bodies/responses are never exposed.",
+        "operationId": "idempotency_records_list",
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/v1/admin/identity-submissions": {
       "get": {
         "tags": [

@@ -62,6 +62,7 @@ const SCOPED_READS: &[&str] = &[
     "/api/v1/admin/role-bindings",
     "/api/v1/admin/roles",
     "/api/v1/admin/audit-events",
+    "/api/v1/admin/idempotency-records",
 ];
 
 #[sqlx::test(migrations = "../../db/migrations")]
