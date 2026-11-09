@@ -17,7 +17,7 @@ import {
   assignTask,
 } from '@dressrent/api-client';
 import type { BookingPolicy, OpsReview, ReconRow } from '@dressrent/api-client';
-import { BFF, day, paise, signOut } from '../lib/session';
+import { BFF, day, paise, signOut } from '../../lib/session';
 
 const TABS = ['Operations', 'Policy', 'Serviceability', 'Slots', 'Finance', 'Dispatch'] as const;
 type Tab = (typeof TABS)[number];

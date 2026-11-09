@@ -1,1 +1,1 @@
-export default { transpilePackages: ['@dressrent/api-client'], experimental: { cpus: 1 } };
+export default { transpilePackages: ['@dressrent/api-client', '@dressrent/ui', '@dressrent/design-tokens'], experimental: { cpus: 1 } };

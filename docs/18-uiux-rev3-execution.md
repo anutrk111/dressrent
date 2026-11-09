@@ -24,12 +24,12 @@ Living tracker for the Revision-3 implementation. One row per deliverable; statu
 
 | Item | Status |
 | --- | --- |
-| packages/design-tokens (+tokens.css) | TODO |
-| packages/ui (Tailwind preset + primitives) | TODO |
-| NativeWind theme adapter + gen script | TODO |
-| docs/design-tokens.md / ui-component-contract.md / ui-style-guide.md | TODO |
-| Admin shell + login proof slice | TODO |
-| jsx-a11y in eslint | TODO |
+| packages/design-tokens (+tokens.css) | DONE |
+| packages/ui (Tailwind v4 @theme + 26 components) | DONE |
+| NativeWind theme adapter + gen script | DONE |
+| docs/design-tokens.md / ui-component-contract.md / ui-style-guide.md | DONE |
+| Admin shell + login + Overview + Ops-reviews proof slices | DONE |
+| jsx-a11y in eslint | DONE |
 
 ## Phase 2 — Admin slices (one PR each, order fixed)
 
