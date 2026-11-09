@@ -25,6 +25,23 @@ export interface paths {
         patch: operations["update_booking_policy"];
         trace?: never;
     };
+    "/api/v1/admin/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview dashboard counts across operational domains. */
+        get: operations["metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ops-reviews": {
         parameters: {
             query?: never;
@@ -1247,6 +1264,22 @@ export interface components {
             /** Format: int64 */
             ttl_secs: number;
         };
+        OpsMetricsResponse: {
+            /** Format: int64 */
+            open_reviews: number;
+            /** Format: int64 */
+            pending_identity_submissions: number;
+            /** Format: int64 */
+            pending_listing_applications: number;
+            /** Format: int64 */
+            pending_partner_applications: number;
+            /** Format: int64 */
+            recon_queue: number;
+            /** Format: uuid */
+            request_id: string;
+            /** Format: int64 */
+            tasks_due_today: number;
+        };
         OrderItemView: {
             /** Format: int64 */
             deposit_paise: number;
@@ -1498,6 +1531,25 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    metrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsMetricsResponse"];
+                };
+            };
+        };
     };
     list_ops_reviews: {
         parameters: {
