@@ -50,7 +50,9 @@ pub async fn reserve(
         return Ok(Reserve::Reused);
     }
     let status: i32 = row.get("status_code");
-    if status == 0 {
+    // 0 = PENDING (effect running or lost), <0 = CLAIMED by a reconciler —
+    // neither may surface as a receipt; >0 is a real stored response.
+    if status <= 0 {
         return Ok(Reserve::InProgress);
     }
     Ok(Reserve::Replay(row.get("response"), status))
@@ -84,51 +86,35 @@ pub async fn release(
     Ok(())
 }
 
-/// Crash-consistency: a PENDING record older than `stale` seconds is either
-/// reconciled against authoritative state or surfaced as UNKNOWN — the key is
-/// never silently auto-released for a possibly-applied effect.
-#[derive(Debug)]
-pub enum PendingOutcome {
-    /// Effect provably committed — return the derived receipt.
-    Resolved(Value),
-    /// Effect provably did NOT commit — key released, safe to retry.
-    Released,
-    /// Cannot prove either way — surface UNKNOWN; never re-execute.
-    Unknown,
-}
-
-/// Bounded reconciler for PENDING reservations. Each operation registers a
-/// probe that inspects authoritative state; `None` → we cannot prove the
-/// effect landed → Unknown (operator reconciles manually).
-pub async fn reconcile_pending<F, Fut>(
+/// Crash-consistency machinery — the probe itself is the tri-state verdict:
+/// `Some(receipt)` = provably COMMITTED; `Ok(None)` = provably NOT_COMMITTED
+/// (the probe only returns None when the post-effect row provably cannot
+/// exist). A MISSING probe is never treated as NOT_COMMITTED.
+pub async fn pending_age_secs(
     pool: &PgPool,
     actor: Uuid,
     operation: &str,
     key: &str,
-    stale_secs: i64,
-    probe: F,
-) -> Result<PendingOutcome, StoreError>
-where
-    F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = Result<Option<Value>, sqlx::Error>>,
-{
+) -> Result<Option<f64>, StoreError> {
     let age: Option<f64> = sqlx::query_scalar(
         "SELECT EXTRACT(EPOCH FROM (now()-created_at)) FROM idempotency_records WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=0",
     )
     .bind(actor).bind(operation).bind(key).fetch_optional(pool).await?;
-    match age {
-        None => Ok(PendingOutcome::Unknown),
-        Some(a) if a < stale_secs as f64 => Ok(PendingOutcome::Unknown), // still fresh — could be in-flight
-        Some(_) => match probe().await? {
-            Some(receipt) => {
-                sqlx::query("UPDATE idempotency_records SET response=$4,status_code=200 WHERE actor_id=$1 AND operation=$2 AND key=$3")
-                    .bind(actor).bind(operation).bind(key).bind(&receipt).execute(pool).await?;
-                Ok(PendingOutcome::Resolved(receipt))
-            }
-            None => {
-                release(pool, actor, operation, key).await?;
-                Ok(PendingOutcome::Released)
-            }
-        },
-    }
+    Ok(age)
+}
+
+/// Atomically converts a stale PENDING into a single claimed attempt
+/// (status_code -1). Exactly one concurrent reconciler can win; losers get
+/// false and must not run the effect.
+pub async fn try_claim_pending(
+    pool: &PgPool,
+    actor: Uuid,
+    operation: &str,
+    key: &str,
+) -> Result<bool, StoreError> {
+    let n = sqlx::query(
+        "UPDATE idempotency_records SET status_code=-1 WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code=0",
+    )
+    .bind(actor).bind(operation).bind(key).execute(pool).await?.rows_affected();
+    Ok(n == 1)
 }

@@ -7,7 +7,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use dr_persistence::idempotency::{self, PendingOutcome, Reserve};
+use dr_persistence::idempotency::{self, Reserve};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -96,34 +96,76 @@ where
             ApiError::response("IDEMPOTENCY_KEY_REUSED", StatusCode::CONFLICT, id)
         }
         Ok(Reserve::InProgress) => {
-            // Crash-consistency: a stale PENDING may mean the effect committed
-            // but the receipt never landed. Probe authoritative state; never
-            // silently re-run when the outcome is uncertain.
-            match idempotency::reconcile_pending(&state.pool, actor, operation, key, 30, || async {
-                match probe {
-                    Some(p) => p(&state.pool).await,
-                    None => Ok(None),
-                }
-            })
-            .await
-            {
-                Ok(PendingOutcome::Resolved(mut v)) => {
+            // Tri-state contract:
+            //   probe Some(receipt) → COMMITTED → persist + replay receipt
+            //   probe Ok(None)      → NOT_COMMITTED → atomic claim → run once
+            //   missing/err probe   → UNKNOWN → preserve reservation + 409
+            let unknown = || {
+                Json(serde_json::json!({
+                    "code": "IDEMPOTENCY_UNKNOWN",
+                    "operation": operation,
+                    "resolution": "manual_reconcile_required"
+                }))
+                .into_response()
+            };
+            let stale =
+                match idempotency::pending_age_secs(&state.pool, actor, operation, key).await {
+                    Ok(Some(a)) => a >= 30.0,
+                    _ => false, // row gone or unreadable → UNKNOWN
+                };
+            if !stale {
+                return (StatusCode::CONFLICT, unknown()).into_response();
+            }
+            let Some(p) = probe else {
+                return (StatusCode::CONFLICT, unknown()).into_response();
+            };
+            match p(&state.pool).await {
+                Ok(Some(receipt)) => {
+                    if let Err(e) =
+                        idempotency::complete(&state.pool, actor, operation, key, &receipt, 200)
+                            .await
+                    {
+                        tracing::warn!(operation, error = %e, "idempotency receipt persist failed");
+                    }
+                    let mut v = receipt;
                     v.as_object_mut()
                         .map(|m| m.insert("request_id".into(), Value::String(id.0.to_string())));
                     (StatusCode::OK, Json(v)).into_response()
                 }
-                Ok(PendingOutcome::Released) => match run().await {
-                    Ok((status, mut v)) => {
-                        v.as_object_mut().map(|m| {
-                            m.insert("request_id".into(), Value::String(id.0.to_string()))
-                        });
-                        (status, Json(v)).into_response()
+                Ok(None) => {
+                    // NOT_COMMITTED → exactly one reconciler may proceed.
+                    match idempotency::try_claim_pending(&state.pool, actor, operation, key).await {
+                        Ok(true) => match run().await {
+                            Ok((status, mut v)) => {
+                                if let Err(e) = idempotency::complete(
+                                    &state.pool,
+                                    actor,
+                                    operation,
+                                    key,
+                                    &v,
+                                    i32::from(status.as_u16()),
+                                )
+                                .await
+                                {
+                                    tracing::warn!(operation, error = %e, "idempotency receipt persist failed");
+                                }
+                                v.as_object_mut().map(|m| {
+                                    m.insert("request_id".into(), Value::String(id.0.to_string()))
+                                });
+                                (status, Json(v)).into_response()
+                            }
+                            // Handler-level error → effect provably never
+                            // committed (its own tx rolled back) → release.
+                            Err(r) => {
+                                let _ =
+                                    idempotency::release(&state.pool, actor, operation, key).await;
+                                r
+                            }
+                        },
+                        _ => (StatusCode::CONFLICT, unknown()).into_response(),
                     }
-                    Err(r) => r,
-                },
-                Ok(PendingOutcome::Unknown) | Err(_) => {
-                    ApiError::response("IDEMPOTENCY_IN_PROGRESS", StatusCode::CONFLICT, id)
                 }
+                Err(_) => (StatusCode::CONFLICT, unknown()).into_response(),
             }
         }
         Ok(Reserve::Replay(v, status)) => {
