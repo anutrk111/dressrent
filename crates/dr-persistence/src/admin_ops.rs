@@ -669,3 +669,81 @@ pub async fn list_orders_admin(
         })
         .collect())
 }
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct PartnerApplicationRow {
+    pub id: Uuid,
+    pub applicant_user_id: Uuid,
+    pub kind: String,
+    pub boutique_name: Option<String>,
+    pub state: String,
+    pub revision: i32,
+    pub decision_reason: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub decided_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Compliance queue: partner registration applications.
+pub async fn list_partner_applications(
+    pool: &PgPool,
+    state: Option<&str>,
+) -> Result<Vec<PartnerApplicationRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,applicant_user_id,type AS kind,boutique_name,state,revision,decision_reason,created_at,decided_at FROM registration_applications WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at LIMIT 200",
+    )
+    .bind(state)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PartnerApplicationRow {
+            id: r.get("id"),
+            applicant_user_id: r.get("applicant_user_id"),
+            kind: r.get("kind"),
+            boutique_name: r.get("boutique_name"),
+            state: r.get("state"),
+            revision: r.get("revision"),
+            decision_reason: r.get("decision_reason"),
+            created_at: r.get("created_at"),
+            decided_at: r.get("decided_at"),
+        })
+        .collect())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct IdentitySubmissionRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub purpose: String,
+    pub revision: i32,
+    pub media_id: Option<Uuid>,
+    pub status: String,
+    pub trigger_order_id: Option<Uuid>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Identity-review queue (media viewed via authenticated viewer only — C3).
+pub async fn list_identity_submissions(
+    pool: &PgPool,
+    status: Option<&str>,
+) -> Result<Vec<IdentitySubmissionRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,user_id,purpose,revision,media_id,status,trigger_order_id,created_at FROM identity_submissions WHERE ($1::text IS NULL OR status=$1) ORDER BY created_at LIMIT 200",
+    )
+    .bind(status)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| IdentitySubmissionRow {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            purpose: r.get("purpose"),
+            revision: r.get("revision"),
+            media_id: r.get("media_id"),
+            status: r.get("status"),
+            trigger_order_id: r.get("trigger_order_id"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}

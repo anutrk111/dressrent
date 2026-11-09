@@ -42,6 +42,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/identity-submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Identity-review queue: submissions pending/approved/rejected. */
+        get: operations["identity_submissions_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/metrics": {
         parameters: {
             query?: never;
@@ -100,6 +117,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["orders_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/partner-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compliance queue: partner registration applications. */
+        get: operations["partner_applications_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1350,6 +1384,27 @@ export interface components {
             order_id?: string | null;
             purpose: string;
         };
+        IdentitySubmissionRow: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            media_id?: string | null;
+            purpose: string;
+            /** Format: int32 */
+            revision: number;
+            status: string;
+            /** Format: uuid */
+            trigger_order_id?: string | null;
+            /** Format: uuid */
+            user_id: string;
+        };
+        IdentitySubmissionsResponse: {
+            /** Format: uuid */
+            request_id: string;
+            submissions: components["schemas"]["IdentitySubmissionRow"][];
+        };
         InspectionRequest: {
             deductions: components["schemas"]["DeductionInput"][];
             evidence: string[];
@@ -1477,6 +1532,27 @@ export interface components {
             /** Format: int32 */
             limit: number;
             next_cursor?: string | null;
+        };
+        PartnerApplicationRow: {
+            /** Format: uuid */
+            applicant_user_id: string;
+            boutique_name?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            decision_reason?: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: int32 */
+            revision: number;
+            state: string;
+        };
+        PartnerApplicationsResponse: {
+            applications: components["schemas"]["PartnerApplicationRow"][];
+            /** Format: uuid */
+            request_id: string;
         };
         PaymentOrderResponse: {
             /** Format: int64 */
@@ -1826,6 +1902,25 @@ export interface operations {
             };
         };
     };
+    identity_submissions_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentitySubmissionsResponse"];
+                };
+            };
+        };
+    };
     metrics: {
         parameters: {
             query?: never;
@@ -1880,6 +1975,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrdersResponse"];
+                };
+            };
+        };
+    };
+    partner_applications_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerApplicationsResponse"];
                 };
             };
         };

@@ -323,6 +323,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/settlements", get(admin::settlements_list))
         .route("/api/v1/admin/orders", get(admin::orders_list))
         .route(
+            "/api/v1/admin/partner-applications",
+            get(admin::partner_applications_list),
+        )
+        .route(
+            "/api/v1/admin/identity-submissions",
+            get(admin::identity_submissions_list),
+        )
+        .route(
             "/api/v1/admin/ops-reviews/{id}/resolve",
             post(admin::resolve_ops_review),
         );
@@ -451,6 +459,8 @@ async fn echo(
         admin::payouts,
         admin::settlements_list,
         admin::orders_list,
+        admin::partner_applications_list,
+        admin::identity_submissions_list,
     ),
     components(schemas(
         Health,
@@ -480,6 +490,8 @@ async fn echo(
         admin::PayoutsResponse,
         admin::SettlementsResponse,
         admin::OrdersResponse,
+        admin::PartnerApplicationsResponse,
+        admin::IdentitySubmissionsResponse,
         boutiques::MemberGrant,
         boutiques::MemberResponse,
         catalog::RegistrationRequest,

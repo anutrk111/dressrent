@@ -205,3 +205,12 @@ export const listRefunds = (b: string, t: string, state?: string) => req<{ refun
 export const listPayouts = (b: string, t: string, state?: string) => req<{ payouts: PayoutItem[] }>(b, 'GET', `/api/v1/admin/payouts${state ? `?state=${state}` : ''}`, t);
 export const listSettlements = (b: string, t: string, state?: string) => req<{ settlements: SettlementItem[] }>(b, 'GET', `/api/v1/admin/settlements${state ? `?state=${state}` : ''}`, t);
 export const listAdminOrders = (b: string, t: string, state?: string) => req<{ orders: AdminOrder[] }>(b, 'GET', `/api/v1/admin/orders${state ? `?state=${state}` : ''}`, t);
+
+export interface PartnerApplication { id: string; applicant_user_id: string; kind: string; boutique_name: string | null; state: string; revision: number; decision_reason: string | null; created_at: string; decided_at: string | null }
+export interface IdentitySubmission { id: string; user_id: string; purpose: string; revision: number; media_id: string | null; status: string; trigger_order_id: string | null; created_at: string }
+export const listPartnerApplications = (b: string, t: string, state?: string) => req<{ applications: PartnerApplication[] }>(b, 'GET', `/api/v1/admin/partner-applications${state ? `?state=${state}` : ''}`, t);
+export const listIdentitySubmissions = (b: string, t: string, status?: string) => req<{ submissions: IdentitySubmission[] }>(b, 'GET', `/api/v1/admin/identity-submissions${status ? `?status=${status}` : ''}`, t);
+export const decidePartnerApplication = (b: string, t: string, id: string, decision: string, reason?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/partner-applications/${id}/decisions`, t, { decision, ...(reason ? { reason } : {}) });
+export const decideIdentity = (b: string, t: string, id: string, decision: string, reason?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/identity-submissions/${id}/decisions`, t, { decision, ...(reason ? { reason } : {}) });
