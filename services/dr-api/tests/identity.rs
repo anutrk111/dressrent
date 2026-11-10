@@ -668,7 +668,14 @@ async fn p0_03_concurrent_correct_pin_single_session(pool: PgPool) {
 }
 
 async fn full_login(app: &axum::Router, mobile: &str) -> (String, String) {
-    let (_, c) = call(app, "POST", "/api/v1/auth/otp/request", None, &json!({"mobile":mobile}).to_string()).await;
+    let (_, c) = call(
+        app,
+        "POST",
+        "/api/v1/auth/otp/request",
+        None,
+        &json!({"mobile":mobile}).to_string(),
+    )
+    .await;
     let (s, t) = call(
         app,
         "POST",
@@ -678,7 +685,10 @@ async fn full_login(app: &axum::Router, mobile: &str) -> (String, String) {
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    (t["access_token"].as_str().unwrap().to_owned(), t["refresh_token"].as_str().unwrap().to_owned())
+    (
+        t["access_token"].as_str().unwrap().to_owned(),
+        t["refresh_token"].as_str().unwrap().to_owned(),
+    )
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -695,16 +705,40 @@ async fn p0_04_suspended_user_loses_access_and_refresh_immediately(pool: PgPool)
     let (s, _) = call(&app, "GET", "/api/v1/me", Some(&access), "").await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     // Refresh cannot extend the session, and the family is revoked.
-    let (s, _) = call(&app, "POST", "/api/v1/auth/refresh", None, &json!({"refresh_token": refresh}).to_string()).await;
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/refresh",
+        None,
+        &json!({"refresh_token": refresh}).to_string(),
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let live: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE revoked_at IS NULL AND user_id=(SELECT id FROM users WHERE mobile='+919898000021')")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(live, 0, "all sessions of a suspended user are revoked on refresh attempt");
+    assert_eq!(
+        live, 0,
+        "all sessions of a suspended user are revoked on refresh attempt"
+    );
     // New login for a suspended user is refused.
-    let (_, c) = call(&app, "POST", "/api/v1/auth/otp/request", None, r#"{"mobile":"+919898000021"}"#).await;
-    let (s, _) = call(&app, "POST", "/api/v1/auth/otp/verify", None, &json!({"challenge_id": c["challenge_id"], "code": "123456"}).to_string()).await;
+    let (_, c) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/otp/request",
+        None,
+        r#"{"mobile":"+919898000021"}"#,
+    )
+    .await;
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/otp/verify",
+        None,
+        &json!({"challenge_id": c["challenge_id"], "code": "123456"}).to_string(),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
@@ -715,11 +749,32 @@ async fn p0_04_logout_invalidates_refresh_and_account_switch_is_isolated(pool: P
     let (a2, _) = full_login(&app, "+919898000023").await;
     let (_, me1) = call(&app, "GET", "/api/v1/me", Some(&a1), "").await;
     let (_, me2) = call(&app, "GET", "/api/v1/me", Some(&a2), "").await;
-    assert_ne!(me1["mobile"], me2["mobile"], "each token resolves only to its own account");
-    let (s, _) = call(&app, "POST", "/api/v1/auth/logout", None, &json!({"refresh_token": r1}).to_string()).await;
+    assert_ne!(
+        me1["mobile"], me2["mobile"],
+        "each token resolves only to its own account"
+    );
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/logout",
+        None,
+        &json!({"refresh_token": r1}).to_string(),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
-    let (s, _) = call(&app, "POST", "/api/v1/auth/refresh", None, &json!({"refresh_token": r1}).to_string()).await;
-    assert_eq!(s, StatusCode::UNAUTHORIZED, "refresh after logout must fail");
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/refresh",
+        None,
+        &json!({"refresh_token": r1}).to_string(),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::UNAUTHORIZED,
+        "refresh after logout must fail"
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -727,10 +782,24 @@ async fn p0_04_forged_and_modified_tokens_rejected(pool: PgPool) {
     let app = app(&pool);
     let (access, _) = full_login(&app, "+919898000024").await;
     let (payload, sig) = access.split_once('.').unwrap();
-    let (s, _) = call(&app, "GET", "/api/v1/me", Some(&format!("{payload}.{sig}x")), "").await;
+    let (s, _) = call(
+        &app,
+        "GET",
+        "/api/v1/me",
+        Some(&format!("{payload}.{sig}x")),
+        "",
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED, "modified signature");
     let other = payload.replacen(&payload[..4], "AAAA", 1);
-    let (s, _) = call(&app, "GET", "/api/v1/me", Some(&format!("{other}.{sig}")), "").await;
+    let (s, _) = call(
+        &app,
+        "GET",
+        "/api/v1/me",
+        Some(&format!("{other}.{sig}")),
+        "",
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED, "modified payload");
     let (s, _) = call(&app, "GET", "/api/v1/me", Some("not.a.token"), "").await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);

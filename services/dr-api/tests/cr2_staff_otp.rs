@@ -417,3 +417,134 @@ async fn cr2_delivery_state_tracked_and_retired_on_failure(pool: PgPool) {
         "failed delivery retires the challenge for reissue"
     );
 }
+
+mod p0_05 {
+    use super::*;
+    use crate::common::*;
+    use dr_persistence::ops::{self, OpsError};
+
+    async fn staffed_delivery(
+        pool: &sqlx::PgPool,
+    ) -> (uuid::Uuid, uuid::Uuid, uuid::Uuid, uuid::Uuid) {
+        let (unit, item) = custody_fixture(pool, "STAFF_IN_TRANSIT").await;
+        let staff = user(pool).await;
+        let task = ops::assign_task(pool, staff, "DELIVERY", Some(item), Some(unit), None, staff)
+            .await
+            .unwrap();
+        let customer: uuid::Uuid = sqlx::query_scalar(
+            "SELECT o.user_id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=$1",
+        )
+        .bind(item)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        (task, staff, item, customer)
+    }
+
+    async fn issue(
+        pool: &sqlx::PgPool,
+        task: uuid::Uuid,
+        staff: uuid::Uuid,
+    ) -> Result<(), OpsError> {
+        ops::request_transfer_otp(
+            pool,
+            task,
+            staff,
+            "CUSTOMER",
+            "123456",
+            300,
+            b"test-signing-key-32-bytes-padded!!",
+        )
+        .await
+        .map(|_| ())
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn eligible_customer_gets_otp(pool: sqlx::PgPool) {
+        let (task, staff, _, _) = staffed_delivery(&pool).await;
+        issue(&pool, task, staff)
+            .await
+            .expect("fully eligible order");
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn unapproved_identity_blocks_handover(pool: sqlx::PgPool) {
+        let (task, staff, _, customer) = staffed_delivery(&pool).await;
+        sqlx::query("DELETE FROM customer_verification WHERE user_id=$1")
+            .bind(customer)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            issue(&pool, task, staff).await,
+            Err(OpsError::IdentityRequired)
+        ));
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn rejected_or_pending_identity_blocks_handover(pool: sqlx::PgPool) {
+        let (task, staff, _, customer) = staffed_delivery(&pool).await;
+        for status in ["REJECTED", "PENDING_REVIEW"] {
+            sqlx::query("UPDATE identity_submissions SET status=$2 WHERE user_id=$1")
+                .bind(customer)
+                .bind(status)
+                .execute(&pool)
+                .await
+                .unwrap();
+            assert!(
+                matches!(
+                    issue(&pool, task, staff).await,
+                    Err(OpsError::IdentityRequired)
+                ),
+                "{status}"
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn revoked_verification_blocks_completion_even_with_issued_otp(pool: sqlx::PgPool) {
+        let (task, staff, _, customer) = staffed_delivery(&pool).await;
+        let (challenge, _, _, _) = ops::request_transfer_otp(
+            &pool,
+            task,
+            staff,
+            "CUSTOMER",
+            "123456",
+            300,
+            b"test-signing-key-32-bytes-padded!!",
+        )
+        .await
+        .unwrap();
+        // Verification revoked AFTER issuance — completion rechecks in-tx.
+        sqlx::query("DELETE FROM customer_verification WHERE user_id=$1")
+            .bind(customer)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let r = ops::complete_task(
+            &pool,
+            task,
+            staff,
+            "CUSTOMER",
+            Some((challenge, "123456")),
+            b"test-signing-key-32-bytes-padded!!",
+        )
+        .await;
+        assert!(matches!(r, Err(OpsError::IdentityRequired)), "{r:?}");
+        let custody: String = sqlx::query_scalar("SELECT custody FROM garment_units WHERE id=(SELECT unit_id FROM staff_tasks WHERE id=$1)").bind(task).fetch_one(&pool).await.unwrap();
+        assert_eq!(
+            custody, "STAFF_IN_TRANSIT",
+            "garment must not enter CUSTOMER custody"
+        );
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn unverified_payment_blocks_handover(pool: sqlx::PgPool) {
+        let (task, staff, item, _) = staffed_delivery(&pool).await;
+        sqlx::query("UPDATE payments SET verified_by=NULL WHERE order_id=(SELECT order_id FROM order_items WHERE id=$1)").bind(item).execute(&pool).await.unwrap();
+        assert!(matches!(
+            issue(&pool, task, staff).await,
+            Err(OpsError::InvalidState)
+        ));
+    }
+}

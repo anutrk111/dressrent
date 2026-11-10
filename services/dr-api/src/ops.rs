@@ -24,6 +24,7 @@ fn map(e: OpsError, id: RequestId) -> Response {
         OpsError::Forbidden => err("FORBIDDEN", StatusCode::FORBIDDEN, id),
         OpsError::InvalidTransition => err("INVALID_TRANSITION", StatusCode::CONFLICT, id),
         OpsError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
+        OpsError::IdentityRequired => err("CUSTOMER_IDENTITY_REQUIRED", StatusCode::CONFLICT, id),
         OpsError::OtpRequired => err("OTP_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id),
         OpsError::OtpInvalid => err("OTP_INVALID", StatusCode::UNPROCESSABLE_ENTITY, id),
         OpsError::OtpLocked => err("OTP_LOCKED", StatusCode::TOO_MANY_REQUESTS, id),
