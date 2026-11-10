@@ -12,7 +12,7 @@ const mem = () => {
   };
   return { m, store };
 };
-const tok = (exp: number) => `h.${btoa(JSON.stringify({ exp })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}.s`;
+const tok = (exp: number) => `${btoa(JSON.stringify({ exp })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}.s`;
 const NOW = 1_800_000_000;
 const asSession = (s: SessionStore): SessionLike => s;
 

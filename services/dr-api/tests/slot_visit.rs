@@ -119,8 +119,12 @@ async fn at_07_owner_held_stock_bookable(pool: sqlx::PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let s = checkout_for(&pool, who, &[item(u, &dt("2026-11-08"), &dt("2026-11-10"), None, None)])
-        .await;
+    let s = checkout_for(
+        &pool,
+        who,
+        &[item(u, &dt("2026-11-08"), &dt("2026-11-10"), None, None)],
+    )
+    .await;
     assert!(s.is_ok(), "owner-held unit must be bookable: {s:?}");
     let (occ, custody): (i64, String) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM unit_occupancy WHERE unit_id=$1 AND state IN ('HELD','CONFIRMED')), (SELECT custody FROM garment_units WHERE id=$1)",
@@ -130,5 +134,8 @@ async fn at_07_owner_held_stock_bookable(pool: sqlx::PgPool) {
     .await
     .unwrap();
     assert_eq!(occ, 1, "occupancy reserved");
-    assert_eq!(custody, "OWNER", "physical custody stays with owner until collection");
+    assert_eq!(
+        custody, "OWNER",
+        "physical custody stays with owner until collection"
+    );
 }

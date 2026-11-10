@@ -115,7 +115,10 @@ async fn at_20_approved_identity_writes_reusable_verification(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(approved, "approval must write the reusable verification record");
+    assert!(
+        approved,
+        "approval must write the reusable verification record"
+    );
     // Replay protection: deciding the same submission twice → NotFound.
     let err = order_ops::decide_customer_identity(&pool, sub, reviewer, "APPROVED")
         .await

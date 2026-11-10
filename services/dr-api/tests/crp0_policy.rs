@@ -372,7 +372,6 @@ async fn crp0_hold_duration_from_policy(pool: PgPool) {
     assert!((90.0..=120.0).contains(&secs(s2).await));
 }
 
-
 /// AT-34: a later Admin policy/terms update cannot alter a customer's
 /// already captured booking or the quote snapshot on which it was accepted.
 /// This tests actual PostgreSQL state, not merely a version number in the UI.
@@ -384,22 +383,34 @@ async fn at_34_confirmed_booking_price_and_policy_snapshot_are_immutable(pool: P
         &pool,
         who,
         &[item(u, &dt("2026-11-10"), &dt("2026-11-12"), None, None)],
-    ).await;
-    checkout::process_capture(&pool, &evidence(session, amount)).await.unwrap();
+    )
+    .await;
+    checkout::process_capture(&pool, &evidence(session, amount))
+        .await
+        .unwrap();
 
     let quote: Uuid = sqlx::query_scalar("SELECT quote_id FROM checkout_sessions WHERE id=$1")
-        .bind(session).fetch_one(&pool).await.unwrap();
+        .bind(session)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     let (before_items, before_rent, before_deposit): (serde_json::Value, i64, i64) =
         sqlx::query_as("SELECT items,total_rent_paise,total_deposit_paise FROM quotes WHERE id=$1")
-            .bind(quote).fetch_one(&pool).await.unwrap();
+            .bind(quote)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let booked: (i32, i64, i64) =
         sqlx::query_as("SELECT term_revision,rent_paise,deposit_paise FROM order_items LIMIT 1")
-            .fetch_one(&pool).await.unwrap();
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(before_items[0]["policy_revision"], 1);
 
-    sqlx::query(
-        "UPDATE booking_policy SET revision=revision+1,hold_secs=1200,horizon_days=45"
-    ).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE booking_policy SET revision=revision+1,hold_secs=1200,horizon_days=45")
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO listing_terms (listing_id,revision,rent_paise,deposit_paise,owner_share_bps,agreement_id)
          SELECT t.listing_id,2,99999,88888,t.owner_share_bps,t.agreement_id
@@ -409,21 +420,46 @@ async fn at_34_confirmed_booking_price_and_policy_snapshot_are_immutable(pool: P
 
     let (after_items, after_rent, after_deposit): (serde_json::Value, i64, i64) =
         sqlx::query_as("SELECT items,total_rent_paise,total_deposit_paise FROM quotes WHERE id=$1")
-            .bind(quote).fetch_one(&pool).await.unwrap();
+            .bind(quote)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let booked_after: (i32, i64, i64) =
         sqlx::query_as("SELECT term_revision,rent_paise,deposit_paise FROM order_items LIMIT 1")
-            .fetch_one(&pool).await.unwrap();
+            .fetch_one(&pool)
+            .await
+            .unwrap();
 
-    assert_eq!(before_items, after_items, "accepted quote snapshot may not change");
+    assert_eq!(
+        before_items, after_items,
+        "accepted quote snapshot may not change"
+    );
     assert_eq!((before_rent, before_deposit), (after_rent, after_deposit));
-    assert_eq!(booked, booked_after, "booked amounts/revision may not be repriced");
+    assert_eq!(
+        booked, booked_after,
+        "booked amounts/revision may not be repriced"
+    );
     // New quote for another available unit uses the NEW policy revision.
     let other = unit(&pool).await;
     let fresh = checkout::create_quote(
-        &pool, who, &[item(other, &dt("2026-11-10"), &dt("2026-11-12"), None, None)]
-    ).await.unwrap();
+        &pool,
+        who,
+        &[item(
+            other,
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
+            None,
+            None,
+        )],
+    )
+    .await
+    .unwrap();
     let revision: i32 = sqlx::query_scalar(
-        "SELECT (items->0->>'policy_revision')::integer FROM quotes WHERE id=$1"
-    ).bind(fresh).fetch_one(&pool).await.unwrap();
+        "SELECT (items->0->>'policy_revision')::integer FROM quotes WHERE id=$1",
+    )
+    .bind(fresh)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(revision, 2);
 }

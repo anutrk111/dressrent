@@ -92,8 +92,14 @@ pub async fn complete(
         "UPDATE idempotency_records SET response=$4,status_code=$5
          WHERE actor_id=$1 AND operation=$2 AND key=$3 AND status_code IN (0,-1)",
     )
-    .bind(actor).bind(operation).bind(key).bind(response).bind(status_code)
-    .execute(pool).await?.rows_affected();
+    .bind(actor)
+    .bind(operation)
+    .bind(key)
+    .bind(response)
+    .bind(status_code)
+    .execute(pool)
+    .await?
+    .rows_affected();
     if changed != 1 {
         return Err(StoreError::Database(sqlx::Error::RowNotFound));
     }

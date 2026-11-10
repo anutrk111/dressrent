@@ -396,7 +396,11 @@ async fn at_33_damage_plus_late_settlement_debit(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(row, (4500, 12000, 12000), "damage+late debit without touching owner share");
+    assert_eq!(
+        row,
+        (4500, 12000, 12000),
+        "damage+late debit without touching owner share"
+    );
     let fee: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(credit_paise),0)::bigint FROM ledger_entries WHERE account_key='CANCELLATION_FEE'",
     )
@@ -438,7 +442,13 @@ async fn at_39_lost_clothing_liability_capped_at_deposit(pool: PgPool) {
         &json!({"outcome":"NOT_RETURNED","evidence":[],"deductions":[{"component":"NON_RETURN","paise":15000}]}).to_string(),
     )
     .await;
-    assert!(matches!(status, StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY), "deduction above deposit must be capped, got {status}");
+    assert!(
+        matches!(
+            status,
+            StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY
+        ),
+        "deduction above deposit must be capped, got {status}"
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

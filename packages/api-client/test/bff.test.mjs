@@ -13,7 +13,7 @@ import {
 const API = 'http://api.test';
 const NOW = Math.floor(Date.now() / 1000);
 const tok = (exp) =>
-  `h.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.s`;
+  `${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.s`;
 
 // Fetch stub: handlers keyed on "METHOD /path".
 const stubFetch = (handlers, log = []) => async (url, init = {}) => {
@@ -28,7 +28,7 @@ const stubFetch = (handlers, log = []) => async (url, init = {}) => {
 test('decodeExp: valid/expired/invalid', () => {
   assert.equal(decodeExp(tok(NOW + 100)), NOW + 100);
   assert.equal(decodeExp('garbage'), null);
-  assert.equal(decodeExp(`h.${Buffer.from('{"exp":"x"}').toString('base64url')}.s`), null);
+  assert.equal(decodeExp(`${Buffer.from('{"exp":"x"}').toString('base64url')}.s`), null);
 });
 
 test('login: server-side OTP exchange sets cookies, never returns tokens', async () => {
@@ -41,9 +41,9 @@ test('login: server-side OTP exchange sets cookies, never returns tokens', async
   assert.equal(r.status, 200);
   assert.equal(r.cookies.length, 2);
   const session = r.cookies.find((c) => c.name === 'dr_session');
-  assert.ok(session.value.startsWith('h.'));
+  assert.equal(session.value.split('.').length, 2, 'real backend token shape');
   assert.ok(session.maxAge > 0 && session.maxAge <= 900); // cookie never outlives token
-  assert.equal(JSON.stringify(r.body).includes('h.'), false); // no token in body
+  assert.equal(JSON.stringify(r.body).includes(session.value), false); // no token in body
   assert.equal(log[0].key, 'POST /api/v1/auth/otp/verify');   // exchange ran server-side
 });
 

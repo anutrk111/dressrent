@@ -72,8 +72,11 @@ function b64urlDecode(input: string): string | null {
 export function decodeExp(token: string): number | null {
   try {
     const parts = token.split('.');
-    if (parts.length !== 3 || parts[1].length === 0) return null;
-    const raw = b64urlDecode(parts[1]);
+    // Backend access tokens are `payload.signature` (two segments, HMAC) —
+    // see services/dr-api/src/token.rs. Parsing here is an expiry pre-check
+    // only; the backend verifies the signature on every request.
+    if (parts.length !== 2 || parts[0].length === 0 || parts[1].length === 0) return null;
+    const raw = b64urlDecode(parts[0]);
     if (raw === null) return null;
     const json: unknown = JSON.parse(raw);
     if (typeof json !== 'object' || json === null) return null;

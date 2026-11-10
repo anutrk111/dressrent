@@ -36,12 +36,19 @@ pub async fn request_otp(
     mobile: &str,
     code: &str,
 ) -> Result<Challenge, IdentityError> {
+    // Serialize per-mobile so concurrent requests cannot all pass the count
+    // check before any of them inserts (flooding bypass).
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("otp-request:{mobile}"))
+        .execute(&mut *tx)
+        .await?;
     let recent: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM otp_challenges WHERE subject_mobile=$1 AND purpose='LOGIN' AND created_at>now()-make_interval(secs=>$2)",
     )
     .bind(mobile)
     .bind(OTP_REQUEST_WINDOW_SECS)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
     if recent >= OTP_REQUEST_LIMIT {
         return Err(IdentityError::RateLimited);
@@ -53,8 +60,9 @@ pub async fn request_otp(
     .bind(mobile)
     .bind(&code_hash[..])
     .bind(OTP_TTL_SECS)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(Challenge {
         id: row.get("id"),
         expires_at: row.get("expires_at"),
@@ -68,31 +76,31 @@ pub async fn verify_otp(
     challenge_id: Uuid,
     code: &str,
 ) -> Result<(), IdentityError> {
-    let mut tx = pool.begin().await?;
+    // Each guess is ONE autocommitted statement: the attempt increment is
+    // durable even when the code is wrong (a rolled-back tx would reset it),
+    // and the cap lives in the WHERE so concurrent guessers can never exceed
+    // max_attempts in total.
     let attempted = sqlx::query(
-        "UPDATE otp_challenges SET attempt_count=attempt_count+1 WHERE id=$1 AND consumed_at IS NULL AND expires_at>now() RETURNING code_hash,attempt_count,max_attempts",
+        "UPDATE otp_challenges SET attempt_count=attempt_count+1 WHERE id=$1 AND consumed_at IS NULL AND expires_at>now() AND attempt_count<max_attempts RETURNING code_hash",
     )
     .bind(challenge_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(pool)
     .await?;
     let Some(row) = attempted else {
         return Err(IdentityError::OtpInvalid);
     };
-    if row.get::<i32, _>("attempt_count") > row.get::<i32, _>("max_attempts") {
-        return Err(IdentityError::OtpInvalid);
-    }
     let stored: Vec<u8> = row.get("code_hash");
-    if stored != crypto::sha256(code.as_bytes()).to_vec() {
+    let given = crypto::sha256(code.as_bytes());
+    if !crypto::ct_eq(&stored, &given) {
         return Err(IdentityError::OtpInvalid);
     }
     let consumed = sqlx::query(
-        "UPDATE otp_challenges SET consumed_at=now() WHERE id=$1 AND consumed_at IS NULL",
+        "UPDATE otp_challenges SET consumed_at=now() WHERE id=$1 AND consumed_at IS NULL AND expires_at>now()",
     )
     .bind(challenge_id)
-    .execute(&mut *tx)
+    .execute(pool)
     .await?
     .rows_affected();
-    tx.commit().await?;
     match consumed {
         1 => Ok(()),
         _ => Err(IdentityError::OtpConsumed),

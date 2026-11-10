@@ -100,7 +100,11 @@ async fn jpeg_upload_finalize_download_byte_exact(pool: PgPool) {
         None,
     )
     .await;
-    assert_eq!(s, StatusCode::OK, "owner of finalized media must receive download intent");
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "owner of finalized media must receive download intent"
+    );
     let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
     let get_url = v["url"].as_str().unwrap();
     let (s, body, ct) = call(&app, "GET", get_url, None, Body::empty(), None).await;
