@@ -351,7 +351,15 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/admin/offers", get(admin::offers_list))
         .route("/api/v1/admin/listings", get(admin::listings_list))
-        .route("/api/v1/admin/units", get(admin::units_list))
+        .route(
+            "/api/v1/admin/units",
+            get(admin::units_list).post(admin::create_unit),
+        )
+        .route(
+            "/api/v1/admin/units/{id}",
+            get(admin::unit_detail).patch(admin::update_unit),
+        )
+        .route("/api/v1/admin/variants", post(admin::create_variant))
         .route("/api/v1/admin/cities", get(admin::cities_list))
         .route("/api/v1/admin/pincodes", get(admin::pincodes_list))
         .route(

@@ -1545,3 +1545,198 @@ pub async fn list_audit_events(
         })
         .collect())
 }
+
+/// Inventory: create a size variant under a listing.
+pub async fn create_variant(
+    pool: &PgPool,
+    listing: Uuid,
+    size_label: &str,
+    measurements: serde_json::Value,
+    actor: Uuid,
+) -> Result<Uuid, AdminError> {
+    let listed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM listings WHERE id=$1)")
+        .bind(listing)
+        .fetch_one(pool)
+        .await?;
+    if !listed {
+        return Err(AdminError::NotFound);
+    }
+    let id: Uuid = match sqlx::query_scalar(
+        "INSERT INTO variants (listing_id,size_label,measurements) VALUES ($1,$2,$3) RETURNING id",
+    )
+    .bind(listing)
+    .bind(size_label)
+    .bind(&measurements)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(id) => id,
+        Err(e)
+            if e.as_database_error()
+                .is_some_and(|d| d.is_unique_violation()) =>
+        {
+            return Err(AdminError::InvalidState);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.variant.create',$2,$3)")
+        .bind(actor)
+        .bind(id)
+        .bind(serde_json::json!({"listing_id":listing,"size_label":size_label}))
+        .execute(pool)
+        .await?;
+    Ok(id)
+}
+
+/// Inventory: admit a physical garment unit under a variant.
+pub async fn create_unit(
+    pool: &PgPool,
+    variant: Uuid,
+    serial: &str,
+    actor: Uuid,
+) -> Result<Uuid, AdminError> {
+    let listed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM variants WHERE id=$1)")
+        .bind(variant)
+        .fetch_one(pool)
+        .await?;
+    if !listed {
+        return Err(AdminError::NotFound);
+    }
+    let id: Uuid = match sqlx::query_scalar(
+        "INSERT INTO garment_units (variant_id,serial) VALUES ($1,$2) RETURNING id",
+    )
+    .bind(variant)
+    .bind(serial)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(id) => id,
+        Err(e)
+            if e.as_database_error()
+                .is_some_and(|d| d.is_unique_violation()) =>
+        {
+            return Err(AdminError::InvalidState);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.unit.create',$2,$3)")
+        .bind(actor)
+        .bind(id)
+        .bind(serde_json::json!({"variant_id":variant,"serial":serial}))
+        .execute(pool)
+        .await?;
+    Ok(id)
+}
+
+const UNIT_READINESS: &[&str] = &[
+    "AWAITING_COLLECTION",
+    "CLEANING",
+    "READY",
+    "IN_USE",
+    "INSPECTION",
+    "REPAIR",
+    "RETIRED",
+];
+const UNIT_CUSTODY: &[&str] = &[
+    "OWNER",
+    "COMPANY",
+    "CLEANER",
+    "STAFF_IN_TRANSIT",
+    "CUSTOMER",
+];
+
+/// Inventory: admin readiness/custody override — allowlisted values only.
+pub async fn update_unit(
+    pool: &PgPool,
+    unit: Uuid,
+    readiness: Option<&str>,
+    custody: Option<&str>,
+    actor: Uuid,
+) -> Result<(), AdminError> {
+    if let Some(r) = readiness
+        && !UNIT_READINESS.contains(&r)
+    {
+        return Err(AdminError::InvalidState);
+    }
+    if let Some(c) = custody
+        && !UNIT_CUSTODY.contains(&c)
+    {
+        return Err(AdminError::InvalidState);
+    }
+    let changed = sqlx::query(
+        "UPDATE garment_units SET readiness=COALESCE($2,readiness),custody=COALESCE($3,custody) WHERE id=$1",
+    )
+    .bind(unit)
+    .bind(readiness)
+    .bind(custody)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(AdminError::NotFound);
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.unit.override',$2,$3)")
+        .bind(actor)
+        .bind(unit)
+        .bind(serde_json::json!({"readiness":readiness,"custody":custody}))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct UnitOccupancyRow {
+    pub kind: String,
+    pub state: String,
+    pub occupied_range: String,
+    pub holder_type: String,
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct UnitDetail {
+    pub id: Uuid,
+    pub variant_id: Uuid,
+    pub listing_id: Uuid,
+    pub serial: String,
+    pub custody: String,
+    pub readiness: String,
+    pub condition_revision: i32,
+    pub occupancy: Vec<UnitOccupancyRow>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Inventory: one unit with its variant/listing and active occupancy.
+pub async fn get_unit_detail(pool: &PgPool, unit: Uuid) -> Result<Option<UnitDetail>, AdminError> {
+    let row = sqlx::query(
+        "SELECT u.id,u.variant_id,u.serial,u.custody,u.readiness,u.condition_revision,u.created_at,v.listing_id FROM garment_units u JOIN variants v ON v.id=u.variant_id WHERE u.id=$1",
+    )
+    .bind(unit)
+    .fetch_optional(pool)
+    .await?;
+    let Some(r) = row else { return Ok(None) };
+    let occupancy = sqlx::query(
+        "SELECT kind,state,occupied_range::text AS occupied_range,holder_type FROM unit_occupancy WHERE unit_id=$1 AND state IN ('HELD','CONFIRMED','ACTIVE_BLOCK') ORDER BY lower(occupied_range)",
+    )
+    .bind(unit)
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(|o| UnitOccupancyRow {
+        kind: o.get("kind"),
+        state: o.get("state"),
+        occupied_range: o.get("occupied_range"),
+        holder_type: o.get("holder_type"),
+    })
+    .collect();
+    Ok(Some(UnitDetail {
+        id: r.get("id"),
+        variant_id: r.get("variant_id"),
+        listing_id: r.get("listing_id"),
+        serial: r.get("serial"),
+        custody: r.get("custody"),
+        readiness: r.get("readiness"),
+        condition_revision: r.get("condition_revision"),
+        occupancy,
+        created_at: r.get("created_at"),
+    }))
+}

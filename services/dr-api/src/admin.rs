@@ -635,6 +635,123 @@ pub async fn units_list(
     }
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct VariantRequest {
+    pub listing_id: Uuid,
+    pub size_label: String,
+    pub measurements: serde_json::Value,
+}
+
+/// Catalog module: create a size variant under a listing.
+#[utoipa::path(post, path = "/api/v1/admin/variants", request_body = VariantRequest, responses((status = 200)))]
+pub async fn create_variant(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<VariantRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "catalog.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::create_variant(
+        &state.pool,
+        body.listing_id,
+        &body.size_label,
+        body.measurements,
+        user.0,
+    )
+    .await
+    {
+        Ok(variant) => {
+            Json(serde_json::json!({"variant_id":variant,"request_id":id.0})).into_response()
+        }
+        Err(e) => map(e, id),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct UnitRequest {
+    pub variant_id: Uuid,
+    pub serial: String,
+}
+
+/// Catalog module: admit a physical garment unit under a variant.
+#[utoipa::path(post, path = "/api/v1/admin/units", request_body = UnitRequest, responses((status = 200)))]
+pub async fn create_unit(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<UnitRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "catalog.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::create_unit(&state.pool, body.variant_id, &body.serial, user.0).await {
+        Ok(unit) => Json(serde_json::json!({"unit_id":unit,"request_id":id.0})).into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct UnitUpdate {
+    pub readiness: Option<String>,
+    pub custody: Option<String>,
+}
+
+/// Catalog module: admin readiness/custody override on a unit.
+#[utoipa::path(patch, path = "/api/v1/admin/units/{id}", request_body = UnitUpdate, responses((status = 200)))]
+pub async fn update_unit(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(unit): Path<Uuid>,
+    Json(body): Json<UnitUpdate>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "catalog.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::update_unit(
+        &state.pool,
+        unit,
+        body.readiness.as_deref(),
+        body.custody.as_deref(),
+        user.0,
+    )
+    .await
+    {
+        Ok(()) => Json(serde_json::json!({"unit_id":unit,"request_id":id.0})).into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct UnitDetailResponse {
+    pub unit: admin_ops::UnitDetail,
+    pub request_id: Uuid,
+}
+
+/// Catalog module: one unit with variant/listing and active occupancy.
+#[utoipa::path(get, path = "/api/v1/admin/units/{id}", responses((status = 200, body = UnitDetailResponse)))]
+pub async fn unit_detail(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(unit): Path<Uuid>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "catalog.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::get_unit_detail(&state.pool, unit).await {
+        Ok(Some(unit)) => Json(UnitDetailResponse {
+            unit,
+            request_id: id.0,
+        })
+        .into_response(),
+        Ok(None) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(e) => map(e, id),
+    }
+}
+
 #[derive(serde::Serialize, ToSchema)]
 pub struct CitiesResponse {
     pub cities: Vec<admin_ops::CityRow>,

@@ -1,7 +1,7 @@
 'use client';
-import { decidePublication, getListingApplication, listAdminListings, listListingApplications, listUnits } from '@dressrent/api-client';
-import type { AdminListing, ListingApplication, ListingApplicationDetail, Unit } from '@dressrent/api-client';
-import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Column, DataTable, DateTimeText, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, IdChip, MoneyText, PageHeader, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
+import { createUnit, createUnitBlock, createVariant, decidePublication, getListingApplication, getUnit, listAdminListings, listListingApplications, listUnits, updateUnit } from '@dressrent/api-client';
+import type { AdminListing, ListingApplication, ListingApplicationDetail, Unit, UnitDetail } from '@dressrent/api-client';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Column, DataTable, DateTimeText, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, FormField, IdChip, Input, MoneyText, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
 
@@ -26,8 +26,18 @@ export default function Catalog() {
     { key: 'share', header: 'Owner %', cell: (l) => l.owner_share_bps == null ? '—' : `${(l.owner_share_bps / 100).toFixed(0)}%` },
     { key: 'created', header: 'Published', cell: (l) => <DateTimeText iso={l.created_at} /> },
   ];
+  const [unitDetail, setUnitDetail] = useState<UnitDetail | null | 'loading'>(null);
+  const [adding, setAdding] = useState<'variant' | 'unit' | null>(null);
+  const [addForm, setAddForm] = useState({ listing: '', size: '', serial: '', variant: '' });
+  const [blockForm, setBlockForm] = useState({ range: '', reason: '' });
+  const openUnit = (id: string) => {
+    setUnitDetail('loading');
+    void getUnit(BFF, '', id)
+      .then((r) => setUnitDetail(r.unit))
+      .catch((e) => { setUnitDetail(null); toast.error(e instanceof Error ? e.message : 'FAILED'); });
+  };
   const unitCols: Column<Unit>[] = [
-    { key: 'serial', header: 'Serial', cell: (u) => <span className="font-mono text-xs font-medium">{u.serial}</span> },
+    { key: 'serial', header: 'Serial', cell: (u) => <button className="text-primary underline-offset-2 hover:underline" onClick={() => openUnit(u.id)}><span className="font-mono text-xs font-medium">{u.serial}</span></button> },
     { key: 'variant', header: 'Variant', cell: (u) => <IdChip value={u.variant_id} /> },
     { key: 'custody', header: 'Custody', cell: (u) => <StatusBadge state={u.custody} /> },
     { key: 'readiness', header: 'Readiness', cell: (u) => <StatusBadge state={u.readiness} /> },
@@ -79,6 +89,10 @@ export default function Catalog() {
             empty={{ title: 'No listings', hint: 'Approved applications become listings.' }} />
         </TabsContent>
         <TabsContent value="units">
+          <div className="mb-3 flex gap-2">
+            <Button size="sm" variant="secondary" onClick={() => { setAdding('variant'); setAddForm({ listing: '', size: '', serial: '', variant: '' }); }}>+ Variant</Button>
+            <Button size="sm" onClick={() => { setAdding('unit'); setAddForm({ listing: '', size: '', serial: '', variant: '' }); }}>+ Unit</Button>
+          </div>
           <DataTable columns={unitCols} rows={units} loading={units === null && !error} rowKey={(u) => u.id}
             empty={{ title: 'No units', hint: 'Physical units are added after supplier intake.' }} />
         </TabsContent>
@@ -104,6 +118,52 @@ export default function Catalog() {
               <Button variant="destructive" onClick={() => decide(detail.id, false)}>Reject</Button>
               <Button onClick={() => decide(detail.id, true)}>Publish</Button>
             </DialogFooter>
+          ) : null}
+        </DialogContent>
+      </DialogRoot>
+      <DialogRoot open={adding !== null} onOpenChange={(o) => !o && setAdding(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{adding === 'variant' ? 'Add size variant' : 'Admit garment unit'}</DialogTitle><DialogDescription>{adding === 'variant' ? 'A variant defines the listing\'s size options.' : 'Each physical unit gets a unique serial.'}</DialogDescription></DialogHeader>
+          {adding === 'variant' ? (
+            <>
+              <FormField label="Listing id"><Input value={addForm.listing} onChange={(e) => setAddForm({ ...addForm, listing: e.target.value })} /></FormField>
+              <FormField label="Size label"><Input value={addForm.size} onChange={(e) => setAddForm({ ...addForm, size: e.target.value })} placeholder="M" /></FormField>
+            </>
+          ) : (
+            <>
+              <FormField label="Variant id"><Input value={addForm.variant} onChange={(e) => setAddForm({ ...addForm, variant: e.target.value })} /></FormField>
+              <FormField label="Serial"><Input value={addForm.serial} onChange={(e) => setAddForm({ ...addForm, serial: e.target.value })} /></FormField>
+            </>
+          )}
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setAdding(null)}>Cancel</Button>
+            <Button onClick={() => {
+              const p = adding === 'variant'
+                ? createVariant(BFF, '', { listing_id: addForm.listing, size_label: addForm.size, measurements: {} })
+                : createUnit(BFF, '', { variant_id: addForm.variant, serial: addForm.serial });
+              void p.then(() => { toast.success('Created'); setAdding(null); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'));
+            }}>Create</Button>
+          </DialogFooter>
+        </DialogContent>
+      </DialogRoot>
+      <DialogRoot open={unitDetail !== null} onOpenChange={(o) => !o && setUnitDetail(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Unit detail</DialogTitle><DialogDescription>Custody, readiness, occupancy and admin overrides.</DialogDescription></DialogHeader>
+          {unitDetail === 'loading' ? <p className="text-sm text-muted-foreground">Loading…</p> : unitDetail ? (
+            <div className="grid gap-3 text-sm">
+              <div className="flex items-center gap-2"><span className="font-mono">{unitDetail.serial}</span><StatusBadge state={unitDetail.custody} /><StatusBadge state={unitDetail.readiness} /></div>
+              <div className="text-xs text-muted-foreground">variant <IdChip value={unitDetail.variant_id} /> · listing <IdChip value={unitDetail.listing_id} /></div>
+              {unitDetail.occupancy.length > 0 ? <div><p className="mb-1 font-medium">Occupancy</p>{unitDetail.occupancy.map((o, i) => <p key={i} className="text-xs">{o.kind} · {o.state} · {o.occupied_range}</p>)}</div> : null}
+              <div className="grid grid-cols-2 gap-2">
+                <FormField label="Readiness"><SelectRoot value={unitDetail.readiness} onValueChange={(v) => void updateUnit(BFF, '', unitDetail.id, { readiness: v }).then(() => { toast.success('Updated'); openUnit(unitDetail.id); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['AWAITING_COLLECTION','CLEANING','READY','IN_USE','INSPECTION','REPAIR','RETIRED'].map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></SelectRoot></FormField>
+                <FormField label="Custody"><SelectRoot value={unitDetail.custody} onValueChange={(v) => void updateUnit(BFF, '', unitDetail.id, { custody: v }).then(() => { toast.success('Updated'); openUnit(unitDetail.id); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['OWNER','COMPANY','CLEANER','STAFF_IN_TRANSIT','CUSTOMER'].map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></SelectRoot></FormField>
+              </div>
+              <div className="border-t pt-3"><p className="mb-1 font-medium">Block dates</p>
+                <FormField label="Range (e.g. 2026-11-10/2026-11-12)"><Input value={blockForm.range} onChange={(e) => setBlockForm({ ...blockForm, range: e.target.value })} /></FormField>
+                <FormField label="Reason"><Input value={blockForm.reason} onChange={(e) => setBlockForm({ ...blockForm, reason: e.target.value })} /></FormField>
+                <Button size="sm" className="mt-2" onClick={() => void createUnitBlock(BFF, '', unitDetail.id, blockForm.range, blockForm.reason).then(() => { toast.success('Blocked'); setBlockForm({ range: '', reason: '' }); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}>Block</Button>
+              </div>
+            </div>
           ) : null}
         </DialogContent>
       </DialogRoot>

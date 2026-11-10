@@ -233,6 +233,18 @@ export interface AdminListing { id: string; application_id: string; partner_prof
 export interface Unit { id: string; variant_id: string; serial: string; custody: string; readiness: string; condition_revision: number; created_at: string }
 export const listAdminListings = (b: string, t: string, state?: string) => req<{ listings: AdminListing[] }>(b, 'GET', `/api/v1/admin/listings${state ? `?state=${state}` : ''}`, t);
 export const listUnits = (b: string, t: string, readiness?: string) => req<{ units: Unit[] }>(b, 'GET', `/api/v1/admin/units${readiness ? `?readiness=${readiness}` : ''}`, t);
+export interface UnitOccupancy { kind: string; state: string; occupied_range: string; holder_type: string }
+export interface UnitDetail { id: string; variant_id: string; listing_id: string; serial: string; custody: string; readiness: string; condition_revision: number; occupancy: UnitOccupancy[]; created_at: string }
+export const getUnit = (b: string, t: string, id: string) => req<{ unit: UnitDetail }>(b, 'GET', `/api/v1/admin/units/${id}`, t);
+export const createVariant = (b: string, t: string, body: { listing_id: string; size_label: string; measurements: Record<string, unknown> }) =>
+  req<{ variant_id: string }>(b, 'POST', '/api/v1/admin/variants', t, body);
+export const createUnit = (b: string, t: string, body: { variant_id: string; serial: string }) =>
+  req<{ unit_id: string }>(b, 'POST', '/api/v1/admin/units', t, body);
+export const updateUnit = (b: string, t: string, id: string, body: { readiness?: string; custody?: string }) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/units/${id}`, t, body);
+export const createUnitBlock = (b: string, t: string, unit: string, range: string, reason: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/units/${unit}/blocks`, t, { range, reason });
+export const getUnitCustody = (b: string, t: string, unit: string) => req<{ chain: { event: string; at: string; actor: string }[] }>(b, 'GET', `/api/v1/units/${unit}/custody`, t);
 export const decidePublication = (b: string, t: string, appId: string, approve: boolean) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/publication-decisions`, t, { approve });
 
