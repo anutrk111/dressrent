@@ -41,3 +41,7 @@ Source interfaces in P0 are foundation contracts. Real providers and P1+ workflo
 - `python3 scripts/at-coverage.py --verify` fails if a mapped AT filter or required crp0_* test does not exist. Automated acceptance coverage is 18/48; do not claim more.
 - Test fixtures must use clock-relative dates (`common::dt`); absolute dates silently expire.
 - Payment provider is not named: webhook scheme, refund idempotency and lookup are BLOCKED until sandbox evidence is recorded in docs/11.
+
+## ID + password login (operations accounts)
+
+Admin and staff accounts can sign in with ID + password (`POST /api/v1/auth/password-login`, Argon2id, 5 failures lock the id for 15 minutes, uniform INVALID_CREDENTIALS). Customers stay OTP-only. Provision credentials with `DR_NEW_PASSWORD=... cargo run -p dr-api -- set-password <mobile> <login_id>`. Product decision: password is a SINGLE factor for admins (no OTP/PIN) — this is weaker than the OTP+PIN rule in the BRD; revisit before production.

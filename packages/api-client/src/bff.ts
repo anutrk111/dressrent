@@ -103,15 +103,21 @@ async function call(deps: BffDeps, path: string, init: RequestInit): Promise<Res
 // the response the browser receives.
 export async function sessionLogin(
   deps: BffDeps,
-  credentials: { challenge_id: string; code: string } | { factor_token: string; pin: string },
+  credentials:
+    | { challenge_id: string; code: string }
+    | { factor_token: string; pin: string }
+    | { login_id: string; password: string },
 ): Promise<SessionOutcome> {
-  const isOtp = 'challenge_id' in credentials;
-  const upstream = await call(deps, isOtp ? '/api/v1/auth/otp/verify' : '/api/v1/auth/admin-factor', {
+  const [path, payload] =
+    'challenge_id' in credentials
+      ? ['/api/v1/auth/otp/verify', { challenge_id: credentials.challenge_id, code: credentials.code }]
+      : 'login_id' in credentials
+        ? ['/api/v1/auth/password-login', { login_id: credentials.login_id, password: credentials.password }]
+        : ['/api/v1/auth/admin-factor', { factor_token: credentials.factor_token, pin: credentials.pin }];
+  const upstream = await call(deps, path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(isOtp
-      ? { challenge_id: credentials.challenge_id, code: credentials.code }
-      : { factor_token: credentials.factor_token, pin: credentials.pin }),
+    body: JSON.stringify(payload),
   }).catch(() => null);
   if (!upstream) return { status: 502, body: { code: 'UPSTREAM' }, cookies: [] };
   const value: unknown = await upstream.json().catch(() => ({}));

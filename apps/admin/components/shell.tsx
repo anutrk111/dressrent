@@ -1,4 +1,5 @@
 'use client';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
@@ -23,7 +24,14 @@ export function AppShell({ permissions, isAdmin, mobile, children }: {
     <div className="flex min-h-dvh bg-surface">
       <aside className={cn('flex shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200', collapsed ? 'w-14' : 'w-60')}>
         <div className="flex h-14 items-center justify-between border-b border-border px-3">
-          {!collapsed && <span className="text-sm font-semibold tracking-tight">DressRent Ops</span>}
+          {collapsed ? (
+            <Image src="/brand/outfix-icon.png" alt="Outfix" width={28} height={28} className="rounded-md" />
+          ) : (
+            <span className="flex items-center gap-2">
+              <Image src="/brand/outfix-icon.png" alt="" width={28} height={28} className="rounded-md" />
+              <span className="text-sm font-semibold tracking-tight">Outfix Ops</span>
+            </span>
+          )}
           <Button variant="ghost" size="icon" aria-label="Toggle sidebar" onClick={() => setCollapsed((c) => !c)}>
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>

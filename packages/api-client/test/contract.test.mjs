@@ -51,6 +51,7 @@ test('contract exposes the current surface only', () => {
     '/api/v1/auth/logout',
     '/api/v1/auth/otp/request',
     '/api/v1/auth/otp/verify',
+    '/api/v1/auth/password-login',
     '/api/v1/auth/refresh',
     '/api/v1/boutiques/{id}/members',
     '/api/v1/catalog',

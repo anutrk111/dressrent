@@ -4,7 +4,7 @@ import '@fontsource-variable/inter';
 import './globals.css';
 import { Providers } from '../components/providers';
 
-export const metadata: Metadata = { title: 'DressRent' };
+export const metadata: Metadata = { title: 'Outfix — Dress · Rent · Repeat' };
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (

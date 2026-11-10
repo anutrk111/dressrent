@@ -18,6 +18,12 @@ pub enum IdentityError {
     RefreshReused,
     #[error("USER_SUSPENDED")]
     UserSuspended,
+    #[error("INVALID_CREDENTIALS")]
+    InvalidCredentials,
+    #[error("LOGIN_LOCKED")]
+    LoginLocked,
+    #[error("WEAK_PASSWORD")]
+    WeakPassword,
 }
 
 const OTP_REQUEST_WINDOW_SECS: i64 = 300;
@@ -294,4 +300,128 @@ pub async fn admin_factor_consume(pool: &PgPool, challenge: Uuid) -> Result<bool
     .await?
     .rows_affected();
     Ok(n == 1)
+}
+
+// ---- ID + password login (operations accounts) -------------------------
+
+const PASSWORD_MAX_FAILURES: i32 = 5;
+const PASSWORD_WINDOW_SECS: i64 = 900;
+const PASSWORD_LOCK_SECS: i64 = 900;
+
+fn argon2() -> argon2::Argon2<'static> {
+    argon2::Argon2::default()
+}
+
+pub fn hash_password(password: &str) -> Result<String, IdentityError> {
+    use argon2::password_hash::PasswordHasher;
+    if password.chars().count() < 10 {
+        return Err(IdentityError::WeakPassword);
+    }
+    argon2()
+        .hash_password(password.as_bytes())
+        .map(|h| h.to_string())
+        .map_err(|_| IdentityError::WeakPassword)
+}
+
+fn verify_hash(hash: &str, password: &str) -> bool {
+    use argon2::password_hash::{PasswordVerifier, phc::PasswordHash};
+    PasswordHash::new(hash)
+        .map(|h| argon2().verify_password(password.as_bytes(), &h).is_ok())
+        .unwrap_or(false)
+}
+
+pub fn normalize_login_id(raw: &str) -> Option<String> {
+    let id = raw.trim().to_lowercase();
+    let ok = (3..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'@' | b'+'));
+    ok.then_some(id)
+}
+
+/// Operator provisioning: attach ID + password to an existing user.
+pub async fn set_credentials(
+    pool: &PgPool,
+    user: Uuid,
+    login_id: &str,
+    password: &str,
+) -> Result<(), IdentityError> {
+    let login = normalize_login_id(login_id).ok_or(IdentityError::InvalidCredentials)?;
+    let hash = hash_password(password)?;
+    let n = sqlx::query(
+        "UPDATE users SET login_id=$2,password_hash=$3,password_updated_at=now() WHERE id=$1",
+    )
+    .bind(user)
+    .bind(&login)
+    .bind(&hash)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if n == 1 {
+        sqlx::query("DELETE FROM password_login_attempts WHERE login_id=$1")
+            .bind(&login)
+            .execute(pool)
+            .await?;
+        Ok(())
+    } else {
+        Err(IdentityError::InvalidCredentials)
+    }
+}
+
+/// ID + password verification. Uniform INVALID_CREDENTIALS for unknown id,
+/// wrong password, customers without ops roles and suspended accounts; a
+/// durable, autocommitted failure counter locks the id after 5 misses.
+pub async fn password_login(
+    pool: &PgPool,
+    login_id: &str,
+    password: &str,
+) -> Result<Uuid, IdentityError> {
+    let Some(login) = normalize_login_id(login_id) else {
+        return Err(IdentityError::InvalidCredentials);
+    };
+    let locked: bool = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT locked_until>now() FROM password_login_attempts WHERE login_id=$1),false)",
+    )
+    .bind(&login)
+    .fetch_one(pool)
+    .await?;
+    if locked {
+        return Err(IdentityError::LoginLocked);
+    }
+    let row = sqlx::query(
+        "SELECT id,password_hash,status,(is_admin OR EXISTS(SELECT 1 FROM role_bindings rb WHERE rb.user_id=users.id)) AS ops FROM users WHERE login_id=$1",
+    )
+    .bind(&login)
+    .fetch_optional(pool)
+    .await?;
+    // Always burn one argon2 verification so timing does not reveal ids.
+    const DUMMY: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$ZHVtbXlkdW1teWR1bW15ZHVtbXlkdW1teWR1bW15ZHU";
+    let stored = row
+        .as_ref()
+        .and_then(|r| r.get::<Option<String>, _>("password_hash"));
+    let matches = verify_hash(stored.as_deref().unwrap_or(DUMMY), password);
+    let eligible = row
+        .as_ref()
+        .is_some_and(|r| r.get::<String, _>("status") == "ACTIVE" && r.get::<bool, _>("ops"));
+    if matches && eligible {
+        sqlx::query("DELETE FROM password_login_attempts WHERE login_id=$1")
+            .bind(&login)
+            .execute(pool)
+            .await?;
+        return Ok(row.map(|r| r.get("id")).unwrap_or_default());
+    }
+    sqlx::query(
+        "INSERT INTO password_login_attempts (login_id,failures) VALUES ($1,1)
+         ON CONFLICT (login_id) DO UPDATE SET
+           failures = CASE WHEN password_login_attempts.window_start < now()-make_interval(secs=>$2) THEN 1 ELSE password_login_attempts.failures+1 END,
+           window_start = CASE WHEN password_login_attempts.window_start < now()-make_interval(secs=>$2) THEN now() ELSE password_login_attempts.window_start END,
+           locked_until = CASE WHEN (CASE WHEN password_login_attempts.window_start < now()-make_interval(secs=>$2) THEN 1 ELSE password_login_attempts.failures+1 END) >= $3 THEN now()+make_interval(secs=>$4) ELSE password_login_attempts.locked_until END",
+    )
+    .bind(&login)
+    .bind(PASSWORD_WINDOW_SECS)
+    .bind(PASSWORD_MAX_FAILURES)
+    .bind(PASSWORD_LOCK_SECS)
+    .execute(pool)
+    .await?;
+    Err(IdentityError::InvalidCredentials)
 }

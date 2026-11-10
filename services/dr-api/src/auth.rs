@@ -24,6 +24,12 @@ pub struct RefreshRequest {
     pub refresh_token: String,
 }
 #[derive(Deserialize, ToSchema)]
+pub struct PasswordLoginRequest {
+    pub login_id: String,
+    pub password: String,
+}
+
+#[derive(Deserialize, ToSchema)]
 pub struct AdminFactorRequest {
     pub factor_token: String,
     pub pin: String,
@@ -285,6 +291,34 @@ pub async fn logout(
     match identity::revoke_refresh(&state.pool, &body.refresh_token).await {
         Ok(revoked) => {
             Json(serde_json::json!({"revoked":revoked,"request_id":id.0})).into_response()
+        }
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+/// ID + password login for operations accounts (admin/staff). Uniform
+/// INVALID_CREDENTIALS; 5 misses lock the id for 15 minutes (durable).
+#[utoipa::path(post, path = "/api/v1/auth/password-login", request_body = PasswordLoginRequest,
+    responses((status = 200, body = TokenResponse), (status = 401, body = ApiError), (status = 429, body = ApiError)))]
+pub async fn password_login(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    Json(body): Json<PasswordLoginRequest>,
+) -> Response {
+    match identity::password_login(&state.pool, &body.login_id, &body.password).await {
+        Ok(user_id) => {
+            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'auth.password_login',$1,'{}')")
+                .bind(user_id)
+                .execute(&state.pool)
+                .await;
+            match issue_tokens(&state, user_id, id).await {
+                Ok(r) => r,
+                Err(r) => r,
+            }
+        }
+        Err(IdentityError::LoginLocked) => err("LOGIN_LOCKED", StatusCode::TOO_MANY_REQUESTS, id),
+        Err(IdentityError::InvalidCredentials) => {
+            err("INVALID_CREDENTIALS", StatusCode::UNAUTHORIZED, id)
         }
         Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
