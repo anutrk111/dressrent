@@ -1326,6 +1326,14 @@ pub async fn list_variants(pool: &PgPool) -> Result<Vec<VariantRow>, AdminError>
         .collect())
 }
 
+#[derive(Debug, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+pub struct AdminUserBinding {
+    pub id: Uuid,
+    pub role_key: String,
+    pub city_id: Option<Uuid>,
+    pub city_name: Option<String>,
+}
+
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct AdminUserRow {
     pub id: Uuid,
@@ -1333,14 +1341,18 @@ pub struct AdminUserRow {
     pub display_name: Option<String>,
     pub status: String,
     pub is_admin: bool,
+    pub login_id: Option<String>,
+    pub password_must_change: bool,
     pub roles: Vec<String>,
+    pub bindings: Vec<AdminUserBinding>,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Security module: staff users — admin_pin_hash never leaves the DB.
+/// Security module: staff users — admin_pin_hash/password_hash never leave the DB.
+/// Bindings ride along in one lateral aggregate to avoid an N+1 in the UI.
 pub async fn list_admin_users(pool: &PgPool) -> Result<Vec<AdminUserRow>, AdminError> {
     let rows = sqlx::query(
-        "SELECT u.id,u.mobile,u.display_name,u.status,u.is_admin,u.created_at,COALESCE(roles.keys,'{}') AS roles FROM users u LEFT JOIN LATERAL (SELECT array_agg(role_key) AS keys FROM role_bindings WHERE user_id=u.id) roles ON true WHERE u.is_admin OR COALESCE(array_length(roles.keys,1),0)>0 ORDER BY u.created_at LIMIT 500",
+        "SELECT u.id,u.mobile,u.display_name,u.status,u.is_admin,u.login_id,u.password_must_change,u.created_at,COALESCE(roles.keys,'{}') AS roles,COALESCE(b.bindings,'[]'::jsonb) AS bindings FROM users u LEFT JOIN LATERAL (SELECT array_agg(role_key) AS keys FROM role_bindings WHERE user_id=u.id) roles ON true LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('id',rb.id,'role_key',rb.role_key,'city_id',rb.city_id,'city_name',c.name) ORDER BY rb.created_at) AS bindings FROM role_bindings rb LEFT JOIN cities c ON c.id=rb.city_id WHERE rb.user_id=u.id) b ON true WHERE u.is_admin OR u.login_id IS NOT NULL OR COALESCE(array_length(roles.keys,1),0)>0 ORDER BY u.created_at LIMIT 500",
     )
     .fetch_all(pool)
     .await?;
@@ -1352,7 +1364,11 @@ pub async fn list_admin_users(pool: &PgPool) -> Result<Vec<AdminUserRow>, AdminE
             display_name: r.get("display_name"),
             status: r.get("status"),
             is_admin: r.get("is_admin"),
+            login_id: r.get("login_id"),
+            password_must_change: r.get("password_must_change"),
             roles: r.get::<Vec<String>, _>("roles"),
+            bindings: serde_json::from_value::<Vec<AdminUserBinding>>(r.get("bindings"))
+                .unwrap_or_default(),
             created_at: r.get("created_at"),
         })
         .collect())
