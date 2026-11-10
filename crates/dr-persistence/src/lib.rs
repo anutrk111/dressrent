@@ -1,5 +1,6 @@
 pub mod access;
 pub mod admin_ops;
+pub mod analytics;
 pub mod availability;
 pub mod catalog;
 pub mod checkout;
@@ -13,6 +14,7 @@ pub mod notifications;
 pub mod ops;
 pub mod order_ops;
 pub mod settlement;
+pub mod user_admin;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

@@ -62,7 +62,7 @@ pub fn b64url_decode(text: &str) -> Option<Vec<u8>> {
             n |= u32::from(v) << (18 - 6 * i);
         }
         let keep = chunk.len() - 1;
-        let n = n >> (8 * (3 - chunk.len().min(3)));
+        // Data sits in the TOP bits of n regardless of chunk size — no shift.
         for i in 0..keep {
             out.push((n >> (16 - 8 * i)) as u8);
         }
@@ -97,6 +97,15 @@ mod tests {
     fn p1_crypto_roundtrip_and_hmac() {
         let data = b"hello-dressrent";
         assert_eq!(b64url_decode(&b64url(data)).as_deref(), Some(&data[..]));
+        // Every tail length: a final 2-char chunk once dropped the last byte.
+        for len in 0..=64usize {
+            let data: Vec<u8> = (0..len).map(|i| i as u8).collect();
+            assert_eq!(
+                b64url_decode(&b64url(&data)).as_deref(),
+                Some(&data[..]),
+                "roundtrip fails at len {len}"
+            );
+        }
         let key = b"key";
         let mac = hmac_sha256(key, data);
         // RFC 4231 test vector: key="key"(0x6b6579), msg="The quick brown fox jumps over the lazy dog"

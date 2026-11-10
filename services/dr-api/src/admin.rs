@@ -1410,3 +1410,30 @@ pub async fn audit_events_list(
         Err(e) => map(e, id),
     }
 }
+
+/// P0-02: uncommitted idempotency reservations for manual reconciliation —
+/// status metadata only; request bodies/responses are never exposed.
+#[utoipa::path(get, path = "/api/v1/admin/idempotency-records", responses((status = 200)))]
+pub async fn idempotency_records_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "admin.access", None, None, id).await {
+        return r;
+    }
+    match dr_persistence::idempotency::list_stale(&state.pool, 30).await {
+        Ok(records) => Json(serde_json::json!({
+            "records": records.iter().map(|r| serde_json::json!({
+                "actor_id": r.actor_id,
+                "operation": r.operation,
+                "key": r.key,
+                "status_code": r.status_code,
+                "age_secs": r.age_secs,
+            })).collect::<Vec<_>>(),
+            "request_id": id.0,
+        }))
+        .into_response(),
+        Err(_) => ApiError::response("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}

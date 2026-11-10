@@ -9,6 +9,9 @@ struct Claims {
     exp: i64,
     jti: Uuid,
     typ: String,
+    /// Password version (forced-change tokens only).
+    #[serde(default)]
+    pwv: Option<i64>,
 }
 
 pub const ACCESS_TTL_SECS: i64 = 900;
@@ -21,6 +24,7 @@ pub fn sign_access(key: &[u8], user: Uuid) -> String {
         exp: now + ACCESS_TTL_SECS,
         jti: Uuid::new_v4(),
         typ: "access".into(),
+        pwv: None,
     };
     let payload = b64url(&serde_json::to_vec(&claims).expect("claims serialize"));
     let sig = b64url(&hmac_sha256(key, payload.as_bytes()));
@@ -51,6 +55,7 @@ pub fn sign_factor(key: &[u8], user: Uuid, challenge: Uuid) -> String {
         exp: now + 300,
         jti: challenge,
         typ: "admin_factor".into(),
+        pwv: None,
     };
     let payload = b64url(&serde_json::to_vec(&claims).expect("claims serialize"));
     let sig = b64url(&hmac_sha256(key, payload.as_bytes()));
@@ -59,6 +64,28 @@ pub fn sign_factor(key: &[u8], user: Uuid, challenge: Uuid) -> String {
 
 pub fn verify_factor(key: &[u8], token: &str) -> Option<(Uuid, Uuid)> {
     decode_claims(key, token, "admin_factor").map(|c| (c.sub, c.jti))
+}
+
+/// Ten-minute token authorising exactly one forced password change. `pwv`
+/// is the password_updated_at epoch at issue time; the change endpoint
+/// rejects the token once the stored version differs, so it is single-use.
+pub fn sign_pw_change(key: &[u8], user: Uuid, pwv: i64) -> String {
+    let now = chrono::Utc::now().timestamp();
+    let claims = Claims {
+        sub: user,
+        iat: now,
+        exp: now + 600,
+        jti: Uuid::new_v4(),
+        typ: "pw_change".into(),
+        pwv: Some(pwv),
+    };
+    let payload = b64url(&serde_json::to_vec(&claims).expect("claims serialize"));
+    let sig = b64url(&hmac_sha256(key, payload.as_bytes()));
+    format!("{payload}.{sig}")
+}
+
+pub fn verify_pw_change(key: &[u8], token: &str) -> Option<(Uuid, i64)> {
+    decode_claims(key, token, "pw_change").and_then(|c| c.pwv.map(|p| (c.sub, p)))
 }
 
 /// Signed media URLs: `sig = hmac(key, "media:{action}:{id}:{exp}")`.

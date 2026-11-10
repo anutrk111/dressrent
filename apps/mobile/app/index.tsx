@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { cssInterop } from 'nativewind';
-import { getCatalog, getMe, myOrders, requestOtp, verifyOtp, type CatalogEntry, type MyOrder } from '@dressrent/api-client';
+import { completePasswordChange, getCatalog, getMe, myOrders, passwordLogin, requestOtp, verifyOtp, type CatalogEntry, type MyOrder } from '@dressrent/api-client';
 import { AppButton, AppText, Card, StatusBadge } from '../components/ui/core';
-import { completeSignIn } from '../lib/authFlow';
+import { completeSignIn, staffSignIn } from '../lib/authFlow';
 import { track } from '../lib/analyticsClient';
 import { clearToken, getToken, session, subscribe } from '../lib/session';
 
@@ -16,6 +16,12 @@ export default function Customer() {
   const [mobile, setMobile] = useState('');
   const [challenge, setChallenge] = useState('');
   const [code, setCode] = useState('');
+  const [mode, setMode] = useState<'otp' | 'staff'>('otp');
+  const [loginId, setLoginId] = useState('');
+  const [password, setPassword] = useState('');
+  const [change, setChange] = useState<{ token: string; finish: (pw: string) => Promise<unknown> } | null>(null);
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
   const [me, setMe] = useState<{ mobile: string; permissions: string[] } | null>(null);
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [orders, setOrders] = useState<MyOrder[]>([]);
@@ -45,14 +51,49 @@ export default function Customer() {
           <Card>
             <StyledView className="gap-3">
               <AppText variant="title">Sign in</AppText>
-              <AppText variant="caption">OTP verification on your mobile number.</AppText>
-              <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Mobile number" placeholderTextColor="#71717a" keyboardType="phone-pad" value={mobile} onChangeText={setMobile} />
-              {!challenge ? (
-                <AppButton loading={busy} disabled={!mobile} onPress={() => void run(async () => setChallenge((await requestOtp(API, mobile)).challenge_id))}>Send code</AppButton>
+              <StyledView className="flex-row gap-2">
+                <AppButton variant={mode === 'otp' ? 'primary' : 'secondary'} size="sm" onPress={() => { setMode('otp'); setChange(null); setError(''); }}>Customer (OTP)</AppButton>
+                <AppButton variant={mode === 'staff' ? 'primary' : 'secondary'} size="sm" onPress={() => { setMode('staff'); setChallenge(''); setError(''); }}>Staff (ID)</AppButton>
+              </StyledView>
+              {mode === 'otp' ? (
+                <>
+                  <AppText variant="caption">OTP verification on your mobile number.</AppText>
+                  <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Mobile number" placeholderTextColor="#71717a" keyboardType="phone-pad" value={mobile} onChangeText={setMobile} />
+                  {!challenge ? (
+                    <AppButton loading={busy} disabled={!mobile} onPress={() => void run(async () => setChallenge((await requestOtp(API, mobile)).challenge_id))}>Send code</AppButton>
+                  ) : (
+                    <>
+                      <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Verification code" placeholderTextColor="#71717a" keyboardType="number-pad" value={code} onChangeText={setCode} />
+                      <AppButton loading={busy} disabled={!code} onPress={() => void run(async () => { const t = await verifyOtp(API, challenge, code); await completeSignIn(session, t.access_token, (tk) => getMe(API, tk)); track('login_completed'); await load(); })}>Verify</AppButton>
+                    </>
+                  )}
+                </>
+              ) : change ? (
+                <>
+                  <AppText variant="caption">Set a new password (at least 10 characters).</AppText>
+                  <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="New password" placeholderTextColor="#71717a" secureTextEntry value={newPw} onChangeText={setNewPw} />
+                  <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Confirm password" placeholderTextColor="#71717a" secureTextEntry value={confirmPw} onChangeText={setConfirmPw} />
+                  <AppButton loading={busy} disabled={newPw.length < 10 || newPw !== confirmPw} onPress={() => void run(async () => { await change.finish(newPw); setChange(null); track('login_completed'); await load(); })}>Set password and sign in</AppButton>
+                </>
               ) : (
                 <>
-                  <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Verification code" placeholderTextColor="#71717a" keyboardType="number-pad" value={code} onChangeText={setCode} />
-                  <AppButton loading={busy} disabled={!code} onPress={() => void run(async () => { const t = await verifyOtp(API, challenge, code); await completeSignIn(session, t.access_token, (tk) => getMe(API, tk)); track('login_completed'); await load(); })}>Verify</AppButton>
+                  <AppText variant="caption">Staff ID and password.</AppText>
+                  <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Login ID" placeholderTextColor="#71717a" autoCapitalize="none" value={loginId} onChangeText={setLoginId} />
+                  <Input className="rounded-md border border-input px-3 py-2 text-foreground" placeholder="Password" placeholderTextColor="#71717a" secureTextEntry value={password} onChangeText={setPassword} />
+                  <AppButton loading={busy} disabled={!loginId.trim() || !password} onPress={() => void run(async () => {
+                    const r = await staffSignIn(session, {
+                      passwordLogin: () => passwordLogin(API, loginId.trim(), password),
+                      completePasswordChange: (ct, pw) => completePasswordChange(API, ct, pw),
+                      fetchMe: (tk) => getMe(API, tk),
+                    });
+                    setPassword('');
+                    if (r.kind === 'change_required') {
+                      setChange({ token: r.change_token, finish: (pw) => r.finish(pw) });
+                    } else {
+                      track('login_completed');
+                      await load();
+                    }
+                  })}>Sign in</AppButton>
                 </>
               )}
             </StyledView>

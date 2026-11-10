@@ -13,6 +13,8 @@ pub enum OpsError {
     InvalidState,
     #[error("INVALID_TRANSITION")]
     InvalidTransition,
+    #[error("CUSTOMER_IDENTITY_REQUIRED")]
+    IdentityRequired,
     #[error("OTP_REQUIRED")]
     OtpRequired,
     #[error("OTP_INVALID")]
@@ -73,6 +75,46 @@ pub async fn assign_task(
     .map_err(OpsError::Database)
 }
 
+/// Delivery gate (P0-05): a garment may enter CUSTOMER custody only for a
+/// CONFIRMED item whose order has a server-verified CAPTURED payment and
+/// whose customer holds an approved identity verification. Rechecked inside
+/// the handover transaction, with the order row locked.
+async fn assert_customer_handover_eligible(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    item: Option<Uuid>,
+) -> Result<(), OpsError> {
+    let item = item.ok_or(OpsError::IdentityRequired)?;
+    let row = sqlx::query(
+        "SELECT oi.state,o.user_id,o.checkout_session_id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=$1 FOR UPDATE OF o",
+    )
+    .bind(item)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(OpsError::NotFound)?;
+    if row.get::<String, _>("state") != "CONFIRMED" {
+        return Err(OpsError::InvalidState);
+    }
+    let captured: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM payments WHERE checkout_session_id=$1 AND state='CAPTURED' AND verified_by IN ('EVENT','RECONCILIATION'))",
+    )
+    .bind(row.get::<Uuid, _>("checkout_session_id"))
+    .fetch_one(&mut **tx)
+    .await?;
+    if !captured {
+        return Err(OpsError::InvalidState);
+    }
+    let verified: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM customer_verification cv JOIN identity_submissions s ON s.id=cv.approved_submission_id WHERE cv.user_id=$1 AND s.status='APPROVED')",
+    )
+    .bind(row.get::<Uuid, _>("user_id"))
+    .fetch_one(&mut **tx)
+    .await?;
+    if !verified {
+        return Err(OpsError::IdentityRequired);
+    }
+    Ok(())
+}
+
 /// Complete a task with a custody move: validates the transition, writes the
 /// append-only custody event, updates the unit, and closes the task — one
 /// transaction (AT-24/25/26).
@@ -114,6 +156,10 @@ pub async fn complete_task(
             .await?;
     if !allowed_transition(&kind, &current, to_custody) {
         return Err(OpsError::InvalidTransition);
+    }
+    if to_custody == "CUSTOMER" {
+        assert_customer_handover_eligible(&mut tx, row.get::<Option<Uuid>, _>("order_item_id"))
+            .await?;
     }
     // Counterparty handovers cannot complete without a verified, manifest-
     // bound transfer OTP (docs/06: OTP confirms only that exact transfer).
@@ -374,6 +420,9 @@ pub async fn request_transfer_otp(
         return Err(OpsError::InvalidTransition);
     }
     let item: Option<Uuid> = row.get("order_item_id");
+    if to_custody == "CUSTOMER" {
+        assert_customer_handover_eligible(&mut tx, item).await?;
+    }
     let manifest = manifest_hash(task, unit, &from, to_custody, item);
     let mobile = recipient_mobile(&mut tx, &kind, unit, item).await?;
     // Retire live challenges that can never verify again (expired or

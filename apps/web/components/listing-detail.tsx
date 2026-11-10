@@ -1,4 +1,6 @@
 'use client';
+import { getMe } from '@dressrent/api-client';
+import { BFF } from '../lib/session';
 import Link from 'next/link';
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, MoneyText, Separator } from '@dressrent/ui';
 import { ArrowLeft } from 'lucide-react';
@@ -31,7 +33,10 @@ export function ListingDetailClient({ detail, failed, listingId }: { detail: Det
             <div className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
               Server-calculated quote at checkout — dates and slots picked next. Identity verification required after payment.
             </div>
-            <Button size="lg" onClick={() => location.assign('/login?next=/listing/' + listingId)}>Sign in to rent</Button>
+            <Button size="lg" onClick={() => {
+              const dest = '/checkout?listing=' + listingId;
+              void getMe(BFF, '').then(() => location.assign(dest)).catch(() => location.assign('/login?next=' + encodeURIComponent(dest)));
+            }}>Rent this</Button>
           </CardContent></Card>
       </div>
     </>

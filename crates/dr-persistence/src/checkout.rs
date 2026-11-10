@@ -204,9 +204,26 @@ pub async fn create_quote(
         let item_deposit = row.get::<i64, _>("deposit_paise");
         rent += item_rent;
         deposit += item_deposit;
+        // P0-01: a selected slot MUST carry a visit key — a garment hold
+        // without its capacity hold is a bug, not an option.
+        for (slot, kind) in [
+            (item.delivery_slot_id, "DELIVERY"),
+            (item.pickup_slot_id, "PICKUP"),
+        ] {
+            let Some(s) = slot else { continue };
+            let row = sqlx::query("SELECT kind FROM slot_instances WHERE id=$1")
+                .bind(s)
+                .fetch_optional(pool)
+                .await?
+                .ok_or(CheckoutError::Policy("SLOT_INVALID"))?;
+            if row.get::<String, _>("kind") != kind {
+                return Err(CheckoutError::Policy("SLOT_KIND_MISMATCH"));
+            }
+        }
         let key = |kind: &str, slot: Option<Uuid>, client: &Option<String>| match (slot, client) {
-            (Some(s), Some(c)) => Some(server_visit_key(user, kind, s, c)),
-            _ => None,
+            (Some(s), Some(c)) => Ok(Some(server_visit_key(user, kind, s, c))),
+            (Some(_), _) => Err(CheckoutError::Policy("VISIT_KEY_REQUIRED")),
+            _ => Ok(None),
         };
         priced.push(serde_json::json!({
             "unit_id": item.unit_id,
@@ -214,8 +231,8 @@ pub async fn create_quote(
             "rental_end": item.rental_end,
             "delivery_slot_id": item.delivery_slot_id,
             "pickup_slot_id": item.pickup_slot_id,
-            "delivery_visit_key": key("DELIVERY", item.delivery_slot_id, &item.delivery_visit_key),
-            "pickup_visit_key": key("PICKUP", item.pickup_slot_id, &item.pickup_visit_key),
+            "delivery_visit_key": key("DELIVERY", item.delivery_slot_id, &item.delivery_visit_key)?,
+            "pickup_visit_key": key("PICKUP", item.pickup_slot_id, &item.pickup_visit_key)?,
             "delivery_pincode": item.delivery_pincode,
             "term_revision": row.get::<i32, _>("revision"),
             "rounding_policy": rounding,

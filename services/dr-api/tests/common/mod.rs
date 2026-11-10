@@ -93,6 +93,25 @@ pub async fn slot(pool: &PgPool, kind: &str, capacity: i32) -> Uuid {
     .unwrap()
 }
 
+/// Slot in a specific city (serviceable pincode seeded for the same city).
+pub async fn slot_with_city(pool: &PgPool, city: Uuid, kind: &str, capacity: i32) -> Uuid {
+    sqlx::query("INSERT INTO serviceable_pincodes (city_id,pincode,active) VALUES ($1,$2,true) ON CONFLICT (city_id,pincode) DO NOTHING")
+        .bind(city)
+        .bind(TEST_PINCODE)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query_scalar(
+        "INSERT INTO slot_instances (city_id,kind,slot_range,capacity) VALUES ($1,$2,tstzrange(now(),now()+interval '2 hours','[)'),$3) RETURNING id",
+    )
+    .bind(city)
+    .bind(kind)
+    .bind(capacity)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 /// Date shifted so the historical literal 2026-11-06 maps to "today" (UTC).
 /// Keeps fixtures valid against the live clock and the booking window.
 pub fn dt(lit: &str) -> String {
@@ -414,8 +433,8 @@ pub async fn captured_order(pool: &PgPool, n: usize) -> (Uuid, Vec<Uuid>, i64) {
         let u = unit(pool).await;
         items.push(item(
             u,
-            &format!("2026-11-{:02}", 10 + i * 4),
-            &format!("2026-11-{:02}", 12 + i * 4),
+            &dt(&format!("2026-11-{:02}", 10 + i * 4)),
+            &dt(&format!("2026-11-{:02}", 12 + i * 4)),
             None,
             None,
         ));
@@ -501,7 +520,32 @@ pub async fn custody_fixture(pool: &PgPool, custody: &str) -> (Uuid, Uuid) {
     .fetch_one(pool)
     .await
     .unwrap();
+    // Fully delivery-eligible by default (P0-05): server-verified capture +
+    // approved customer identity. Gate tests strip these individually.
+    sqlx::query("INSERT INTO payments (checkout_session_id,order_id,amount_paise,state,verified_by,captured_at) VALUES ($1,$2,2,'CAPTURED','EVENT',now())")
+        .bind(session)
+        .bind(order)
+        .execute(pool)
+        .await
+        .unwrap();
+    approve_identity(pool, customer).await;
     (unit, item)
+}
+
+pub async fn approve_identity(pool: &PgPool, customer: Uuid) {
+    let sub: Uuid = sqlx::query_scalar(
+        "INSERT INTO identity_submissions (user_id,purpose,revision,status) VALUES ($1,'CUSTOMER_BOOKING',(SELECT COALESCE(max(revision),0)+1 FROM identity_submissions WHERE user_id=$1 AND purpose='CUSTOMER_BOOKING'),'APPROVED') RETURNING id",
+    )
+    .bind(customer)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO customer_verification (user_id,approved_submission_id) VALUES ($1,$2) ON CONFLICT (user_id) DO NOTHING")
+        .bind(customer)
+        .bind(sub)
+        .execute(pool)
+        .await
+        .unwrap();
 }
 
 /// OTP login for an existing user row's mobile (fixed dev code).

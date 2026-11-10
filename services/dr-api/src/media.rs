@@ -107,6 +107,9 @@ pub async fn upload_content(
     ) {
         return err("FORBIDDEN", StatusCode::FORBIDDEN, id);
     }
+    if body.is_empty() || body.len() > media::MAX_UPLOAD_BYTES {
+        return err("PAYLOAD_TOO_LARGE", StatusCode::PAYLOAD_TOO_LARGE, id);
+    }
     let asset = match media::get_asset(&state.pool, media_id).await {
         Ok(a) => a,
         Err(MediaError::NotFound) => return err("NOT_FOUND", StatusCode::NOT_FOUND, id),
@@ -228,11 +231,18 @@ pub async fn download_content(
         return err("MEDIA_STATE_INVALID", StatusCode::CONFLICT, id);
     }
     match state.storage.get(&asset.storage_key).await {
-        Ok(bytes) => (
-            [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
-            bytes,
-        )
-            .into_response(),
+        Ok(bytes) => {
+            let mime = media::sniff_mime(&bytes).unwrap_or("application/octet-stream");
+            (
+                [
+                    (axum::http::header::CONTENT_TYPE, mime),
+                    (axum::http::header::CACHE_CONTROL, "private, no-store"),
+                    (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
         Err(_) => err("STORAGE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }

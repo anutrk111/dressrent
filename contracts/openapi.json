@@ -31,6 +31,630 @@
         }
       }
     },
+    "/api/v1/admin/analytics/bookings": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "bookings",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive start).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive end).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "in": "path",
+            "description": "City UUID, \"unassigned\", or omitted for all cities.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "compare",
+            "in": "path",
+            "description": "Include the immediately preceding equal-length window.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "partner_type",
+            "in": "path",
+            "description": "INDIVIDUAL | BOUTIQUE | COMPANY (partners report only).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/analytics/funnel": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "funnel",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive start).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive end).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "in": "path",
+            "description": "City UUID, \"unassigned\", or omitted for all cities.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "compare",
+            "in": "path",
+            "description": "Include the immediately preceding equal-length window.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "partner_type",
+            "in": "path",
+            "description": "INDIVIDUAL | BOUTIQUE | COMPANY (partners report only).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/analytics/inventory": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "inventory",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive start).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive end).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "in": "path",
+            "description": "City UUID, \"unassigned\", or omitted for all cities.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "compare",
+            "in": "path",
+            "description": "Include the immediately preceding equal-length window.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "partner_type",
+            "in": "path",
+            "description": "INDIVIDUAL | BOUTIQUE | COMPANY (partners report only).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/analytics/overview": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "overview",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive start).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive end).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "in": "path",
+            "description": "City UUID, \"unassigned\", or omitted for all cities.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "compare",
+            "in": "path",
+            "description": "Include the immediately preceding equal-length window.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "partner_type",
+            "in": "path",
+            "description": "INDIVIDUAL | BOUTIQUE | COMPANY (partners report only).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/analytics/partners": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "partners",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive start).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive end).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "in": "path",
+            "description": "City UUID, \"unassigned\", or omitted for all cities.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "compare",
+            "in": "path",
+            "description": "Include the immediately preceding equal-length window.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "partner_type",
+            "in": "path",
+            "description": "INDIVIDUAL | BOUTIQUE | COMPANY (partners report only).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/analytics/revenue": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "revenue",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive start).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "IST date YYYY-MM-DD (inclusive end).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "in": "path",
+            "description": "City UUID, \"unassigned\", or omitted for all cities.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "compare",
+            "in": "path",
+            "description": "Include the immediately preceding equal-length window.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "partner_type",
+            "in": "path",
+            "description": "INDIVIDUAL | BOUTIQUE | COMPANY (partners report only).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/audit-events": {
       "get": {
         "tags": [
@@ -160,6 +784,20 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/idempotency-records": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "P0-02: uncommitted idempotency reservations for manual reconciliation —\nstatus metadata only; request bodies/responses are never exposed.",
+        "operationId": "idempotency_records_list",
+        "responses": {
+          "200": {
+            "description": ""
           }
         }
       }
@@ -696,6 +1334,59 @@
         }
       }
     },
+    "/api/v1/admin/role-bindings/{binding_id}": {
+      "delete": {
+        "tags": [
+          "admin_users"
+        ],
+        "operationId": "revoke_binding",
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/roles": {
       "get": {
         "tags": [
@@ -938,6 +1629,396 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "admin_users"
+        ],
+        "operationId": "create_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedUserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}": {
+      "patch": {
+        "tags": [
+          "admin_users"
+        ],
+        "operationId": "update_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}/password-reset": {
+      "post": {
+        "tags": [
+          "admin_users"
+        ],
+        "operationId": "reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}/reactivate": {
+      "post": {
+        "tags": [
+          "admin_users"
+        ],
+        "operationId": "reactivate_user",
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}/roles": {
+      "post": {
+        "tags": [
+          "admin_users"
+        ],
+        "operationId": "grant_role",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}/suspend": {
+      "post": {
+        "tags": [
+          "admin_users"
+        ],
+        "operationId": "suspend_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/admin/variants": {
@@ -1163,6 +2244,108 @@
             }
           },
           "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password-change": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Completes a forced change: the pw_change token carries the password\nversion it was issued against, so it is invalid after one use.",
+        "operationId": "password_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password-login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "ID + password login for operations accounts (admin/staff). Uniform\nINVALID_CREDENTIALS; 5 misses lock the id for 15 minutes (durable).",
+        "operationId": "password_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "description": "",
             "content": {
               "application/json": {
@@ -1626,6 +2809,67 @@
         "responses": {}
       }
     },
+    "/api/v1/me/password": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Self-service change for a signed-in user: verifies the current password\n(feeding the same lockout as login), rotates the password and revokes all\nexisting refresh sessions before returning fresh tokens.",
+        "operationId": "change_my_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/staff-tasks": {
       "get": {
         "tags": [
@@ -1800,7 +3044,7 @@
         "tags": [
           "checkout"
         ],
-        "summary": "Reschedule (§9.7): the original allocation stays effective until the\nreplacement commits inside one transaction.",
+        "summary": "A direct customer reschedule is NOT an approved date change.\nBR-33/34 require an authorized team decision and a server-verified\nadditional captured payment (or an authorized difference refund).\nUntil that transactional workflow exists, keep the accepted dates,\noccupancy, visits and payment allocations untouched. Fail closed.",
         "operationId": "reschedule_item",
         "requestBody": {
           "content": {
@@ -2226,6 +3470,35 @@
           }
         }
       },
+      "AdminUserBinding": {
+        "type": "object",
+        "required": [
+          "id",
+          "role_key"
+        ],
+        "properties": {
+          "city_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "city_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role_key": {
+            "type": "string"
+          }
+        }
+      },
       "AdminUserRow": {
         "type": "object",
         "required": [
@@ -2233,10 +3506,18 @@
           "mobile",
           "status",
           "is_admin",
+          "password_must_change",
           "roles",
+          "bindings",
           "created_at"
         ],
         "properties": {
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminUserBinding"
+            }
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -2254,8 +3535,17 @@
           "is_admin": {
             "type": "boolean"
           },
+          "login_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "mobile": {
             "type": "string"
+          },
+          "password_must_change": {
+            "type": "boolean"
           },
           "roles": {
             "type": "array",
@@ -2423,6 +3713,23 @@
             "format": "uuid"
           },
           "unit_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BindingResponse": {
+        "type": "object",
+        "required": [
+          "binding_id",
+          "request_id"
+        ],
+        "properties": {
+          "binding_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_id": {
             "type": "string",
             "format": "uuid"
           }
@@ -2724,6 +4031,65 @@
           }
         }
       },
+      "CreateUserRequest": {
+        "type": "object",
+        "required": [
+          "mobile",
+          "login_id",
+          "temp_password",
+          "grants"
+        ],
+        "properties": {
+          "confirm_existing": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantBody"
+            }
+          },
+          "login_id": {
+            "type": "string"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "temp_password": {
+            "type": "string"
+          }
+        }
+      },
+      "CreatedUserResponse": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "promoted",
+          "request_id"
+        ],
+        "properties": {
+          "promoted": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "CustodyChainResponse": {
         "type": "object",
         "required": [
@@ -2941,6 +4307,42 @@
             "format": "int32"
           },
           "state": {
+            "type": "string"
+          }
+        }
+      },
+      "GrantBody": {
+        "type": "object",
+        "required": [
+          "role_key"
+        ],
+        "properties": {
+          "city_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "role_key": {
+            "type": "string"
+          }
+        }
+      },
+      "GrantRoleRequest": {
+        "type": "object",
+        "required": [
+          "role_key"
+        ],
+        "properties": {
+          "city_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "role_key": {
             "type": "string"
           }
         }
@@ -3642,6 +5044,21 @@
           "LIVE_UNVERIFIED",
           "LIVE_VERIFIED"
         ]
+      },
+      "MyPasswordRequest": {
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
       },
       "NotificationRow": {
         "type": "object",
@@ -4420,6 +5837,47 @@
           }
         }
       },
+      "PasswordChangeRequest": {
+        "type": "object",
+        "required": [
+          "change_token",
+          "new_password"
+        ],
+        "properties": {
+          "change_token": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
+      },
+      "PasswordLoginRequest": {
+        "type": "object",
+        "required": [
+          "login_id",
+          "password"
+        ],
+        "properties": {
+          "login_id": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "PasswordResetRequest": {
+        "type": "object",
+        "required": [
+          "temp_password"
+        ],
+        "properties": {
+          "temp_password": {
+            "type": "string"
+          }
+        }
+      },
       "PaymentOrderResponse": {
         "type": "object",
         "required": [
@@ -4816,6 +6274,8 @@
         "type": "object",
         "required": [
           "quote_id",
+          "total_rent_paise",
+          "total_deposit_paise",
           "request_id"
         ],
         "properties": {
@@ -4826,6 +6286,15 @@
           "request_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "total_deposit_paise": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_rent_paise": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server-computed totals — authoritative; clients must display these,\nnever their own estimate (rounding/charge periods live server-side)."
           }
         }
       },
@@ -5669,6 +7138,17 @@
           }
         }
       },
+      "SuspendRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "TaskCompleteRequest": {
         "type": "object",
         "required": [
@@ -5781,6 +7261,7 @@
           "refresh_token",
           "user_id",
           "admin_factor_required",
+          "password_change_required",
           "request_id"
         ],
         "properties": {
@@ -5790,11 +7271,20 @@
           "admin_factor_required": {
             "type": "boolean"
           },
+          "change_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "factor_token": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "password_change_required": {
+            "type": "boolean"
           },
           "refresh_token": {
             "type": "string"
@@ -5972,6 +7462,23 @@
             "items": {
               "$ref": "#/components/schemas/UnitRow"
             }
+          }
+        }
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "login_id": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

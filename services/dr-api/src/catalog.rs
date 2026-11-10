@@ -113,7 +113,18 @@ pub async fn create_registration(
         return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
     let bj = serde_json::to_value(&body).unwrap_or_default();
-    idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let n: Option<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT id FROM registration_applications WHERE applicant_user_id=$1 ORDER BY created_at DESC LIMIT 1",
+            )
+            .bind(user.0)
+            .fetch_optional(p)
+            .await?;
+            Ok(n.map(|i| serde_json::json!({"application_id":i,"revision":1})))
+        })
+    });
+    idem::wrap_p(
         &state,
         user.0,
         "partner.applications.create",
@@ -137,6 +148,7 @@ pub async fn create_registration(
                 Err(e) => Err(map(e, id)),
             }
         },
+        Some(probe),
     )
     .await
 }
@@ -160,7 +172,29 @@ pub async fn decide_registration(
         return r;
     }
     let bj = serde_json::to_value(&body).unwrap_or_default();
-    return idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let done: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM audit_events WHERE event_type='partner.registration_decision' AND aggregate_id=$1)",
+            )
+            .bind(app)
+            .fetch_one(p)
+            .await?;
+            if !done {
+                return Ok(None);
+            }
+            let pp: Option<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT pp.id FROM partner_profiles pp JOIN registration_applications ra ON ra.applicant_user_id=pp.owner_user_id WHERE ra.id=$1",
+            )
+            .bind(app)
+            .fetch_optional(p)
+            .await?;
+            Ok(Some(
+                serde_json::json!({"application_id":app,"partner_profile_id":pp}),
+            ))
+        })
+    });
+    return idem::wrap_p(
         &state,
         user.0,
         &format!("partner.decide.{app}"),
@@ -168,6 +202,7 @@ pub async fn decide_registration(
         &bj,
         id,
         || async { decide_registration_inner(&state, id, user, app, body).await },
+        Some(probe),
     )
     .await;
 }
@@ -205,7 +240,20 @@ pub async fn submit_identity(
     Json(body): Json<IdentitySubmissionRequest>,
 ) -> Response {
     let bj = serde_json::to_value(&body).unwrap_or_default();
-    return idem::wrap(
+    let media = body.media_id;
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let n: Option<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT id FROM identity_submissions WHERE user_id=$1 AND media_id=$2 ORDER BY created_at DESC LIMIT 1",
+            )
+            .bind(user.0)
+            .bind(media)
+            .fetch_optional(p)
+            .await?;
+            Ok(n.map(|i| serde_json::json!({"submission_id":i})))
+        })
+    });
+    return idem::wrap_p(
         &state,
         user.0,
         "identity.submit",
@@ -213,6 +261,7 @@ pub async fn submit_identity(
         &bj,
         id,
         || async { submit_identity_inner(&state, id, user, body).await },
+        Some(probe),
     )
     .await;
 }
@@ -287,7 +336,22 @@ pub async fn decide_identity(
         return r;
     }
     let bj = serde_json::to_value(&body).unwrap_or_default();
-    return idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let done: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM verification_decisions WHERE submission_id=$1)",
+            )
+            .bind(submission)
+            .fetch_one(p)
+            .await?;
+            Ok(if done {
+                Some(serde_json::json!({"submission_id":submission}))
+            } else {
+                None
+            })
+        })
+    });
+    return idem::wrap_p(
         &state,
         user.0,
         &format!("identity.decide.{submission}"),
@@ -295,6 +359,7 @@ pub async fn decide_identity(
         &bj,
         id,
         || async { decide_identity_inner(&state, id, submission, user, body).await },
+        Some(probe),
     )
     .await;
 }
@@ -386,7 +451,12 @@ pub async fn decide_evidence(
         return r;
     }
     let bj = serde_json::to_value(&body).unwrap_or_default();
-    idem::wrap(
+    let probe = idem::audit_done(
+        "catalog.evidence_decision",
+        app,
+        serde_json::json!({"application_id":app}),
+    );
+    idem::wrap_p(
         &state,
         user.0,
         &format!("evidence.decide.{app}"),
@@ -407,6 +477,7 @@ pub async fn decide_evidence(
                 Err(e) => Err(map(e, id)),
             }
         },
+        Some(probe),
     )
     .await
 }
@@ -438,7 +509,18 @@ pub async fn create_valuation(
         return r;
     }
     let bj = serde_json::to_value(&body).unwrap_or_default();
-    idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let n: Option<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT id FROM valuation_reports WHERE application_id=$1 ORDER BY version DESC LIMIT 1",
+            )
+            .bind(app)
+            .fetch_optional(p)
+            .await?;
+            Ok(n.map(|i| serde_json::json!({"valuation_id":i})))
+        })
+    });
+    idem::wrap_p(
         &state,
         user.0,
         &format!("valuation.create.{app}"),
@@ -459,6 +541,7 @@ pub async fn create_valuation(
                 Err(e) => Err(map(e, id)),
             }
         },
+        Some(probe),
     )
     .await
 }
@@ -479,7 +562,18 @@ pub async fn create_offer(
         }
     }
     let bj = serde_json::to_value(&body).unwrap_or_default();
-    idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let n: Option<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT id FROM offers WHERE application_id=$1 ORDER BY version DESC LIMIT 1",
+            )
+            .bind(app)
+            .fetch_optional(p)
+            .await?;
+            Ok(n.map(|i| serde_json::json!({"offer_id":i})))
+        })
+    });
+    idem::wrap_p(
         &state,
         user.0,
         &format!("offer.create.{app}"),
@@ -487,6 +581,7 @@ pub async fn create_offer(
         &bj,
         id,
         || async { create_offer_inner(&state, id, app, body).await },
+        Some(probe),
     )
     .await
 }
@@ -525,7 +620,19 @@ pub async fn accept_offer(
     headers: HeaderMap,
     Path(offer): Path<Uuid>,
 ) -> Response {
-    idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let st: Option<String> = sqlx::query_scalar("SELECT state FROM offers WHERE id=$1")
+                .bind(offer)
+                .fetch_optional(p)
+                .await?;
+            Ok(match st.as_deref() {
+                Some("ACCEPTED") => Some(serde_json::json!({"offer_id":offer,"accepted":true})),
+                _ => None,
+            })
+        })
+    });
+    idem::wrap_p(
         &state,
         user.0,
         &format!("offer.accept.{offer}"),
@@ -541,6 +648,7 @@ pub async fn accept_offer(
                 Err(e) => Err(map(e, id)),
             }
         },
+        Some(probe),
     )
     .await
 }

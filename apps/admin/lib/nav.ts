@@ -1,7 +1,8 @@
 import {
-  Activity, Banknote, BookOpenCheck, CalendarClock, ClipboardCheck, FileText, Landmark,
-  LayoutDashboard, MessageSquare, PackageSearch, Plug, Receipt, ShieldCheck, Sparkles,
-  Truck, Undo2, UserCheck, Users, Wrench,
+  Activity, Banknote, BookOpenCheck, Boxes, CalendarClock, CalendarRange, ChartLine,
+  CircleDollarSign, ClipboardCheck, Filter, FileText, Handshake, Landmark, LayoutDashboard,
+  MessageSquare, PackageSearch, Plug, Receipt, ShieldCheck, Sparkles, Truck, Undo2,
+  UserCheck, Users, Wrench,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -13,6 +14,14 @@ export const NAV: NavGroup[] = [
   { label: 'Overview', items: [
     { label: 'Dashboard', href: '/', icon: LayoutDashboard },
     { label: 'Ops reviews', href: '/ops/reviews', icon: Activity, scope: 'ops.assign' },
+  ]},
+  { label: 'Analytics', items: [
+    { label: 'Overview', href: '/analytics', icon: ChartLine, scope: 'analytics.view' },
+    { label: 'Revenue', href: '/analytics/revenue', icon: CircleDollarSign, scope: 'finance.manage' },
+    { label: 'Bookings', href: '/analytics/bookings', icon: CalendarRange, scope: 'analytics.view' },
+    { label: 'Inventory', href: '/analytics/inventory', icon: Boxes, scope: 'analytics.view' },
+    { label: 'Funnel', href: '/analytics/funnel', icon: Filter, scope: 'analytics.view' },
+    { label: 'Partners', href: '/analytics/partners', icon: Handshake, scope: 'analytics.view' },
   ]},
   { label: 'Operations', items: [
     { label: 'Dispatch', href: '/ops/dispatch', icon: Truck, scope: 'ops.assign' },

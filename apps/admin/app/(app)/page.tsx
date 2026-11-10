@@ -1,8 +1,8 @@
 'use client';
-import { getOpsMetrics, getOpsOverview, listOpsReviews } from '@dressrent/api-client';
+import { getMe, getOpsMetrics, getOpsOverview, listOpsReviews } from '@dressrent/api-client';
 import type { OpsMetrics, OpsOverview, OpsOverviewVisit, OpsReview } from '@dressrent/api-client';
 import { Card, CardContent, CardHeader, CardTitle, Column, DataTable, DateTimeText, IdChip, PageHeader, StatCard, StatusBadge } from '@dressrent/ui';
-import { Activity, FileText, Landmark, ShieldCheck, Truck, UserCheck } from 'lucide-react';
+import { Activity, ChartLine, FileText, Landmark, ShieldCheck, Truck, UserCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { BFF } from '../../lib/session';
@@ -25,11 +25,13 @@ export default function Overview() {
   const [m, setM] = useState<OpsMetrics | null>(null);
   const [o, setO] = useState<OpsOverview | null>(null);
   const [reviews, setReviews] = useState<OpsReview[] | null>(null);
+  const [canAnalytics, setCanAnalytics] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     void Promise.all([getOpsMetrics(BFF, ''), getOpsOverview(BFF, ''), listOpsReviews(BFF, '', true)])
       .then(([mm, ov, r]) => { setM(mm); setO(ov.overview); setReviews(r.reviews); })
       .catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
+    void getMe(BFF, '').then((me) => setCanAnalytics(me.is_admin || me.permissions.includes('analytics.view'))).catch(() => {});
   }, []);
   const n = (v: number | undefined) => (v === undefined ? '…' : v);
   const card = (label: string, value: number | undefined, icon: React.ReactNode, href: string, hint?: string) => (
@@ -62,6 +64,13 @@ export default function Overview() {
         {card('Identity reviews', m?.pending_identity_submissions, <ShieldCheck />, '/identity', 'awaiting review')}
         {card('Listing applications', m?.pending_listing_applications, <FileText />, '/valuation', 'in valuation pipeline')}
       </div>
+
+      {canAnalytics ? (
+        <Link href="/analytics" className="mb-6 flex items-center gap-3 rounded-lg border border-border bg-card p-4 text-sm font-medium hover:bg-muted/50">
+          <ChartLine className="size-5 text-primary" />
+          <span>View analytics → <span className="ml-1 font-normal text-muted-foreground">KPIs, revenue, bookings, inventory, funnel & partners</span></span>
+        </Link>
+      ) : null}
 
       {o ? (
         <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">

@@ -53,3 +53,13 @@ optimistic client UI updates.
 A dedicated consumer reads committed `outbox_events` through an allowlist +
 schema version and forwards to PostHog with idempotency keys and durable
 retries. PostHog failure must never roll back a business transaction.
+
+## Domain B dashboards (Phase 1)
+
+Six permission-gated PostgreSQL endpoints serve the admin Analytics section (`/api/v1/admin/analytics/{overview,revenue,bookings,inventory,funnel,partners}`). Query params `from`/`to` are IST dates (inclusive, max 366 days); `city` = UUID | `unassigned` | omitted; `compare=true` returns the immediately preceding equal-length window. Response envelope: `{current, previous, money_visible, window{from,to,bucket}, request_id}` — paise fields serialize `null` when the caller lacks `finance.manage`; `/revenue` additionally requires `finance.manage` outright. Access needs `analytics.view` (ADMIN, FINANCE, OPS_MANAGER; city-scoped bindings must pass `city=`).
+
+Metric definitions (authoritative): bookings/items = orders+order_items by `orders.created_at`; captured = payments state CAPTURED/REFUND_PENDING/REFUNDED, `captured_at` in range, `verified_by` set; rent/deposit = payment_allocations split; refunded = COMPLETED refund_requests by `created_at`; pending refunds = RESERVED/EXECUTING/UNKNOWN point-in-time; net = captured − refunded; company revenue / owner share / payable / deductions = non-VOID settlements by `created_at`; payouts = COMPLETED payouts by `created_at`; AOV = captured ÷ captured payments; cancellations by `created_at` (rate ÷ items booked); lead/rental days from `lower(rental_range)`; utilization = confirmed RESERVATION occupancy ∩ window ÷ non-RETIRED units × window; readiness/custody mix = point-in-time garment_units; slot capacity = confirmed ÷ capacity by kind; top/idle listings; funnel = quotes → holds → payments → captured → orders + hold-expiry rate + try-ons; partners = per-partner listings, items, rent GMV, owner share, payouts, OPEN payable.
+
+City attribution: `order_items.delivery_visit_id → visits.slot_id → slot_instances.city_id`; items without a delivery visit = "Unassigned". Orders/payments/refunds attribute through their items — an order spanning two cities counts in both (sum of cities can exceed "All"; shown in the UI as a caveat). Buckets are window-relative day/week slots zero-filled with `generate_series` in IST.
+
+Demo data: `scripts/seed-analytics-demo.sh` (development only — refuses non-local DBs or prod-looking envs; `--reset` deletes only DEMO-tagged rows).
