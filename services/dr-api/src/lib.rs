@@ -1,6 +1,7 @@
 pub mod access;
 pub mod admin;
 pub mod admin_users;
+pub mod analytics;
 pub mod auth;
 pub mod availability;
 pub mod boutiques;
@@ -408,6 +409,12 @@ pub fn router(state: AppState) -> Router {
             get(admin::role_bindings_list),
         )
         .route("/api/v1/admin/roles", get(admin::roles_list))
+        .route("/api/v1/admin/analytics/overview", get(analytics::overview))
+        .route("/api/v1/admin/analytics/revenue", get(analytics::revenue))
+        .route("/api/v1/admin/analytics/bookings", get(analytics::bookings))
+        .route("/api/v1/admin/analytics/inventory", get(analytics::inventory))
+        .route("/api/v1/admin/analytics/funnel", get(analytics::funnel))
+        .route("/api/v1/admin/analytics/partners", get(analytics::partners))
         .route("/api/v1/admin/audit-events", get(admin::audit_events_list))
         .route(
             "/api/v1/admin/idempotency-records",
@@ -574,6 +581,12 @@ async fn echo(
         admin_users::reactivate_user,
         admin_users::grant_role,
         admin_users::revoke_binding,
+        analytics::overview,
+        analytics::revenue,
+        analytics::bookings,
+        analytics::inventory,
+        analytics::funnel,
+        analytics::partners,
     ),
     components(schemas(
         Health,

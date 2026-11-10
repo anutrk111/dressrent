@@ -84,6 +84,12 @@ const SCOPED_READS: &[&str] = &[
     "/api/v1/admin/roles",
     "/api/v1/admin/audit-events",
     "/api/v1/admin/idempotency-records",
+    "/api/v1/admin/analytics/overview?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/revenue?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/bookings?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/inventory?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/funnel?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/partners?from=2026-11-01&to=2026-11-10",
 ];
 
 /// Staff-account mutations: same contract, correct method per route and a

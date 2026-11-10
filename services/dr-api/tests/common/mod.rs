@@ -93,6 +93,25 @@ pub async fn slot(pool: &PgPool, kind: &str, capacity: i32) -> Uuid {
     .unwrap()
 }
 
+/// Slot in a specific city (serviceable pincode seeded for the same city).
+pub async fn slot_with_city(pool: &PgPool, city: Uuid, kind: &str, capacity: i32) -> Uuid {
+    sqlx::query("INSERT INTO serviceable_pincodes (city_id,pincode,active) VALUES ($1,$2,true) ON CONFLICT (city_id,pincode) DO NOTHING")
+        .bind(city)
+        .bind(TEST_PINCODE)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query_scalar(
+        "INSERT INTO slot_instances (city_id,kind,slot_range,capacity) VALUES ($1,$2,tstzrange(now(),now()+interval '2 hours','[)'),$3) RETURNING id",
+    )
+    .bind(city)
+    .bind(kind)
+    .bind(capacity)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 /// Date shifted so the historical literal 2026-11-06 maps to "today" (UTC).
 /// Keeps fixtures valid against the live clock and the booking window.
 pub fn dt(lit: &str) -> String {
