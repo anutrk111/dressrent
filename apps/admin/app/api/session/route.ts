@@ -29,7 +29,9 @@ export async function POST(req: Request) {
         ? { factor_token: b.factor_token, pin: b.pin }
         : typeof b.login_id === 'string' && typeof b.password === 'string'
           ? { login_id: b.login_id, password: b.password }
-          : null;
+          : typeof b.change_token === 'string' && typeof b.new_password === 'string'
+            ? { change_token: b.change_token, new_password: b.new_password }
+            : null;
   if (!creds) return Response.json({ code: 'BAD_REQUEST' }, { status: 400 });
   const result = await sessionLogin({ apiUrl: API }, creds);
   const jar = await cookies();

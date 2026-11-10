@@ -216,3 +216,27 @@ test('binary media preserves bytes and enforces exactly 10 MiB', async () => {
   assert.equal(failed.ok, false);
   assert.equal(failed.status, 413);
 });
+
+test('login: password_change_required relays change_token, no cookies', async () => {
+  const deps = { apiUrl: API, fetchImpl: stubFetch({
+    'POST /api/v1/auth/password-login': { body: { access_token: '', refresh_token: '', password_change_required: true, change_token: 'ct-1' } },
+  }) };
+  const r = await sessionLogin(deps, { login_id: 'staff.one', password: 'pw' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.password_change_required, true);
+  assert.equal(r.body.change_token, 'ct-1');
+  assert.equal(r.cookies.length, 0);
+});
+
+test('login: change_token branch exchanges and sets cookies', async () => {
+  const log = [];
+  const deps = { apiUrl: API, fetchImpl: stubFetch({
+    'POST /api/v1/auth/password-change': { body: { access_token: tok(NOW + 900), refresh_token: 'rt' } },
+    'GET /api/v1/me': { body: { is_admin: true } },
+  }, log) };
+  const r = await sessionLogin(deps, { change_token: 'ct-1', new_password: 'New-Staple-42' });
+  assert.equal(r.status, 200);
+  assert.equal(r.cookies.length, 2);
+  assert.equal(log[0].key, 'POST /api/v1/auth/password-change');
+  assert.equal(log[0].body, JSON.stringify({ change_token: 'ct-1', new_password: 'New-Staple-42' }));
+});

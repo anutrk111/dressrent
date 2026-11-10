@@ -275,7 +275,8 @@ export const listCategories = (b: string, t: string) => req<{ categories: Catego
 export const listDesigns = (b: string, t: string) => req<{ designs: Design[] }>(b, 'GET', '/api/v1/admin/designs', t);
 export const listVariants = (b: string, t: string) => req<{ variants: Variant[] }>(b, 'GET', '/api/v1/admin/variants', t);
 
-export interface AdminUser { id: string; mobile: string; display_name: string | null; status: string; is_admin: boolean; roles: string[]; created_at: string }
+export interface AdminUserBinding { id: string; role_key: string; city_id: string | null; city_name: string | null }
+export interface AdminUser { id: string; mobile: string; display_name: string | null; status: string; is_admin: boolean; login_id: string | null; password_must_change: boolean; roles: string[]; bindings: AdminUserBinding[]; created_at: string }
 export interface RoleBinding { id: string; user_id: string; user_label: string; role_key: string; city_name: string | null; boutique_id: string | null; granted_by: string | null; created_at: string }
 export interface Role { key: string; description: string; permission_count: number; member_count: number }
 export interface AuditEvent { id: string; actor_id: string | null; event_type: string; aggregate_id: string | null; created_at: string }
@@ -283,6 +284,31 @@ export const listAdminUsers = (b: string, t: string) => req<{ users: AdminUser[]
 export const listRoleBindings = (b: string, t: string) => req<{ bindings: RoleBinding[] }>(b, 'GET', '/api/v1/admin/role-bindings', t);
 export const listRoles = (b: string, t: string) => req<{ roles: Role[] }>(b, 'GET', '/api/v1/admin/roles', t);
 export const listAuditEvents = (b: string, t: string, eventType?: string) => req<{ events: AuditEvent[] }>(b, 'GET', `/api/v1/admin/audit-events${eventType ? `?event_type=${eventType}` : ''}`, t);
+
+// Staff account lifecycle (users.manage).
+export interface UserGrant { role_key: string; city_id?: string }
+export const createUser = (b: string, t: string, body: { mobile: string; display_name?: string; login_id: string; temp_password: string; grants: UserGrant[]; confirm_existing?: boolean }, idemKey?: string) =>
+  req<{ user_id: string; promoted: boolean }>(b, 'POST', '/api/v1/admin/users', t, body, idemKey);
+export const updateUser = (b: string, t: string, id: string, body: { display_name?: string; login_id?: string }) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/users/${id}`, t, body);
+export const resetUserPassword = (b: string, t: string, id: string, tempPassword: string, idemKey?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/admin/users/${id}/password-reset`, t, { temp_password: tempPassword }, idemKey);
+export const suspendUser = (b: string, t: string, id: string, reason?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/admin/users/${id}/suspend`, t, reason ? { reason } : {});
+export const reactivateUser = (b: string, t: string, id: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/admin/users/${id}/reactivate`, t, {});
+export const grantRole = (b: string, t: string, id: string, grant: UserGrant) =>
+  req<{ binding_id: string }>(b, 'POST', `/api/v1/admin/users/${id}/roles`, t, grant);
+export const revokeRoleBinding = (b: string, t: string, bindingId: string) =>
+  req<Record<string, unknown>>(b, 'DELETE', `/api/v1/admin/role-bindings/${bindingId}`, t, {});
+export const changeMyPassword = (b: string, t: string, currentPassword: string, newPassword: string) =>
+  req<TokenResponse>(b, 'POST', '/api/v1/me/password', t, { current_password: currentPassword, new_password: newPassword });
+
+// Direct (non-BFF) staff login helpers — used by the mobile app.
+export const passwordLogin = (baseUrl: string, loginId: string, password: string) =>
+  post<TokenResponse>(baseUrl, '/api/v1/auth/password-login', { login_id: loginId, password });
+export const completePasswordChange = (baseUrl: string, changeToken: string, newPassword: string) =>
+  post<TokenResponse>(baseUrl, '/api/v1/auth/password-change', { change_token: changeToken, new_password: newPassword });
 
 export const requestTryon = (b: string, t: string, sourceMediaId: string, listingId?: string, idemKey?: string) =>
   req<{ session_id: string; state: string }>(b, 'POST', '/api/v1/tryon', t, { source_media_id: sourceMediaId, ...(listingId ? { listing_id: listingId } : {}) }, idemKey);
