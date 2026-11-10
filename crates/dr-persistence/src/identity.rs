@@ -220,3 +220,64 @@ pub async fn revoke_refresh(pool: &PgPool, refresh_token: &str) -> Result<bool, 
     .rows_affected();
     Ok(n > 0)
 }
+
+pub const ADMIN_PIN_MAX_ATTEMPTS: i32 = 5;
+const ADMIN_PIN_USER_WINDOW_SECS: i64 = 900;
+const ADMIN_PIN_USER_MAX_FAILURES: i64 = 10;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum FactorGate {
+    /// Attempt recorded durably; caller may now compare the PIN.
+    Proceed,
+    /// Challenge exhausted/consumed or user temporarily locked out.
+    Locked,
+}
+
+/// Records one PIN attempt BEFORE the comparison, autocommitted so a wrong
+/// PIN can never roll its own increment back. Enforces: per-challenge cap,
+/// one-time consumption, and a per-user rolling lockout across challenges.
+pub async fn admin_factor_begin_attempt(
+    pool: &PgPool,
+    user: Uuid,
+    challenge: Uuid,
+) -> Result<FactorGate, IdentityError> {
+    let recent: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(attempt_count),0)::bigint FROM admin_factor_attempts WHERE user_id=$1 AND consumed_at IS NULL AND last_attempt_at>now()-make_interval(secs=>$2)",
+    )
+    .bind(user)
+    .bind(ADMIN_PIN_USER_WINDOW_SECS)
+    .fetch_one(pool)
+    .await?;
+    if recent >= ADMIN_PIN_USER_MAX_FAILURES {
+        return Ok(FactorGate::Locked);
+    }
+    let row = sqlx::query(
+        "INSERT INTO admin_factor_attempts (challenge_id,user_id,attempt_count) VALUES ($1,$2,1)
+         ON CONFLICT (challenge_id) DO UPDATE SET attempt_count=admin_factor_attempts.attempt_count+1,last_attempt_at=now()
+         WHERE admin_factor_attempts.consumed_at IS NULL AND admin_factor_attempts.attempt_count<$3 AND admin_factor_attempts.user_id=$2
+         RETURNING attempt_count",
+    )
+    .bind(challenge)
+    .bind(user)
+    .bind(ADMIN_PIN_MAX_ATTEMPTS)
+    .fetch_optional(pool)
+    .await?;
+    Ok(if row.is_some() {
+        FactorGate::Proceed
+    } else {
+        FactorGate::Locked
+    })
+}
+
+/// Atomically consumes the factor challenge after a correct PIN. Exactly one
+/// concurrent caller wins; replays get false and must not receive a session.
+pub async fn admin_factor_consume(pool: &PgPool, challenge: Uuid) -> Result<bool, IdentityError> {
+    let n = sqlx::query(
+        "UPDATE admin_factor_attempts SET consumed_at=now() WHERE challenge_id=$1 AND consumed_at IS NULL",
+    )
+    .bind(challenge)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n == 1)
+}

@@ -170,9 +170,22 @@ pub async fn admin_factor(
     Extension(id): Extension<RequestId>,
     Json(body): Json<AdminFactorRequest>,
 ) -> Response {
-    let Some((user_id, _)) = token::verify_factor(&state.signing_key, &body.factor_token) else {
+    let Some((user_id, challenge)) = token::verify_factor(&state.signing_key, &body.factor_token)
+    else {
         return err("FACTOR_INVALID", StatusCode::UNAUTHORIZED, id);
     };
+    match identity::admin_factor_begin_attempt(&state.pool, user_id, challenge).await {
+        Ok(identity::FactorGate::Proceed) => {}
+        Ok(identity::FactorGate::Locked) => {
+            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'auth.admin_factor_locked',$2,'{}')")
+                .bind(user_id)
+                .bind(challenge)
+                .execute(&state.pool)
+                .await;
+            return err("FACTOR_LOCKED", StatusCode::TOO_MANY_REQUESTS, id);
+        }
+        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
     let stored: Option<Vec<u8>> = match sqlx::query_scalar(
         "SELECT admin_pin_hash FROM users WHERE id=$1 AND is_admin AND status='ACTIVE'",
     )
@@ -191,6 +204,12 @@ pub async fn admin_factor(
         &identity::admin_pin_hash(&state.signing_key, &body.pin).await,
     ) {
         return err("FACTOR_INVALID", StatusCode::UNAUTHORIZED, id);
+    }
+    // One session per factor challenge: concurrent/replayed correct PINs lose.
+    match identity::admin_factor_consume(&state.pool, challenge).await {
+        Ok(true) => {}
+        Ok(false) => return err("FACTOR_INVALID", StatusCode::UNAUTHORIZED, id),
+        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
     match issue_tokens(&state, user_id, id).await {
         Ok(r) => r,
