@@ -4,9 +4,9 @@ Implement only the authorized phase. Preserve BR-01 through BR-65. Open O-01 thr
 
 ## Implemented surface
 
-P0 foundation plus P1 identity/access/media API. Endpoints under /api/v1: auth/otp/request, auth/otp/verify, auth/admin-factor, auth/refresh, me, media/upload-intents, media/{id}/content (PUT upload, GET download), media/{id}/finalize, media/{id}/download-intent, boutiques/{id}/members. Customer-purpose identity submission does not exist until P5; supplier-purpose submissions arrive in P2.
+P0 foundation plus P1 identity/access/media API. Endpoints under /api/v1: auth/otp/request, auth/otp/verify, auth/refresh, me, media/upload-intents, media/{id}/content (PUT upload, GET download), media/{id}/finalize, media/{id}/download-intent, boutiques/{id}/members. Customer-purpose identity submission does not exist until P5; supplier-purpose submissions arrive in P2.
 
-Set OTP_FIXED_CODE=123456 for local OTP login in development. It is rejected in production by startup guard G2. Admin users need a second factor: an admin_pin_hash provisioned on the user row (hmac of "admin-pin:<pin>" under TOKEN_SIGNING_KEY).
+Set OTP_FIXED_CODE=123456 for local customer OTP login in development. It is rejected in production by startup guard G2. Customers authenticate with OTP. Admin and staff authenticate with login ID + password only; do not require or present OTP, admin PIN, or a second-factor step for staff/admin sign-in. Keep customer OTP login unchanged. Staff password login must retain Argon2id hashing, rate limits/lockout, uniform credential errors, forced first-login password change, and audited account/password operations. Never describe a password-only admin login as stronger than multi-factor authentication; production readiness must be evaluated against the recorded business/security decision and release gates.
 
 ## Local setup
 
@@ -48,7 +48,7 @@ Staff users are created in the admin UI (Security → + New user) or via `POST /
 
 Staff sign in with ID + password (`POST /api/v1/auth/password-login`, Argon2id, 5 failures lock the id for 15 minutes, uniform INVALID_CREDENTIALS). An admin-set password forces a first-login change: the login returns `password_change_required` + a one-shot `pw_change` token (10 min, single-use via password-version match), completed at `POST /api/v1/auth/password-change`. Signed-in users can change their own password at `POST /api/v1/me/password`. Customers stay OTP-only.
 
-`DR_NEW_PASSWORD=... cargo run -p dr-api -- set-password <mobile> <login_id>` remains for bootstrapping the FIRST super admin only — do not use it for routine provisioning. Product decision: password is a SINGLE factor for admins (no OTP/PIN) — weaker than the OTP+PIN rule in the BRD; revisit before production.
+`DR_NEW_PASSWORD=... cargo run -p dr-api -- set-password <mobile> <login_id>` remains for bootstrapping the FIRST super admin only — do not use it for routine provisioning. Confirmed implementation direction for this task: admin/staff login uses login ID + password only, with no OTP/PIN login step. Customer login remains OTP-only.
 
 ## Admin analytics
 
