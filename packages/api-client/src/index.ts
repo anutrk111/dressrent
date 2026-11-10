@@ -19,7 +19,9 @@ async function post<T>(baseUrl: string, path: string, body: unknown, token?: str
   const value: unknown = await response.json();
   if (!response.ok) {
     const code = value && typeof value === 'object' && 'code' in value ? String(value.code) : 'REQUEST_FAILED';
-    throw new Error(code);
+    const err = new Error(code) as Error & { fields?: unknown };
+    if (value && typeof value === 'object' && 'fields' in value) err.fields = value.fields;
+    throw err;
   }
   return value as T;
 }
@@ -90,7 +92,9 @@ async function req<T>(baseUrl: string, method: string, path: string, token?: str
   const value: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
     const code = value && typeof value === 'object' && 'code' in value ? String(value.code) : 'REQUEST_FAILED';
-    throw new Error(code);
+    const err = new Error(code) as Error & { fields?: unknown };
+    if (value && typeof value === 'object' && 'fields' in value) err.fields = value.fields;
+    throw err;
   }
   return value as T;
 }
