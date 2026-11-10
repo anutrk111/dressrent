@@ -18,3 +18,8 @@ test('toCsv: formula-injection guard prefixes = + - @ and tab', () => {
   const out = toCsv([{ a: '=cmd()', b: '+SUM(1)' }, { a: '@ref', b: '\tevil' }], cols);
   assert.equal(out, "Alpha,Beta\r\n'=cmd(),'+SUM(1)\r\n'@ref,'\tevil");
 });
+
+test('toCsv: guard applies to strings only — numbers stay numeric', () => {
+  const out = toCsv([{ a: -500, b: '-500' }, { a: '=SUM(A1)', b: 12n }], cols);
+  assert.equal(out, "Alpha,Beta\r\n-500,'-500\r\n'=SUM(A1),12");
+});

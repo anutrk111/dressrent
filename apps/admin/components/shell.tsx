@@ -41,7 +41,11 @@ export function AppShell({ permissions, isAdmin, mobile, children }: {
             <div key={g.label} className="mb-4">
               {!collapsed && <p className="mb-1 px-2 text-xs font-medium uppercase tracking-wide text-sidebar-muted">{g.label}</p>}
               {g.items.map((i) => {
-                const active = i.href === '/' ? pathname === '/' : pathname.startsWith(i.href);
+                const candidates = palette
+                  .map((x) => x.href)
+                  .filter((h): h is string => !!h && (pathname === h || pathname.startsWith(h + '/')));
+                const longest = candidates.reduce((m, h) => Math.max(m, h.length), 0);
+                const active = i.href === '/' ? pathname === '/' : (pathname === i.href || pathname.startsWith(i.href + '/')) && i.href.length === longest;
                 const Icon = i.icon;
                 return (
                   <Link

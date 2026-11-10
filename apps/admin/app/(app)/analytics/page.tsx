@@ -28,11 +28,12 @@ function Inner() {
   const c = ov?.current;
   const p = ov?.previous;
   const locked = ov !== null && !ov.money_visible;
+  const showPrev = q.compare === true && rev?.previous != null;
   const trend = (bk?.current.series ?? []).map((s, i) => ({
     bucket: s.bucket,
     bookings: s.bookings,
     captured: rev?.current.series[i]?.captured ?? null,
-    captured_prev: rev?.previous?.series[i]?.captured ?? null,
+    ...(showPrev ? { captured_prev: rev?.previous?.series[i]?.captured ?? null } : {}),
   }));
   return (
     <>
@@ -58,8 +59,8 @@ function Inner() {
             <CardContent>
               <TrendChart data={trend} money={false} lines={[
                 { key: 'bookings', label: 'Bookings' },
-                { key: 'captured', label: 'Captured (₹)', color: 'var(--success)' },
-                { key: 'captured_prev', label: 'Captured prev', color: 'var(--muted-foreground)', dashed: true },
+                { key: 'captured', label: 'Captured (₹)', color: 'var(--success)', axis: 'right' },
+                ...(showPrev ? [{ key: 'captured_prev', label: 'Captured prev', color: 'var(--muted-foreground)', dashed: true, axis: 'right' as const }] : []),
               ]} />
             </CardContent>
           </Card>

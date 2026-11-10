@@ -26,17 +26,22 @@ export function TrendChart({
   height = 240,
 }: {
   data: Record<string, unknown>[];
-  lines: { key: string; label: string; color?: string; dashed?: boolean }[];
+  lines: { key: string; label: string; color?: string; dashed?: boolean; axis?: 'left' | 'right' }[];
   money?: boolean;
   height?: number;
 }) {
+  const hasRight = lines.some((l) => l.axis === 'right');
   return (
     <ResponsiveContainer width="100%" height={height}>
       <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
         <title>Trend over the selected window</title>
         <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
         <XAxis dataKey="bucket" tick={TICK} tickLine={false} />
-        <YAxis tick={TICK} tickLine={false} axisLine={false} tickFormatter={money ? INR : undefined} width={64} />
+        <YAxis yAxisId="left" tick={TICK} tickLine={false} axisLine={false}
+          tickFormatter={money ? INR : undefined} allowDecimals={false} width={64} />
+        {hasRight ? (
+          <YAxis yAxisId="right" orientation="right" tick={TICK} tickLine={false} axisLine={false} tickFormatter={INR} width={64} />
+        ) : null}
         <Tooltip formatter={(v) => (money ? INR(Number(v)) : Number(v))} />
         <Legend />
         {lines.map((l) => (
@@ -47,6 +52,7 @@ export function TrendChart({
             name={l.label}
             stroke={l.color ?? P}
             strokeWidth={2}
+            yAxisId={l.axis === 'right' ? 'right' : 'left'}
             strokeDasharray={l.dashed ? '6 4' : undefined}
             dot={false}
             isAnimationActive={false}

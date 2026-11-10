@@ -5,7 +5,7 @@ export function toCsv(rows: Record<string, unknown>[], columns: { key: string; l
   const esc = (v: unknown): string => {
     if (v === null || v === undefined) return '';
     let s = v instanceof Date ? v.toISOString() : String(v);
-    if (/^[=+\-@\t]/.test(s)) s = `'${s}`;
+    if (typeof v === 'string' && /^[=+\-@\t]/.test(s)) s = `'${s}`;
     if (/[",\n\r]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
     return s;
   };
