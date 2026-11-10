@@ -6,6 +6,12 @@ const paths = Object.keys(schema.paths).sort();
 test('contract exposes the current surface only', () => {
   assert.deepEqual(paths, [
     '/api/v1/admin/agreements',
+    '/api/v1/admin/analytics/bookings',
+    '/api/v1/admin/analytics/funnel',
+    '/api/v1/admin/analytics/inventory',
+    '/api/v1/admin/analytics/overview',
+    '/api/v1/admin/analytics/partners',
+    '/api/v1/admin/analytics/revenue',
     '/api/v1/admin/audit-events',
     '/api/v1/admin/booking-policy',
     '/api/v1/admin/categories',

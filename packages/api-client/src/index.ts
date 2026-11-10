@@ -374,3 +374,75 @@ export function rentalWindowFromSlots(
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_RANGE');
   return { rental_start: new Date(start).toISOString(), rental_end: new Date(end).toISOString() };
 }
+
+// ── Admin analytics ──────────────────────────────────────────────────────────
+export interface AnalyticsQuery {
+  from: string;
+  to: string;
+  city?: string;          // city UUID | 'unassigned' | omitted = all
+  compare?: boolean;
+  partner_type?: 'INDIVIDUAL' | 'BOUTIQUE' | 'COMPANY';
+}
+/// Shared querystring builder — pure + testable.
+export function analyticsQs(q: AnalyticsQuery): string {
+  const p = new URLSearchParams();
+  p.set('from', q.from);
+  p.set('to', q.to);
+  if (q.city && q.city !== 'all') p.set('city', q.city);
+  if (q.compare) p.set('compare', 'true');
+  if (q.partner_type) p.set('partner_type', q.partner_type);
+  return `?${p.toString()}`;
+}
+export interface AnalyticsWindow { from: string; to: string; bucket: 'day' | 'week' }
+export interface AnalyticsEnvelope<T> {
+  current: T;
+  previous: T | null;
+  money_visible: boolean;
+  window: AnalyticsWindow;
+  request_id: string;
+}
+export interface OverviewKpis {
+  bookings: number; items: number;
+  captured: number | null; refunded: number | null;
+  refunds_pending_count: number; refunds_pending: number | null;
+  net: number | null; company_revenue: number | null; aov: number | null;
+  cancellation_rate: number | null; utilization_pct: number | null;
+}
+export interface RevenuePoint {
+  bucket: string; captured: number | null; refunded: number | null; net: number | null;
+  rent: number | null; deposit: number | null; company_revenue: number | null; payouts: number | null;
+}
+export interface RevenueReport { totals: RevenuePoint; series: RevenuePoint[] }
+export interface BookingPoint { bucket: string; bookings: number; items: number; cancellations: number }
+export interface KeyCount { key: string; count: number }
+export interface BookingsReport {
+  totals: BookingPoint; series: BookingPoint[];
+  by_state: KeyCount[]; by_category: KeyCount[];
+  avg_lead_days: number | null; avg_rental_days: number | null;
+}
+export interface SlotCapacity { kind: string; capacity: number; confirmed: number; pct: number | null }
+export interface ListingRow { listing_id: string; category: string | null; items: number | null; rent: number | null; created_at: string | null }
+export interface InventoryReport {
+  utilization_pct: number | null; readiness_mix: KeyCount[]; custody_mix: KeyCount[];
+  slot_capacity: SlotCapacity[]; top_listings: ListingRow[]; idle_listings: ListingRow[];
+}
+export interface FunnelStage { key: string; label: string; count: number; distinct_users: number }
+export interface FunnelReport { stages: FunnelStage[]; hold_expiry_rate: number | null; tryon_sessions: number }
+export interface PartnerRow {
+  partner_id: string; display_name: string; kind: string;
+  active_listings: number; items_booked: number;
+  rent_gmv: number | null; owner_share: number | null;
+  payouts_completed: number | null; open_payable: number | null;
+}
+export const getAnalyticsOverview = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<OverviewKpis>>(b, 'GET', `/api/v1/admin/analytics/overview${analyticsQs(q)}`, t);
+export const getAnalyticsRevenue = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<RevenueReport>>(b, 'GET', `/api/v1/admin/analytics/revenue${analyticsQs(q)}`, t);
+export const getAnalyticsBookings = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<BookingsReport>>(b, 'GET', `/api/v1/admin/analytics/bookings${analyticsQs(q)}`, t);
+export const getAnalyticsInventory = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<InventoryReport>>(b, 'GET', `/api/v1/admin/analytics/inventory${analyticsQs(q)}`, t);
+export const getAnalyticsFunnel = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<FunnelReport>>(b, 'GET', `/api/v1/admin/analytics/funnel${analyticsQs(q)}`, t);
+export const getAnalyticsPartners = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<PartnerRow[]>>(b, 'GET', `/api/v1/admin/analytics/partners${analyticsQs(q)}`, t);

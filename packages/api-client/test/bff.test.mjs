@@ -240,3 +240,14 @@ test('login: change_token branch exchanges and sets cookies', async () => {
   assert.equal(log[0].key, 'POST /api/v1/auth/password-change');
   assert.equal(log[0].body, JSON.stringify({ change_token: 'ct-1', new_password: 'New-Staple-42' }));
 });
+
+test('analyticsQs: builds the analytics querystring', async () => {
+  const { analyticsQs } = await import('../src/index.ts');
+  assert.equal(analyticsQs({ from: '2026-11-01', to: '2026-11-10' }), '?from=2026-11-01&to=2026-11-10');
+  const q = analyticsQs({ from: '2026-11-01', to: '2026-11-10', city: 'unassigned', compare: true, partner_type: 'COMPANY' });
+  const p = new URLSearchParams(q.slice(1));
+  assert.equal(p.get('city'), 'unassigned');
+  assert.equal(p.get('compare'), 'true');
+  assert.equal(p.get('partner_type'), 'COMPANY');
+  assert.equal(analyticsQs({ from: 'a', to: 'b', city: 'all' }).includes('city'), false);
+});
