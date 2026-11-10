@@ -20,18 +20,20 @@ fn app(pool: &PgPool) -> axum::Router {
 
 const PW: &str = "Correct-Horse-9";
 
-async fn req(
-    app: &axum::Router,
-    uri: &str,
-    token: Option<&str>,
-) -> (StatusCode, Value) {
+async fn req(app: &axum::Router, uri: &str, token: Option<&str>) -> (StatusCode, Value) {
     let mut r = Request::builder().method("GET").uri(uri);
     if let Some(t) = token {
         r = r.header("authorization", format!("Bearer {t}"));
     }
-    let resp = app.clone().oneshot(r.body(Body::empty()).unwrap()).await.unwrap();
+    let resp = app
+        .clone()
+        .oneshot(r.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
     let s = resp.status();
-    let b = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+    let b = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
     (s, serde_json::from_slice(&b).unwrap_or(json!({})))
 }
 
@@ -51,7 +53,9 @@ async fn admin_token(app: &axum::Router, pool: &PgPool, mobile: &str, login: &st
         .execute(pool)
         .await
         .unwrap();
-    identity::set_credentials(pool, id, login, PW).await.unwrap();
+    identity::set_credentials(pool, id, login, PW)
+        .await
+        .unwrap();
     let resp = app
         .clone()
         .oneshot(
@@ -67,7 +71,9 @@ async fn admin_token(app: &axum::Router, pool: &PgPool, mobile: &str, login: &st
         .await
         .unwrap();
     let b: Value = serde_json::from_slice(
-        &axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap(),
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
     )
     .unwrap();
     b["access_token"].as_str().unwrap().to_owned()
@@ -143,7 +149,12 @@ async fn overview_exact_numbers(pool: PgPool) {
     .await
     .unwrap();
     let (f, to) = range();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let cur = &b["current"];
     let expected_orders: i64 = sqlx::query_scalar(
@@ -189,10 +200,20 @@ async fn ist_boundary_and_to_inclusive(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={d}&to={d}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={d}&to={d}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     assert_eq!(b["current"]["captured"], amt, "23:30 IST belongs to day D");
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={d}&to={d}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={d}&to={d}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     // A day after D must NOT include it (to is inclusive of D only).
     let next = sqlx::query_scalar::<_, String>("SELECT to_char($1::date + 1,'YYYY-MM-DD')")
@@ -200,7 +221,12 @@ async fn ist_boundary_and_to_inclusive(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    let (_s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={next}&to={next}"), Some(&t)).await;
+    let (_s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={next}&to={next}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(b["current"]["captured"], 0);
 }
 
@@ -217,11 +243,21 @@ async fn city_partition(pool: PgPool) {
     let (_oa, _pa, amt_a) = city_order(&pool, Some(city_a)).await;
     let (_ou, _pu, amt_u) = city_order(&pool, None).await;
     let (f, to) = range();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}&city={city_a}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}&city={city_a}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     assert_eq!(b["current"]["captured"], amt_a);
     assert_eq!(b["current"]["items"], 1);
-    let (_s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}&city=unassigned"), Some(&t)).await;
+    let (_s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}&city=unassigned"),
+        Some(&t),
+    )
+    .await;
     // Unassigned catches every order without a delivery visit.
     let unassigned_items: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.delivery_visit_id IS NULL AND o.created_at >= CURRENT_DATE - interval '14 days'",
@@ -231,7 +267,12 @@ async fn city_partition(pool: PgPool) {
     .unwrap();
     assert_eq!(b["current"]["items"], unassigned_items);
     assert!(b["current"]["captured"].as_i64().unwrap() >= amt_u);
-    let (_s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), Some(&t)).await;
+    let (_s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        Some(&t),
+    )
+    .await;
     // All = city + unassigned + every other city together (>= both).
     assert!(b["current"]["captured"].as_i64().unwrap() >= amt_a);
 }
@@ -253,7 +294,12 @@ async fn compare_returns_previous_window(pool: PgPool) {
         .await
         .unwrap();
     let (f, to) = range();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}&compare=true"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}&compare=true"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let prev_cap: i64 = sqlx::query_scalar(
         "SELECT COALESCE(sum(amount_paise),0)::bigint FROM payments WHERE state IN ('CAPTURED','REFUND_PENDING','REFUNDED') AND verified_by IS NOT NULL AND captured_at >= (CURRENT_DATE - interval '29 days') AND captured_at < (CURRENT_DATE - interval '14 days')",
@@ -265,7 +311,12 @@ async fn compare_returns_previous_window(pool: PgPool) {
     assert!(b["previous"]["bookings"].as_i64().unwrap() >= 1);
     let _ = prev_cap;
     // Current window should not contain the moved order.
-    let (s2, b2) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), Some(&t)).await;
+    let (s2, b2) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s2, StatusCode::OK, "{b2}");
     assert_eq!(b2["current"]["captured"], 0);
 }
@@ -275,10 +326,12 @@ async fn revenue_split_and_void_excluded(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000005", "ana.admin5").await;
     let (_o, payment, _amt) = city_order(&pool, None).await;
-    let owner: Uuid = sqlx::query_scalar("INSERT INTO partner_profiles (type,display_name) VALUES ('COMPANY','AnaCo') RETURNING id")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let owner: Uuid = sqlx::query_scalar(
+        "INSERT INTO partner_profiles (type,display_name) VALUES ('COMPANY','AnaCo') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let item_id: Uuid = sqlx::query_scalar("SELECT order_item_id FROM payment_allocations WHERE payment_id=$1 AND component='RENT' LIMIT 1")
         .bind(payment)
         .fetch_one(&pool)
@@ -304,10 +357,11 @@ async fn revenue_split_and_void_excluded(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let settle_id: Uuid = sqlx::query_scalar("SELECT id FROM settlements WHERE state='OPEN' LIMIT 1")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let settle_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM settlements WHERE state='OPEN' LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     sqlx::query("INSERT INTO payouts (business_ref,owner_id,settlement_id,amount_paise,state) VALUES ($1,$2,$3,3000,'COMPLETED')")
         .bind(Uuid::new_v4().to_string())
         .bind(owner)
@@ -316,7 +370,12 @@ async fn revenue_split_and_void_excluded(pool: PgPool) {
         .await
         .unwrap();
     let (f, to) = range();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/revenue?from={f}&to={to}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/revenue?from={f}&to={to}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let tot = &b["current"]["totals"];
     let rent: i64 = sqlx::query_scalar(
@@ -341,7 +400,10 @@ async fn revenue_split_and_void_excluded(pool: PgPool) {
     assert_eq!(tot["company_revenue"], company_sum);
     assert!(company_sum >= 4000);
     assert_eq!(tot["payouts"], payout_sum);
-    assert_eq!(tot["net"], tot["captured"].as_i64().unwrap() - tot["refunded"].as_i64().unwrap());
+    assert_eq!(
+        tot["net"],
+        tot["captured"].as_i64().unwrap() - tot["refunded"].as_i64().unwrap()
+    );
     // Zero-filled series has one label per bucket.
     assert!(b["current"]["series"].as_array().unwrap().len() >= 14);
 }
@@ -358,7 +420,12 @@ async fn bookings_lead_and_cancellation(pool: PgPool) {
         .await
         .unwrap();
     let (f, to) = range();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/bookings?from={f}&to={to}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/bookings?from={f}&to={to}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let cur = &b["current"];
     assert!(cur["totals"]["bookings"].as_i64().unwrap() >= 1);
@@ -376,7 +443,12 @@ async fn inventory_utilization_and_mix(pool: PgPool) {
     let (_p, items, _amt) = captured_order(&pool, 1).await;
     let _ = items;
     let (f, to) = range();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/inventory?from={f}&to={to}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/inventory?from={f}&to={to}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let cur = &b["current"];
     assert!(cur["utilization_pct"].as_f64().unwrap() >= 0.0);
@@ -403,7 +475,12 @@ async fn funnel_stages_and_hold_expiry(pool: PgPool) {
         .await
         .unwrap();
     let (f, to) = range();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/funnel?from={f}&to={to}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/funnel?from={f}&to={to}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let stages = b["current"]["stages"].as_array().unwrap();
     assert_eq!(stages.len(), 5);
@@ -417,12 +494,22 @@ async fn partners_gmv_and_type_filter(pool: PgPool) {
     let t = admin_token(&app, &pool, "+919880000009", "ana.admin9").await;
     let (_p, _items, _amt) = captured_order(&pool, 1).await;
     let (f, to) = range();
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/partners?from={f}&to={to}"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/partners?from={f}&to={to}"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let rows = b["current"].as_array().unwrap();
     assert!(!rows.is_empty());
     assert!(rows[0]["rent_gmv"].as_i64().unwrap_or(0) >= 0);
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/partners?from={f}&to={to}&partner_type=COMPANY"), Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/partners?from={f}&to={to}&partner_type=COMPANY"),
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     for r in b["current"].as_array().unwrap() {
         assert_eq!(r["kind"], "COMPANY");
@@ -435,27 +522,57 @@ async fn authorization_matrix(pool: PgPool) {
     let admin = admin_token(&app, &pool, "+919880000010", "ana.admin10").await;
     let (f, to) = range();
     // Anonymous → 401.
-    let (s, _) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), None).await;
+    let (s, _) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     // Customer → 403.
     let cust = common::login_token(&app, &pool, "+919880000011").await;
-    let (s, _) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), Some(&cust)).await;
+    let (s, _) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        Some(&cust),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     // FIELD_STAFF → 403.
     let fs = staff_token(&app, &pool, "+919880000012", "FIELD_STAFF", None).await;
-    let (s, _) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), Some(&fs)).await;
+    let (s, _) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        Some(&fs),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     // OPS_MANAGER → 200, money null, /revenue 403.
     let om = staff_token(&app, &pool, "+919880000013", "OPS_MANAGER", None).await;
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), Some(&om)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        Some(&om),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     assert_eq!(b["money_visible"], false);
     assert!(b["current"]["captured"].is_null());
-    let (s, _) = req(&app, &format!("/api/v1/admin/analytics/revenue?from={f}&to={to}"), Some(&om)).await;
+    let (s, _) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/revenue?from={f}&to={to}"),
+        Some(&om),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     // FINANCE → money visible.
     let fin = staff_token(&app, &pool, "+919880000014", "FINANCE", None).await;
-    let (s, b) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), Some(&fin)).await;
+    let (s, b) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        Some(&fin),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     assert_eq!(b["money_visible"], true);
     assert!(!b["current"]["captured"].is_null());
@@ -464,18 +581,30 @@ async fn authorization_matrix(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO role_permissions (role_key,permission_key) VALUES ('T_ANA','analytics.view')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_permissions (role_key,permission_key) VALUES ('T_ANA','analytics.view')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let city_a: Uuid = sqlx::query_scalar("SELECT id FROM cities LIMIT 1")
         .fetch_one(&pool)
         .await
         .unwrap();
     let scoped = staff_token(&app, &pool, "+919880000015", "T_ANA", Some(city_a)).await;
-    let (s, _) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}&city={city_a}"), Some(&scoped)).await;
+    let (s, _) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}&city={city_a}"),
+        Some(&scoped),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
-    let (s, _) = req(&app, &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"), Some(&scoped)).await;
+    let (s, _) = req(
+        &app,
+        &format!("/api/v1/admin/analytics/overview?from={f}&to={to}"),
+        Some(&scoped),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let _ = admin;
 }
@@ -484,15 +613,35 @@ async fn authorization_matrix(pool: PgPool) {
 async fn validation_errors(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000016", "ana.admin16").await;
-    let (s, b) = req(&app, "/api/v1/admin/analytics/overview?from=2026-11-10&to=2026-11-01", Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        "/api/v1/admin/analytics/overview?from=2026-11-10&to=2026-11-01",
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
     assert_eq!(b["code"], "INVALID_RANGE");
-    let (s, b) = req(&app, "/api/v1/admin/analytics/overview?from=2025-01-01&to=2026-02-01", Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        "/api/v1/admin/analytics/overview?from=2025-01-01&to=2026-02-01",
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
-    let (s, b) = req(&app, "/api/v1/admin/analytics/overview?from=2026-11-01&to=2026-11-10&city=not-a-uuid", Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        "/api/v1/admin/analytics/overview?from=2026-11-01&to=2026-11-10&city=not-a-uuid",
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
     assert_eq!(b["code"], "INVALID_CITY");
-    let (s, b) = req(&app, "/api/v1/admin/analytics/partners?from=2026-11-01&to=2026-11-10&partner_type=BOGUS", Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        "/api/v1/admin/analytics/partners?from=2026-11-01&to=2026-11-10&partner_type=BOGUS",
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
     assert_eq!(b["code"], "INVALID_PARTNER_TYPE");
 }
@@ -501,13 +650,26 @@ async fn validation_errors(pool: PgPool) {
 async fn zero_data_zero_fills(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000017", "ana.admin17").await;
-    let (s, b) = req(&app, "/api/v1/admin/analytics/revenue?from=2030-01-01&to=2030-01-31", Some(&t)).await;
+    let (s, b) = req(
+        &app,
+        "/api/v1/admin/analytics/revenue?from=2030-01-01&to=2030-01-31",
+        Some(&t),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{b}");
     let series = b["current"]["series"].as_array().unwrap();
     assert_eq!(series.len(), 31);
     assert!(series.iter().all(|p| p["captured"] == 0));
     assert_eq!(b["current"]["totals"]["captured"], 0);
-    let (_s, b) = req(&app, "/api/v1/admin/analytics/overview?from=2030-01-01&to=2030-01-31", Some(&t)).await;
+    let (_s, b) = req(
+        &app,
+        "/api/v1/admin/analytics/overview?from=2030-01-01&to=2030-01-31",
+        Some(&t),
+    )
+    .await;
     assert!(b["current"]["cancellation_rate"].is_null());
-    assert!(b["current"]["utilization_pct"].is_null() || b["current"]["utilization_pct"].as_f64() == Some(0.0));
+    assert!(
+        b["current"]["utilization_pct"].is_null()
+            || b["current"]["utilization_pct"].as_f64() == Some(0.0)
+    );
 }

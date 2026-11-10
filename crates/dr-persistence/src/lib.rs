@@ -1,6 +1,6 @@
 pub mod access;
-pub mod analytics;
 pub mod admin_ops;
+pub mod analytics;
 pub mod availability;
 pub mod catalog;
 pub mod checkout;

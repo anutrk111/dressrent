@@ -60,8 +60,10 @@ impl Window {
 /// `from`/`to` are IST calendar dates `YYYY-MM-DD`; the range is
 /// `[from 00:00 IST, (to+1) 00:00 IST)` — `to` inclusive, max 366 days.
 pub fn parse_window(from: &str, to: &str) -> Result<Window, AnalyticsError> {
-    let f = chrono::NaiveDate::parse_from_str(from, "%Y-%m-%d").map_err(|_| AnalyticsError::InvalidRange)?;
-    let t = chrono::NaiveDate::parse_from_str(to, "%Y-%m-%d").map_err(|_| AnalyticsError::InvalidRange)?;
+    let f = chrono::NaiveDate::parse_from_str(from, "%Y-%m-%d")
+        .map_err(|_| AnalyticsError::InvalidRange)?;
+    let t = chrono::NaiveDate::parse_from_str(to, "%Y-%m-%d")
+        .map_err(|_| AnalyticsError::InvalidRange)?;
     let days = (t - f).num_days() + 1;
     if t < f || days > MAX_RANGE_DAYS {
         return Err(AnalyticsError::InvalidRange);
@@ -72,7 +74,11 @@ pub fn parse_window(from: &str, to: &str) -> Result<Window, AnalyticsError> {
     Ok(Window {
         start,
         end,
-        bucket: if days <= DAY_BUCKET_DAYS { Bucket::Day } else { Bucket::Week },
+        bucket: if days <= DAY_BUCKET_DAYS {
+            Bucket::Day
+        } else {
+            Bucket::Week
+        },
     })
 }
 
@@ -92,20 +98,16 @@ fn city_args(city: &CityFilter) -> (Option<Uuid>, bool) {
 }
 
 /// Item→city join fragment (order_items → delivery visit → slot → city).
-const ITEM_JOIN: &str =
-    "LEFT JOIN visits v ON v.id=oi.delivery_visit_id LEFT JOIN slot_instances si ON si.id=v.slot_id";
+const ITEM_JOIN: &str = "LEFT JOIN visits v ON v.id=oi.delivery_visit_id LEFT JOIN slot_instances si ON si.id=v.slot_id";
 /// City predicate over that join ($3=city, $4=unassigned).
-const ITEM_PRED: &str =
-    "(($3::uuid IS NOT NULL AND si.city_id=$3) OR ($4::bool AND si.city_id IS NULL) OR ($3::uuid IS NULL AND NOT $4::bool))";
+const ITEM_PRED: &str = "(($3::uuid IS NOT NULL AND si.city_id=$3) OR ($4::bool AND si.city_id IS NULL) OR ($3::uuid IS NULL AND NOT $4::bool))";
 /// Order-level: an order belongs to a city/unassigned if ANY of its items do.
-const ORDER_PRED: &str =
-    "EXISTS(SELECT 1 FROM order_items oi2 LEFT JOIN visits v2 ON v2.id=oi2.delivery_visit_id LEFT JOIN slot_instances si2 ON si2.id=v2.slot_id WHERE oi2.order_id=orders.id AND (($3::uuid IS NOT NULL AND si2.city_id=$3) OR ($4::bool AND si2.city_id IS NULL) OR ($3::uuid IS NULL AND NOT $4::bool)))";
+const ORDER_PRED: &str = "EXISTS(SELECT 1 FROM order_items oi2 LEFT JOIN visits v2 ON v2.id=oi2.delivery_visit_id LEFT JOIN slot_instances si2 ON si2.id=v2.slot_id WHERE oi2.order_id=orders.id AND (($3::uuid IS NOT NULL AND si2.city_id=$3) OR ($4::bool AND si2.city_id IS NULL) OR ($3::uuid IS NULL AND NOT $4::bool)))";
 
 /// Zero-filled IST bucket series as a SQL fragment:
 /// `b` = bucket start (timestamptz, IST-aligned), label YYYY-MM-DD.
 /// Uses binds $1,$2 (window), $5 (bucket key), $6 (step days).
-const BUCKETS_CTE: &str =
-    "buckets AS (SELECT generate_series($1::timestamptz, $2::timestamptz - interval '1 second', make_interval(days=>$6::int)) AS b)";
+const BUCKETS_CTE: &str = "buckets AS (SELECT generate_series($1::timestamptz, $2::timestamptz - interval '1 second', make_interval(days=>$6::int)) AS b)";
 const BUCKET_LABEL: &str = "to_char(b.b AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD')";
 
 fn bk(ts: &str) -> String {
@@ -114,7 +116,11 @@ fn bk(ts: &str) -> String {
 
 macro_rules! q {
     ($sql:expr, $w:expr, $c:expr, $u:expr) => {
-        sqlx::query($sql).bind($w.start).bind($w.end).bind($c).bind($u)
+        sqlx::query($sql)
+            .bind($w.start)
+            .bind($w.end)
+            .bind($c)
+            .bind($u)
     };
 }
 
@@ -230,7 +236,13 @@ pub async fn overview(
     city: &CityFilter,
 ) -> Result<OverviewKpis, AnalyticsError> {
     let (c, u) = city_args(city);
-    async fn n(pool: &PgPool, sql: &str, w: &Window, c: Option<Uuid>, u: bool) -> Result<i64, sqlx::Error> {
+    async fn n(
+        pool: &PgPool,
+        sql: &str,
+        w: &Window,
+        c: Option<Uuid>,
+        u: bool,
+    ) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar(sql)
             .bind(w.start)
             .bind(w.end)
@@ -239,7 +251,16 @@ pub async fn overview(
             .fetch_one(pool)
             .await
     }
-    let bookings = n(pool, &format!("SELECT count(*) FROM orders WHERE created_at>=$1 AND created_at<$2 AND {ORDER_PRED}"), w, c, u).await?;
+    let bookings = n(
+        pool,
+        &format!(
+            "SELECT count(*) FROM orders WHERE created_at>=$1 AND created_at<$2 AND {ORDER_PRED}"
+        ),
+        w,
+        c,
+        u,
+    )
+    .await?;
     let items = n(pool, &format!("SELECT count(*) FROM order_items oi JOIN orders ON orders.id=oi.order_id {ITEM_JOIN} WHERE orders.created_at>=$1 AND orders.created_at<$2 AND {ITEM_PRED}"), w, c, u).await?;
     let captured = n(pool, &format!("SELECT COALESCE(sum(p.amount_paise),0)::bigint FROM payments p JOIN orders ON orders.id=p.order_id WHERE p.state IN ('CAPTURED','REFUND_PENDING','REFUNDED') AND p.captured_at>=$1 AND p.captured_at<$2 AND p.verified_by IS NOT NULL AND {ORDER_PRED}"), w, c, u).await?;
     let captured_n = n(pool, &format!("SELECT count(*) FROM payments p JOIN orders ON orders.id=p.order_id WHERE p.state IN ('CAPTURED','REFUND_PENDING','REFUNDED') AND p.captured_at>=$1 AND p.captured_at<$2 AND p.verified_by IS NOT NULL AND {ORDER_PRED}"), w, c, u).await?;
@@ -265,7 +286,11 @@ pub async fn overview(
         refunds_pending: Some(pend.get("s")),
         net: Some(captured - refunded),
         company_revenue: Some(company),
-        aov: if captured_n > 0 { Some(captured / captured_n) } else { None },
+        aov: if captured_n > 0 {
+            Some(captured / captured_n)
+        } else {
+            None
+        },
         cancellation_rate: (items > 0).then_some(cancels as f64 / items as f64),
         utilization_pct: util,
     })
@@ -397,7 +422,12 @@ pub async fn bookings_report(
     .fetch_all(pool)
     .await?;
     let mut series = Vec::with_capacity(rows.len());
-    let mut totals = BookingPoint { bucket: String::new(), bookings: 0, items: 0, cancellations: 0 };
+    let mut totals = BookingPoint {
+        bucket: String::new(),
+        bookings: 0,
+        items: 0,
+        cancellations: 0,
+    };
     for r in &rows {
         let p = BookingPoint {
             bucket: r.get("bucket"),

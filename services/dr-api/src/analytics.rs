@@ -8,9 +8,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use dr_persistence::analytics::{
-    self, AnalyticsError, CityFilter, OverviewKpis,
-};
+use dr_persistence::analytics::{self, AnalyticsError, CityFilter, OverviewKpis};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -58,10 +56,15 @@ async fn ctx(
         },
     };
     require_permission(state, user.clone(), "analytics.view", city_arg, None, id).await?;
-    let money_visible =
-        dr_persistence::access::has_permission(&state.pool, user.0, "finance.manage", city_arg, None)
-            .await
-            .unwrap_or(false);
+    let money_visible = dr_persistence::access::has_permission(
+        &state.pool,
+        user.0,
+        "finance.manage",
+        city_arg,
+        None,
+    )
+    .await
+    .unwrap_or(false);
     Ok(Ctx {
         window,
         city,
@@ -73,15 +76,12 @@ async fn ctx(
 
 fn map(e: AnalyticsError, id: RequestId) -> Response {
     match e {
-        AnalyticsError::InvalidRange => {
-            err("INVALID_RANGE", StatusCode::UNPROCESSABLE_ENTITY, id)
-        }
+        AnalyticsError::InvalidRange => err("INVALID_RANGE", StatusCode::UNPROCESSABLE_ENTITY, id),
         AnalyticsError::Database(_) => {
             err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
         }
     }
 }
-
 
 async fn respond<F, Fut>(c: &Ctx, id: RequestId, f: F) -> Response
 where
@@ -171,7 +171,8 @@ pub async fn overview(
             mask_overview(&mut k);
         }
         Ok::<_, AnalyticsError>(serde_json::to_value(k).unwrap_or_default())
-    }).await
+    })
+    .await
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/analytics/revenue", params(AnalyticsQuery),
@@ -194,7 +195,8 @@ pub async fn revenue(
     respond(&c, id, |w: analytics::Window| async move {
         let r = analytics::revenue_series(pool, &w, &c.city).await?;
         Ok::<_, AnalyticsError>(serde_json::to_value(r).unwrap_or_default())
-    }).await
+    })
+    .await
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/analytics/bookings", params(AnalyticsQuery),
@@ -213,7 +215,8 @@ pub async fn bookings(
     respond(&c, id, |w: analytics::Window| async move {
         let r = analytics::bookings_report(pool, &w, &c.city).await?;
         Ok::<_, AnalyticsError>(serde_json::to_value(r).unwrap_or_default())
-    }).await
+    })
+    .await
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/analytics/inventory", params(AnalyticsQuery),
@@ -235,7 +238,8 @@ pub async fn inventory(
             mask_inventory(&mut r);
         }
         Ok::<_, AnalyticsError>(serde_json::to_value(r).unwrap_or_default())
-    }).await
+    })
+    .await
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/analytics/funnel", params(AnalyticsQuery),
@@ -254,7 +258,8 @@ pub async fn funnel(
     respond(&c, id, |w: analytics::Window| async move {
         let r = analytics::funnel_report(pool, &w, &c.city).await?;
         Ok::<_, AnalyticsError>(serde_json::to_value(r).unwrap_or_default())
-    }).await
+    })
+    .await
 }
 
 #[utoipa::path(get, path = "/api/v1/admin/analytics/partners", params(AnalyticsQuery),
@@ -281,5 +286,6 @@ pub async fn partners(
             mask_partners(&mut r);
         }
         Ok::<_, AnalyticsError>(serde_json::to_value(r).unwrap_or_default())
-    }).await
+    })
+    .await
 }

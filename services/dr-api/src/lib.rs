@@ -412,7 +412,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/analytics/overview", get(analytics::overview))
         .route("/api/v1/admin/analytics/revenue", get(analytics::revenue))
         .route("/api/v1/admin/analytics/bookings", get(analytics::bookings))
-        .route("/api/v1/admin/analytics/inventory", get(analytics::inventory))
+        .route(
+            "/api/v1/admin/analytics/inventory",
+            get(analytics::inventory),
+        )
         .route("/api/v1/admin/analytics/funnel", get(analytics::funnel))
         .route("/api/v1/admin/analytics/partners", get(analytics::partners))
         .route("/api/v1/admin/audit-events", get(admin::audit_events_list))
