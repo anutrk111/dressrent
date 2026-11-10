@@ -1,6 +1,6 @@
 'use client';
-import { createUnit, createUnitBlock, createVariant, decidePublication, getListingApplication, getUnit, listAdminListings, listListingApplications, listUnits, updateUnit } from '@dressrent/api-client';
-import type { AdminListing, ListingApplication, ListingApplicationDetail, Unit, UnitDetail } from '@dressrent/api-client';
+import { createUnit, createUnitBlock, createVariant, decidePublication, getAdminListing, getListingApplication, getUnit, listAdminListings, listListingApplications, listUnits, updateListingState, updateUnit } from '@dressrent/api-client';
+import type { AdminListing, AdminListingDetail, ListingApplication, ListingApplicationDetail, Unit, UnitDetail } from '@dressrent/api-client';
 import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Column, DataTable, DateTimeText, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, FormField, IdChip, Input, MoneyText, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
@@ -17,8 +17,15 @@ export default function Catalog() {
       .catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
   }, []);
   useEffect(() => load(), [load]);
+  const [listingDetail, setListingDetail] = useState<AdminListingDetail | null | 'loading'>(null);
+  const openListing = (id: string) => {
+    setListingDetail('loading');
+    void getAdminListing(BFF, '', id)
+      .then((r) => setListingDetail(r.listing))
+      .catch((e) => { setListingDetail(null); toast.error(e instanceof Error ? e.message : 'FAILED'); });
+  };
   const listCols: Column<AdminListing>[] = [
-    { key: 'id', header: 'Listing', cell: (l) => <IdChip value={l.id} /> },
+    { key: 'id', header: 'Listing', cell: (l) => <button className="text-primary underline-offset-2 hover:underline" onClick={() => openListing(l.id)}><IdChip value={l.id} /></button> },
     { key: 'app', header: 'Application', cell: (l) => <IdChip value={l.application_id} /> },
     { key: 'state', header: 'State', cell: (l) => <StatusBadge state={l.publication_state} /> },
     { key: 'rent', header: 'Rent', cell: (l) => <MoneyText paise={l.rent_paise} /> },
@@ -144,6 +151,28 @@ export default function Catalog() {
               void p.then(() => { toast.success('Created'); setAdding(null); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'));
             }}>Create</Button>
           </DialogFooter>
+        </DialogContent>
+      </DialogRoot>
+      <DialogRoot open={listingDetail !== null} onOpenChange={(o) => !o && setListingDetail(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Listing detail</DialogTitle><DialogDescription>Terms, commitment window and inventory rollup.</DialogDescription></DialogHeader>
+          {listingDetail === 'loading' ? <p className="text-sm text-muted-foreground">Loading…</p> : listingDetail ? (
+            <div className="grid gap-3 text-sm">
+              <div className="flex items-center gap-2"><span className="font-medium">{listingDetail.partner_display_name || '—'}</span><Badge variant="outline">{listingDetail.category_name}</Badge><StatusBadge state={listingDetail.publication_state} /></div>
+              <div className="text-xs text-muted-foreground">
+                {listingDetail.rent_paise != null ? <><MoneyText paise={listingDetail.rent_paise} /> rent · <MoneyText paise={listingDetail.deposit_paise ?? 0} /> dep · {(listingDetail.owner_share_bps ?? 0) / 100}% · </> : null}
+                {listingDetail.commitment_end ? <>commitment to <DateTimeText iso={listingDetail.commitment_end} /> · </> : 'no active commitment · '}
+                {listingDetail.variant_count} variants · {listingDetail.unit_count} units
+              </div>
+            </div>
+          ) : null}
+          {listingDetail && listingDetail !== 'loading' && listingDetail.publication_state !== 'EXPIRED_DELISTED' ? (
+            <DialogFooter>
+              {listingDetail.publication_state === 'ACTIVE' ? <Button variant="secondary" onClick={() => void updateListingState(BFF, '', listingDetail.id, 'PAUSE').then(() => { toast.success('Paused'); openListing(listingDetail.id); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}>Pause</Button> : null}
+              {listingDetail.publication_state === 'PAUSED' ? <Button onClick={() => void updateListingState(BFF, '', listingDetail.id, 'RESUME').then(() => { toast.success('Resumed'); openListing(listingDetail.id); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}>Resume</Button> : null}
+              <Button variant="destructive" onClick={() => void updateListingState(BFF, '', listingDetail.id, 'SUSPEND').then(() => { toast.success('Suspended'); openListing(listingDetail.id); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}>Suspend</Button>
+            </DialogFooter>
+          ) : null}
         </DialogContent>
       </DialogRoot>
       <DialogRoot open={unitDetail !== null} onOpenChange={(o) => !o && setUnitDetail(null)}>

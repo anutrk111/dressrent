@@ -280,6 +280,18 @@ export interface Category { id: string; parent_id: string | null; name: string; 
 export interface Design { id: string; category_id: string; category_name: string; name: string }
 export interface Variant { id: string; listing_id: string; size_label: string; measurements: Record<string, unknown> }
 export const listCategories = (b: string, t: string) => req<{ categories: Category[] }>(b, 'GET', '/api/v1/admin/categories', t);
+export const createCategory = (b: string, t: string, body: { name: string; parent_id?: string; measurement_rules: Record<string, unknown> }) =>
+  req<{ category_id: string }>(b, 'POST', '/api/v1/admin/categories', t, body);
+export const updateCategory = (b: string, t: string, id: string, body: { name?: string; parent_id?: string | null; measurement_rules?: Record<string, unknown> }) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/categories/${id}`, t, body);
+export const createDesign = (b: string, t: string, body: { category_id: string; name: string }) =>
+  req<{ design_id: string }>(b, 'POST', '/api/v1/admin/designs', t, body);
+export const updateDesign = (b: string, t: string, id: string, name: string) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/designs/${id}`, t, { name });
+export interface AdminListingDetail { id: string; application_id: string; partner_profile_id: string; partner_display_name: string; category_name: string; publication_state: string; rent_paise: number | null; deposit_paise: number | null; owner_share_bps: number | null; commitment_end: string | null; variant_count: number; unit_count: number; created_at: string }
+export const getAdminListing = (b: string, t: string, id: string) => req<{ listing: AdminListingDetail }>(b, 'GET', `/api/v1/admin/listings/${id}`, t);
+export const updateListingState = (b: string, t: string, id: string, action: 'PAUSE' | 'RESUME' | 'SUSPEND') =>
+  req<{ publication_state: string }>(b, 'PATCH', `/api/v1/admin/listings/${id}`, t, { action });
 export const listDesigns = (b: string, t: string) => req<{ designs: Design[] }>(b, 'GET', '/api/v1/admin/designs', t);
 export const listVariants = (b: string, t: string) => req<{ variants: Variant[] }>(b, 'GET', '/api/v1/admin/variants', t);
 

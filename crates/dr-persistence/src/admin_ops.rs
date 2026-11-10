@@ -1740,3 +1740,251 @@ pub async fn get_unit_detail(pool: &PgPool, unit: Uuid) -> Result<Option<UnitDet
         created_at: r.get("created_at"),
     }))
 }
+
+/// Catalog: listing publication-state transition — PAUSE/RESUME/SUSPEND
+/// only; EXPIRED_DELISTED is owned by the commitment-expiry worker.
+pub async fn set_listing_state(
+    pool: &PgPool,
+    listing: Uuid,
+    action: &str,
+    actor: Uuid,
+) -> Result<String, AdminError> {
+    let target = match action {
+        "PAUSE" => ("ACTIVE", "PAUSED"),
+        "RESUME" => ("PAUSED", "ACTIVE"),
+        "SUSPEND" => ("", "SUSPENDED"),
+        _ => return Err(AdminError::InvalidState),
+    };
+    let changed: String = if target.0.is_empty() {
+        sqlx::query_scalar(
+            "UPDATE listings SET publication_state=$2 WHERE id=$1 AND publication_state<>'EXPIRED_DELISTED' RETURNING publication_state",
+        )
+        .bind(listing)
+        .bind(target.1)
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or_default()
+    } else {
+        sqlx::query_scalar(
+            "UPDATE listings SET publication_state=$2 WHERE id=$1 AND publication_state=$3 RETURNING publication_state",
+        )
+        .bind(listing)
+        .bind(target.1)
+        .bind(target.0)
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or_default()
+    };
+    if changed.is_empty() {
+        return Err(AdminError::InvalidState);
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.listing_state',$2,$3)")
+        .bind(actor)
+        .bind(listing)
+        .bind(serde_json::json!({"action":action,"state":changed}))
+        .execute(pool)
+        .await?;
+    Ok(changed)
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct ListingDetail {
+    pub id: Uuid,
+    pub application_id: Uuid,
+    pub partner_profile_id: Uuid,
+    pub partner_display_name: String,
+    pub category_name: String,
+    pub publication_state: String,
+    pub rent_paise: Option<i64>,
+    pub deposit_paise: Option<i64>,
+    pub owner_share_bps: Option<i32>,
+    pub commitment_end: Option<chrono::DateTime<chrono::Utc>>,
+    pub variant_count: i64,
+    pub unit_count: i64,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Catalog: one listing with terms, commitment window and inventory rollup.
+pub async fn get_listing_detail(
+    pool: &PgPool,
+    listing: Uuid,
+) -> Result<Option<ListingDetail>, AdminError> {
+    let row = sqlx::query(
+        "SELECT l.id,l.application_id,l.partner_profile_id,l.publication_state,l.created_at,p.display_name,c.name AS category_name,t.rent_paise,t.deposit_paise,t.owner_share_bps,(SELECT max(lc.end_at) FROM listing_commitments lc WHERE lc.listing_id=l.id AND lc.state='ACTIVE') AS commitment_end,(SELECT count(*) FROM variants v WHERE v.listing_id=l.id) AS variant_count,(SELECT count(*) FROM garment_units u JOIN variants v ON v.id=u.variant_id WHERE v.listing_id=l.id) AS unit_count FROM listings l JOIN partner_profiles p ON p.id=l.partner_profile_id JOIN categories c ON c.id=l.category_id LEFT JOIN LATERAL (SELECT rent_paise,deposit_paise,owner_share_bps FROM listing_terms WHERE listing_id=l.id ORDER BY revision DESC LIMIT 1) t ON true WHERE l.id=$1",
+    )
+    .bind(listing)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| ListingDetail {
+        id: r.get("id"),
+        application_id: r.get("application_id"),
+        partner_profile_id: r.get("partner_profile_id"),
+        partner_display_name: r.get("display_name"),
+        category_name: r.get("category_name"),
+        publication_state: r.get("publication_state"),
+        rent_paise: r.get("rent_paise"),
+        deposit_paise: r.get("deposit_paise"),
+        owner_share_bps: r.get("owner_share_bps"),
+        commitment_end: r.get("commitment_end"),
+        variant_count: r.get("variant_count"),
+        unit_count: r.get("unit_count"),
+        created_at: r.get("created_at"),
+    }))
+}
+
+/// Taxonomy: create a category — rejects a self-parent and missing parent.
+pub async fn create_category(
+    pool: &PgPool,
+    name: &str,
+    parent: Option<Uuid>,
+    measurement_rules: serde_json::Value,
+    actor: Uuid,
+) -> Result<Uuid, AdminError> {
+    if let Some(p) = parent {
+        let ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM categories WHERE id=$1)")
+            .bind(p)
+            .fetch_one(pool)
+            .await?;
+        if !ok {
+            return Err(AdminError::NotFound);
+        }
+    }
+    let id: Uuid = match sqlx::query_scalar(
+        "INSERT INTO categories (name,parent_id,measurement_rules) VALUES ($1,$2,$3) RETURNING id",
+    )
+    .bind(name)
+    .bind(parent)
+    .bind(&measurement_rules)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(id) => id,
+        Err(e)
+            if e.as_database_error()
+                .is_some_and(|d| d.is_unique_violation()) =>
+        {
+            return Err(AdminError::InvalidState);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.category.create',$2,$3)")
+        .bind(actor)
+        .bind(id)
+        .bind(serde_json::json!({"name":name}))
+        .execute(pool)
+        .await?;
+    Ok(id)
+}
+
+/// Taxonomy: rename/re-parent a category or change its measurement rules.
+/// Parent cycles are rejected.
+pub async fn update_category(
+    pool: &PgPool,
+    id: Uuid,
+    name: Option<&str>,
+    parent: Option<Option<Uuid>>,
+    measurement_rules: Option<serde_json::Value>,
+    actor: Uuid,
+) -> Result<(), AdminError> {
+    if let Some(Some(p)) = parent {
+        if p == id {
+            return Err(AdminError::InvalidState);
+        }
+        let cycle: bool = sqlx::query_scalar(
+            "WITH RECURSIVE anc AS (SELECT id,parent_id FROM categories WHERE id=$2 UNION ALL SELECT c.id,c.parent_id FROM categories c JOIN anc a ON c.id=a.parent_id) SELECT EXISTS(SELECT 1 FROM anc WHERE id=$1)",
+        )
+        .bind(id)
+        .bind(p)
+        .fetch_one(pool)
+        .await?;
+        if cycle {
+            return Err(AdminError::InvalidState);
+        }
+    }
+    let changed = sqlx::query(
+        "UPDATE categories SET name=COALESCE($2,name),parent_id=CASE WHEN $3 THEN $4 ELSE parent_id END,measurement_rules=COALESCE($5,measurement_rules) WHERE id=$1",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(parent.is_some())
+    .bind(parent.flatten())
+    .bind(&measurement_rules)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(AdminError::NotFound);
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.category.update',$2,$3)")
+        .bind(actor)
+        .bind(id)
+        .bind(serde_json::json!({}))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Taxonomy: create a design under a category.
+pub async fn create_design(
+    pool: &PgPool,
+    category: Uuid,
+    name: &str,
+    actor: Uuid,
+) -> Result<Uuid, AdminError> {
+    let ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM categories WHERE id=$1)")
+        .bind(category)
+        .fetch_one(pool)
+        .await?;
+    if !ok {
+        return Err(AdminError::NotFound);
+    }
+    let id: Uuid = match sqlx::query_scalar(
+        "INSERT INTO designs (category_id,name) VALUES ($1,$2) RETURNING id",
+    )
+    .bind(category)
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(id) => id,
+        Err(e)
+            if e.as_database_error()
+                .is_some_and(|d| d.is_unique_violation()) =>
+        {
+            return Err(AdminError::InvalidState);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.design.create',$2,$3)")
+        .bind(actor)
+        .bind(id)
+        .bind(serde_json::json!({"name":name}))
+        .execute(pool)
+        .await?;
+    Ok(id)
+}
+
+/// Taxonomy: rename a design.
+pub async fn update_design(
+    pool: &PgPool,
+    id: Uuid,
+    name: &str,
+    actor: Uuid,
+) -> Result<(), AdminError> {
+    let changed = sqlx::query("UPDATE designs SET name=$2 WHERE id=$1")
+        .bind(id)
+        .bind(name)
+        .execute(pool)
+        .await?
+        .rows_affected();
+    if changed == 0 {
+        return Err(AdminError::NotFound);
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.design.update',$2,$3)")
+        .bind(actor)
+        .bind(id)
+        .bind(serde_json::json!({}))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
