@@ -454,7 +454,7 @@ async fn inventory_utilization_and_mix(pool: PgPool) {
     assert!(cur["utilization_pct"].as_f64().unwrap() >= 0.0);
     assert!(!cur["readiness_mix"].as_array().unwrap().is_empty());
     assert!(!cur["custody_mix"].as_array().unwrap().is_empty());
-    assert!(cur["top_listings"].as_array().unwrap().len() >= 1);
+    assert!(!cur["top_listings"].as_array().unwrap().is_empty());
     // idle_listings present (seeded units are bookable but only some are ordered).
     let _ = cur["idle_listings"].as_array().unwrap();
 }

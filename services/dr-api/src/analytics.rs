@@ -55,7 +55,7 @@ async fn ctx(
             Err(_) => return Err(err("INVALID_CITY", StatusCode::UNPROCESSABLE_ENTITY, id)),
         },
     };
-    require_permission(state, user.clone(), "analytics.view", city_arg, None, id).await?;
+    require_permission(state, *user, "analytics.view", city_arg, None, id).await?;
     let money_visible = dr_persistence::access::has_permission(
         &state.pool,
         user.0,
