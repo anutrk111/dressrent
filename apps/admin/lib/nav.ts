@@ -1,6 +1,7 @@
 import {
-  Activity, BookOpenCheck, CalendarClock, FileText, Landmark, LayoutDashboard,
-  MessageSquare, PackageSearch, ShieldCheck, Sparkles, Truck, UserCheck, Users, Wrench,
+  Activity, Banknote, BookOpenCheck, CalendarClock, ClipboardCheck, FileText, Landmark,
+  LayoutDashboard, MessageSquare, PackageSearch, Plug, Receipt, ShieldCheck, Sparkles,
+  Truck, Undo2, UserCheck, Users, Wrench,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -16,6 +17,7 @@ export const NAV: NavGroup[] = [
   { label: 'Operations', items: [
     { label: 'Dispatch', href: '/ops/dispatch', icon: Truck, scope: 'ops.assign' },
     { label: 'Custody', href: '/ops/custody', icon: PackageSearch, scope: 'order.view' },
+    { label: 'Inspections', href: '/assessment', icon: ClipboardCheck, scope: 'inspection.review' },
   ]},
   { label: 'Approvals', items: [
     { label: 'Compliance', href: '/compliance', icon: UserCheck, scope: 'compliance.review' },
@@ -27,8 +29,11 @@ export const NAV: NavGroup[] = [
     { label: 'Calendar', href: '/calendar', icon: CalendarClock, scope: 'calendar.manage' },
   ]},
   { label: 'Finance', items: [
+    { label: 'Orders', href: '/finance/orders', icon: Receipt, scope: 'order.view' },
+    { label: 'Refunds', href: '/finance/refunds', icon: Undo2, scope: 'refund.execute' },
     { label: 'Reconciliation', href: '/finance/reconciliation', icon: Landmark, scope: 'refund.execute' },
-    { label: 'Payouts', href: '/finance/payouts', icon: Landmark, scope: 'payout.execute' },
+    { label: 'Payouts', href: '/finance/payouts', icon: Banknote, scope: 'payout.execute' },
+    { label: 'Settlements', href: '/finance/settlements', icon: FileText, scope: 'refund.execute' },
   ]},
   { label: 'Engagement', items: [
     { label: 'Messaging', href: '/messaging', icon: MessageSquare, scope: 'ops.assign' },
@@ -37,6 +42,7 @@ export const NAV: NavGroup[] = [
   ]},
   { label: 'Settings', items: [
     { label: 'Policy & agreements', href: '/settings/policy', icon: FileText, scope: 'policy.manage' },
+    { label: 'Integrations', href: '/integrations', icon: Plug, scope: 'integrations.manage' },
     { label: 'Users & audit', href: '/settings/security', icon: Users },
   ]},
 ];

@@ -1,6 +1,10 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+pub mod probe;
+pub mod secret_box;
+pub mod settings;
+
 #[derive(Debug, thiserror::Error)]
 #[error("PROVIDER_UNAVAILABLE")]
 pub struct ProviderError;
@@ -291,7 +295,9 @@ pub fn validate_registry<'a>(
     }
 }
 #[cfg(test)]
-mod tests {
+mod tests;
+#[cfg(test)]
+mod p0_tests {
     use super::*;
     #[tokio::test]
     async fn p0_mock_payment_idempotency_and_outcomes() {

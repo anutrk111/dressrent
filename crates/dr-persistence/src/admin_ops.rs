@@ -407,6 +407,172 @@ pub async fn ops_metrics(pool: &PgPool) -> Result<OpsMetrics, AdminError> {
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OverviewVisit {
+    pub id: Uuid,
+    pub kind: String,
+    pub state: String,
+    pub starts_at: chrono::DateTime<chrono::Utc>,
+    pub ends_at: chrono::DateTime<chrono::Utc>,
+    pub city_name: Option<String>,
+    pub item_refcount: i32,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OverviewTask {
+    pub id: Uuid,
+    pub kind: String,
+    pub state: String,
+    pub assigned_to: Option<Uuid>,
+    pub visit_starts_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OverviewCleaning {
+    pub id: Uuid,
+    pub cleaner_name: String,
+    pub state: String,
+    pub items: i64,
+    pub dispatched_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OverviewCommitment {
+    pub id: Uuid,
+    pub listing_id: Uuid,
+    pub end_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OverviewRenewal {
+    pub id: Uuid,
+    pub commitment_id: Uuid,
+    pub state: String,
+    pub requested_at: chrono::DateTime<chrono::Utc>,
+    pub decided_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+/// Operational overview feed for the admin dashboard (docs/06). Counts and
+/// references only — no customer identity data or address snapshots.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OpsOverview {
+    pub generated_at: chrono::DateTime<chrono::Utc>,
+    /// DELIVERY visits scheduled in the future.
+    pub upcoming_deliveries: Vec<OverviewVisit>,
+    /// PICKUP visits whose slot already ended without completion.
+    pub pickup_backlog: Vec<OverviewVisit>,
+    /// Open/in-progress staff tasks past their visit slot or older than 24h.
+    pub overdue_tasks: Vec<OverviewTask>,
+    /// Cleaning jobs still open.
+    pub cleaning_open: Vec<OverviewCleaning>,
+    pub identity_pending: i64,
+    pub identity_oldest_pending_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// ACTIVE listing commitments ending within 14 days (or already past).
+    pub expiring_commitments: Vec<OverviewCommitment>,
+    pub pending_renewals: Vec<OverviewRenewal>,
+}
+
+const OVERVIEW_VISIT_SELECT: &str = "SELECT v.id,v.kind,v.state,lower(si.slot_range) AS starts_at,upper(si.slot_range) AS ends_at,c.name AS city_name,v.item_refcount FROM visits v JOIN slot_instances si ON si.id=v.slot_id LEFT JOIN cities c ON c.id=si.city_id";
+
+pub async fn ops_overview(pool: &PgPool) -> Result<OpsOverview, AdminError> {
+    let generated_at: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT now()").fetch_one(pool).await?;
+    let deliveries = sqlx::query(&format!(
+        "{OVERVIEW_VISIT_SELECT} WHERE v.kind='DELIVERY' AND v.state='SCHEDULED' AND lower(si.slot_range) > now() ORDER BY starts_at LIMIT 50"
+    ))
+    .fetch_all(pool)
+    .await?;
+    let pickups = sqlx::query(&format!(
+        "{OVERVIEW_VISIT_SELECT} WHERE v.kind='PICKUP' AND v.state='SCHEDULED' AND lower(si.slot_range) <= now() ORDER BY starts_at LIMIT 50"
+    ))
+    .fetch_all(pool)
+    .await?;
+    let map_visit = |rows: &[sqlx::postgres::PgRow]| -> Vec<OverviewVisit> {
+        rows.iter()
+            .map(|r| OverviewVisit {
+                id: r.get("id"),
+                kind: r.get("kind"),
+                state: r.get("state"),
+                starts_at: r.get("starts_at"),
+                ends_at: r.get("ends_at"),
+                city_name: r.get("city_name"),
+                item_refcount: r.get("item_refcount"),
+            })
+            .collect()
+    };
+    let overdue = sqlx::query(
+        "SELECT t.id,t.kind,t.state,t.assigned_to,t.created_at,lower(si.slot_range) AS visit_starts_at FROM staff_tasks t LEFT JOIN visits v ON v.id=t.visit_id LEFT JOIN slot_instances si ON si.id=v.slot_id WHERE t.state IN ('OPEN','IN_PROGRESS') AND ((si.id IS NOT NULL AND upper(si.slot_range) < now()) OR (t.visit_id IS NULL AND t.created_at < now() - interval '24 hours')) ORDER BY visit_starts_at NULLS LAST, t.created_at LIMIT 100",
+    )
+    .fetch_all(pool)
+    .await?;
+    let overdue_tasks = overdue
+        .iter()
+        .map(|r| OverviewTask {
+            id: r.get("id"),
+            kind: r.get("kind"),
+            state: r.get("state"),
+            assigned_to: r.get("assigned_to"),
+            visit_starts_at: r.get("visit_starts_at"),
+            created_at: r.get("created_at"),
+        })
+        .collect();
+    let cleaning = sqlx::query(
+        "SELECT c.id,c.cleaner_name,c.state,c.dispatched_at,(SELECT count(*) FROM cleaning_job_items i WHERE i.job_id=c.id) AS items FROM cleaning_jobs c WHERE c.state='OPEN' ORDER BY c.dispatched_at LIMIT 100",
+    )
+    .fetch_all(pool)
+    .await?;
+    let cleaning_open = cleaning
+        .iter()
+        .map(|r| OverviewCleaning {
+            id: r.get("id"),
+            cleaner_name: r.get("cleaner_name"),
+            state: r.get("state"),
+            items: r.get("items"),
+            dispatched_at: r.get("dispatched_at"),
+        })
+        .collect();
+    let identity = sqlx::query(
+        "SELECT count(*) AS pending, min(created_at) AS oldest FROM identity_submissions WHERE status='PENDING_REVIEW'",
+    )
+    .fetch_one(pool)
+    .await?;
+    let commitments = sqlx::query(
+        "SELECT id,listing_id,end_at FROM listing_commitments WHERE state='ACTIVE' AND end_at <= now() + interval '14 days' ORDER BY end_at LIMIT 100",
+    )
+    .fetch_all(pool)
+    .await?;
+    let expiring_commitments = commitments
+        .iter()
+        .map(|r| OverviewCommitment {
+            id: r.get("id"),
+            listing_id: r.get("listing_id"),
+            end_at: r.get("end_at"),
+        })
+        .collect();
+    let renewals = sqlx::query(
+        "SELECT id,commitment_id,state,requested_at,decided_at FROM renewal_requests WHERE state='PENDING' ORDER BY requested_at LIMIT 100",
+    )
+    .fetch_all(pool)
+    .await?;
+    let pending_renewals = renewals
+        .iter()
+        .map(|r| OverviewRenewal {
+            id: r.get("id"),
+            commitment_id: r.get("commitment_id"),
+            state: r.get("state"),
+            requested_at: r.get("requested_at"),
+            decided_at: r.get("decided_at"),
+        })
+        .collect();
+    Ok(OpsOverview {
+        generated_at,
+        upcoming_deliveries: map_visit(&deliveries),
+        pickup_backlog: map_visit(&pickups),
+        overdue_tasks,
+        cleaning_open,
+        identity_pending: identity.get("pending"),
+        identity_oldest_pending_at: identity.get("oldest"),
+        expiring_commitments,
+        pending_renewals,
+    })
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct StaffTaskRow {
     pub id: Uuid,
     pub kind: String,

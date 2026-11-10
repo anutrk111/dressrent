@@ -206,6 +206,145 @@
         }
       }
     },
+    "/api/v1/admin/integrations": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "All five categories (NOT_CONFIGURED placeholders included) plus the\nprovider catalog.",
+        "operationId": "list_integrations",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/integrations/{category}": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "operationId": "get_integration",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Create or replace a category configuration. Secrets are encrypted at rest;\nchanging provider or environment drops all previously stored secrets.",
+        "operationId": "put_integration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationUpsert"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "integrations"
+        ],
+        "operationId": "delete_integration",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/integrations/{category}/enablement": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "operationId": "set_enablement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnablementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/integrations/{category}/test": {
+      "post": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Run the read-only probe. The request happens outside any transaction;\nresults are applied only when the row is unchanged since the test began.",
+        "operationId": "test_integration",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationTestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/listing-applications": {
       "get": {
         "tags": [
@@ -325,6 +464,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OffersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ops-overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Operational overview feed: deliveries, pickup backlog, cleaning delays,\noverdue tasks, identity backlog age, expiring commitments, pending renewals.",
+        "operationId": "ops_overview",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsOverviewResponse"
                 }
               }
             }
@@ -2286,26 +2446,18 @@
       "CatalogEntry": {
         "type": "object",
         "required": [
-          "listing_id",
           "category",
-          "rent_paise",
-          "deposit_paise"
+          "providers"
         ],
         "properties": {
           "category": {
-            "type": "string"
+            "$ref": "#/components/schemas/Category"
           },
-          "deposit_paise": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "listing_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "rent_paise": {
-            "type": "integer",
-            "format": "int64"
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderSpec"
+            }
           }
         }
       },
@@ -2346,6 +2498,17 @@
             "format": "uuid"
           }
         }
+      },
+      "Category": {
+        "type": "string",
+        "enum": [
+          "PAYMENT",
+          "PAYOUT",
+          "WHATSAPP",
+          "STORAGE",
+          "TRYON",
+          "OTP"
+        ]
       },
       "CategoryRow": {
         "type": "object",
@@ -2677,6 +2840,31 @@
           }
         }
       },
+      "EnablementRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "confirm_live": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Environment": {
+        "type": "string",
+        "enum": [
+          "DEVELOPMENT",
+          "SANDBOX",
+          "LIVE"
+        ]
+      },
       "EvidenceRequest": {
         "type": "object",
         "required": [
@@ -2689,6 +2877,45 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "FieldKind": {
+        "type": "string",
+        "enum": [
+          "TEXT",
+          "URL",
+          "BOOL",
+          "IDENTIFIER",
+          "SECRET"
+        ]
+      },
+      "FieldSpec": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "required"
+        ],
+        "properties": {
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FieldKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
           }
         }
       },
@@ -2927,6 +3154,229 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InspectionRow"
+            }
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IntegrationResponse": {
+        "type": "object",
+        "required": [
+          "integration",
+          "request_id"
+        ],
+        "properties": {
+          "integration": {
+            "$ref": "#/components/schemas/IntegrationView"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IntegrationTestResponse": {
+        "type": "object",
+        "required": [
+          "integration",
+          "test",
+          "request_id"
+        ],
+        "properties": {
+          "integration": {
+            "$ref": "#/components/schemas/IntegrationView"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "test": {
+            "$ref": "#/components/schemas/TestResult"
+          }
+        }
+      },
+      "IntegrationUpsert": {
+        "type": "object",
+        "required": [
+          "provider",
+          "environment"
+        ],
+        "properties": {
+          "environment": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "secrets": {
+            "type": "object",
+            "description": "key omitted = keep, string = replace, null = remove.",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "IntegrationView": {
+        "type": "object",
+        "required": [
+          "category",
+          "status",
+          "mode",
+          "enabled",
+          "settings",
+          "secrets",
+          "runtime"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/Category"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Environment"
+              }
+            ]
+          },
+          "last_test_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_test_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_test_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/RuntimeView"
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretView"
+            },
+            "description": "One entry per IDENTIFIER/SECRET field of the provider spec."
+          },
+          "settings": {
+            "type": "object",
+            "description": "Non-secret settings only.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "description": "NOT_CONFIGURED | CONFIGURED_UNTESTED | TESTING | VERIFIED | ERROR"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "verified_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "IntegrationsListResponse": {
+        "type": "object",
+        "required": [
+          "integrations",
+          "catalog",
+          "request_id"
+        ],
+        "properties": {
+          "catalog": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            }
+          },
+          "integrations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrationView"
             }
           },
           "request_id": {
@@ -3181,6 +3631,17 @@
             "type": "boolean"
           }
         }
+      },
+      "Mode": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "MOCK",
+          "DEVELOPMENT",
+          "SANDBOX",
+          "LIVE_UNVERIFIED",
+          "LIVE_VERIFIED"
+        ]
       },
       "NotificationRow": {
         "type": "object",
@@ -3465,6 +3926,94 @@
           }
         }
       },
+      "OpsOverview": {
+        "type": "object",
+        "description": "Operational overview feed for the admin dashboard (docs/06). Counts and\nreferences only — no customer identity data or address snapshots.",
+        "required": [
+          "generated_at",
+          "upcoming_deliveries",
+          "pickup_backlog",
+          "overdue_tasks",
+          "cleaning_open",
+          "identity_pending",
+          "expiring_commitments",
+          "pending_renewals"
+        ],
+        "properties": {
+          "cleaning_open": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewCleaning"
+            },
+            "description": "Cleaning jobs still open."
+          },
+          "expiring_commitments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewCommitment"
+            },
+            "description": "ACTIVE listing commitments ending within 14 days (or already past)."
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "identity_oldest_pending_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "identity_pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "overdue_tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewTask"
+            },
+            "description": "Open/in-progress staff tasks past their visit slot or older than 24h."
+          },
+          "pending_renewals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewRenewal"
+            }
+          },
+          "pickup_backlog": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewVisit"
+            },
+            "description": "PICKUP visits whose slot already ended without completion."
+          },
+          "upcoming_deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewVisit"
+            },
+            "description": "DELIVERY visits scheduled in the future."
+          }
+        }
+      },
+      "OpsOverviewResponse": {
+        "type": "object",
+        "required": [
+          "overview",
+          "request_id"
+        ],
+        "properties": {
+          "overview": {
+            "$ref": "#/components/schemas/OpsOverview"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "OrderItemView": {
         "type": "object",
         "required": [
@@ -3608,6 +4157,173 @@
             "format": "uuid"
           },
           "code": {
+            "type": "string"
+          }
+        }
+      },
+      "OverviewCleaning": {
+        "type": "object",
+        "required": [
+          "id",
+          "cleaner_name",
+          "state",
+          "items"
+        ],
+        "properties": {
+          "cleaner_name": {
+            "type": "string"
+          },
+          "dispatched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "OverviewCommitment": {
+        "type": "object",
+        "required": [
+          "id",
+          "listing_id",
+          "end_at"
+        ],
+        "properties": {
+          "end_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listing_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OverviewRenewal": {
+        "type": "object",
+        "required": [
+          "id",
+          "commitment_id",
+          "state",
+          "requested_at"
+        ],
+        "properties": {
+          "commitment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "OverviewTask": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "assigned_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "visit_starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "OverviewVisit": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "starts_at",
+          "ends_at",
+          "item_refcount"
+        ],
+        "properties": {
+          "city_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_refcount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
             "type": "string"
           }
         }
@@ -3969,6 +4685,49 @@
           }
         }
       },
+      "ProviderSpec": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "candidate",
+          "environments",
+          "fields",
+          "testable"
+        ],
+        "properties": {
+          "candidate": {
+            "type": "boolean"
+          },
+          "environments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Environment"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldSpec"
+            }
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "testable": {
+            "type": "boolean"
+          }
+        }
+      },
       "PublicationDecision": {
         "type": "object",
         "required": [
@@ -3977,6 +4736,13 @@
         "properties": {
           "approve": {
             "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when rejecting; recorded in the audit payload only."
           }
         }
       },
@@ -4432,6 +5198,58 @@
             "items": {
               "$ref": "#/components/schemas/RoleRow"
             }
+          }
+        }
+      },
+      "RuntimeView": {
+        "type": "object",
+        "required": [
+          "adapter",
+          "active",
+          "restart_required",
+          "message"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Always false today: real provider adapters are not implemented."
+          },
+          "adapter": {
+            "type": "string"
+          },
+          "loaded_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          },
+          "restart_required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SecretView": {
+        "type": "object",
+        "required": [
+          "key",
+          "present"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "masked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "present": {
+            "type": "boolean"
           }
         }
       },
@@ -4926,6 +5744,33 @@
           "task_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "TestResult": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message",
+          "mock",
+          "verified"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "mock": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
           }
         }
       },

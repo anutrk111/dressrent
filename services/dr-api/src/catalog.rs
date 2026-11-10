@@ -85,6 +85,8 @@ pub struct OfferRequest {
 #[derive(Deserialize, ToSchema)]
 pub struct PublicationDecision {
     pub approve: bool,
+    /// Required when rejecting; recorded in the audit payload only.
+    pub reason: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct CatalogEntry {
@@ -554,7 +556,25 @@ pub async fn publication_decision(
     if let Err(r) = require_permission(&state, user, "publication.approve", None, None, id).await {
         return r;
     }
-    match catalog::publication_decision(&state.pool, app, user.0, body.approve).await {
+    if !body.approve
+        && body
+            .reason
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+    {
+        return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match catalog::publication_decision(
+        &state.pool,
+        app,
+        user.0,
+        body.approve,
+        body.reason.as_deref(),
+    )
+    .await
+    {
         Ok(listing) => ok(
             serde_json::json!({"application_id":app,"listing_id":listing}),
             id,

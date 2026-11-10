@@ -58,9 +58,11 @@ export default function Catalog() {
       .then((r) => setDetail(r.application))
       .catch((e) => { setDetail(null); toast.error(e instanceof Error ? e.message : 'FAILED'); });
   };
-  const decide = (app: string, approve: boolean) =>
-    void decidePublication(BFF, '', app, approve)
-      .then(() => { toast.success('Decision recorded'); setDetail(null); load(); })
+  const [rejecting, setRejecting] = useState<{ id: string } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const decide = (app: string, approve: boolean, reason?: string) =>
+    void decidePublication(BFF, '', app, approve, reason)
+      .then(() => { toast.success('Decision recorded'); setDetail(null); setRejecting(null); setRejectReason(''); load(); })
       .catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'));
   const pubCols: Column<ListingApplication>[] = [
     { key: 'id', header: 'Application', cell: (a) => <button className="text-primary underline-offset-2 hover:underline" onClick={() => openDetail(a.id)}><IdChip value={a.id} /></button> },
@@ -69,19 +71,18 @@ export default function Catalog() {
     { key: 'created', header: 'Submitted', cell: (a) => <DateTimeText iso={a.created_at} /> },
     { key: 'act', header: 'Decision', cell: (a) => (
       <div className="flex gap-1">
-        {([true, false] as const).map((approve) => (
-          <AlertDialogRoot key={String(approve)}>
-            <AlertDialogTrigger asChild><Button size="sm" variant={approve ? 'primary' : 'destructive'}>{approve ? 'Publish' : 'Reject'}</Button></AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogTitle>{approve ? 'Publish listing?' : 'Reject publication?'}</AlertDialogTitle>
-              <AlertDialogDescription>{approve ? 'Listing becomes visible in the public catalog with accepted terms.' : 'Application returns to the supplier; agreement terms stay immutable.'}</AlertDialogDescription>
-              <AlertDialogFooter>
-                <AlertDialogCancel />
-                <AlertDialogAction destructive={!approve} onClick={() => decide(a.id, approve)}>Confirm</AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialogRoot>
-        ))}
+        <AlertDialogRoot>
+          <AlertDialogTrigger asChild><Button size="sm" variant="primary">Publish</Button></AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogTitle>Publish listing?</AlertDialogTitle>
+            <AlertDialogDescription>Listing becomes visible in the public catalog with accepted terms.</AlertDialogDescription>
+            <AlertDialogFooter>
+              <AlertDialogCancel />
+              <AlertDialogAction onClick={() => decide(a.id, true)}>Confirm</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialogRoot>
+        <Button size="sm" variant="destructive" onClick={() => { setRejecting(a); setRejectReason(''); }}>Reject</Button>
       </div>
     ) },
   ];
@@ -122,10 +123,20 @@ export default function Catalog() {
           ) : null}
           {detail && detail !== 'loading' && detail.state === 'APPROVAL_PENDING' ? (
             <DialogFooter>
-              <Button variant="destructive" onClick={() => decide(detail.id, false)}>Reject</Button>
+              <Button variant="destructive" onClick={() => { setRejecting(detail); setRejectReason(''); }}>Reject</Button>
               <Button onClick={() => decide(detail.id, true)}>Publish</Button>
             </DialogFooter>
           ) : null}
+        </DialogContent>
+      </DialogRoot>
+      <DialogRoot open={rejecting !== null} onOpenChange={(o) => !o && setRejecting(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Reject publication</DialogTitle><DialogDescription>A reason is required and is recorded in the audit trail.</DialogDescription></DialogHeader>
+          <FormField label="Reason"><Input value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Why is this application rejected?" /></FormField>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setRejecting(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={rejectReason.trim() === ''} onClick={() => rejecting && decide(rejecting.id, false, rejectReason.trim())}>Reject application</Button>
+          </DialogFooter>
         </DialogContent>
       </DialogRoot>
       <DialogRoot open={adding !== null} onOpenChange={(o) => !o && setAdding(null)}>
