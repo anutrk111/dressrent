@@ -117,7 +117,7 @@ export function CreateUserSheet({
 
   const valid =
     name.trim().length > 0 &&
-    /^\\+\\d{8,15}$/.test(mobile.trim()) &&
+    /^\+\d{8,15}$/.test(mobile.trim()) &&
     loginId.trim().length >= 3 &&
     tempPw.length >= 10 &&
     grants.length > 0 &&
