@@ -106,12 +106,14 @@ const ORDER_PRED: &str = "EXISTS(SELECT 1 FROM order_items oi2 LEFT JOIN visits 
 
 /// Zero-filled IST bucket series as a SQL fragment:
 /// `b` = bucket start (timestamptz, IST-aligned), label YYYY-MM-DD.
-/// Uses binds $1,$2 (window), $5 (bucket key), $6 (step days).
-const BUCKETS_CTE: &str = "buckets AS (SELECT generate_series($1::timestamptz, $2::timestamptz - interval '1 second', make_interval(days=>$6::int)) AS b)";
+/// Uses binds $1,$2 (window), $5 (step days).
+const BUCKETS_CTE: &str = "buckets AS (SELECT generate_series($1::timestamptz, $2::timestamptz - interval '1 second', make_interval(days=>$5::int)) AS b)";
 const BUCKET_LABEL: &str = "to_char(b.b AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD')";
 
 fn bk(ts: &str) -> String {
-    format!("date_trunc($5, {ts} AT TIME ZONE 'Asia/Kolkata')")
+    // Window-relative bucket: events group into $5-day slots starting at $1,
+    // so the label boundary is always the IST window start regardless of weekday.
+    format!("$1::timestamptz + floor(extract(epoch from ({ts} - $1::timestamptz))/(86400*$5))::int * make_interval(days=>$5::int)")
 }
 
 macro_rules! q {
@@ -342,11 +344,11 @@ pub async fn revenue_series(
            COALESCE(al.rent,0)::bigint AS rent, COALESCE(al.dep,0)::bigint AS deposit,
            COALESCE(st.s,0)::bigint AS company, COALESCE(po.s,0)::bigint AS payouts
          FROM buckets b
-         LEFT JOIN (SELECT {b1} AS bk, sum(p.amount_paise) AS s FROM payments p JOIN orders ON orders.id=p.order_id WHERE p.state IN ('CAPTURED','REFUND_PENDING','REFUNDED') AND p.verified_by IS NOT NULL AND p.captured_at>=$1 AND p.captured_at<$2 AND {ORDER_PRED} GROUP BY 1) cap ON cap.bk=(b.b AT TIME ZONE 'Asia/Kolkata')
-         LEFT JOIN (SELECT {b2} AS bk, sum(r.amount_paise) AS s FROM refund_requests r JOIN payments p ON p.id=r.payment_id JOIN orders ON orders.id=p.order_id WHERE r.state='COMPLETED' AND r.created_at>=$1 AND r.created_at<$2 AND {ORDER_PRED} GROUP BY 1) ref ON ref.bk=(b.b AT TIME ZONE 'Asia/Kolkata')
-         LEFT JOIN (SELECT {b1} AS bk, sum(pa.allocated_paise) FILTER (WHERE pa.component='RENT') AS rent, sum(pa.allocated_paise) FILTER (WHERE pa.component='DEPOSIT') AS dep FROM payment_allocations pa JOIN payments p ON p.id=pa.payment_id JOIN orders ON orders.id=p.order_id WHERE p.state IN ('CAPTURED','REFUND_PENDING','REFUNDED') AND p.verified_by IS NOT NULL AND p.captured_at>=$1 AND p.captured_at<$2 AND {ORDER_PRED} GROUP BY 1) al ON al.bk=(b.b AT TIME ZONE 'Asia/Kolkata')
-         LEFT JOIN (SELECT {b3} AS bk, sum(s2.company_share_paise) AS s FROM settlements s2 JOIN order_items oi ON oi.id=s2.order_item_id {ITEM_JOIN} WHERE s2.state<>'VOID' AND s2.created_at>=$1 AND s2.created_at<$2 AND {ITEM_PRED} GROUP BY 1) st ON st.bk=(b.b AT TIME ZONE 'Asia/Kolkata')
-         LEFT JOIN (SELECT {b4} AS bk, sum(p2.amount_paise) AS s FROM payouts p2 JOIN settlements s2 ON s2.id=p2.settlement_id JOIN order_items oi ON oi.id=s2.order_item_id {ITEM_JOIN} WHERE p2.state='COMPLETED' AND p2.created_at>=$1 AND p2.created_at<$2 AND {ITEM_PRED} GROUP BY 1) po ON po.bk=(b.b AT TIME ZONE 'Asia/Kolkata')
+         LEFT JOIN (SELECT {b1} AS bk, sum(p.amount_paise) AS s FROM payments p JOIN orders ON orders.id=p.order_id WHERE p.state IN ('CAPTURED','REFUND_PENDING','REFUNDED') AND p.verified_by IS NOT NULL AND p.captured_at>=$1 AND p.captured_at<$2 AND {ORDER_PRED} GROUP BY 1) cap ON cap.bk=b.b
+         LEFT JOIN (SELECT {b2} AS bk, sum(r.amount_paise) AS s FROM refund_requests r JOIN payments p ON p.id=r.payment_id JOIN orders ON orders.id=p.order_id WHERE r.state='COMPLETED' AND r.created_at>=$1 AND r.created_at<$2 AND {ORDER_PRED} GROUP BY 1) ref ON ref.bk=b.b
+         LEFT JOIN (SELECT {b1} AS bk, sum(pa.allocated_paise) FILTER (WHERE pa.component='RENT') AS rent, sum(pa.allocated_paise) FILTER (WHERE pa.component='DEPOSIT') AS dep FROM payment_allocations pa JOIN payments p ON p.id=pa.payment_id JOIN orders ON orders.id=p.order_id WHERE p.state IN ('CAPTURED','REFUND_PENDING','REFUNDED') AND p.verified_by IS NOT NULL AND p.captured_at>=$1 AND p.captured_at<$2 AND {ORDER_PRED} GROUP BY 1) al ON al.bk=b.b
+         LEFT JOIN (SELECT {b3} AS bk, sum(s2.company_share_paise) AS s FROM settlements s2 JOIN order_items oi ON oi.id=s2.order_item_id {ITEM_JOIN} WHERE s2.state<>'VOID' AND s2.created_at>=$1 AND s2.created_at<$2 AND {ITEM_PRED} GROUP BY 1) st ON st.bk=b.b
+         LEFT JOIN (SELECT {b4} AS bk, sum(p2.amount_paise) AS s FROM payouts p2 JOIN settlements s2 ON s2.id=p2.settlement_id JOIN order_items oi ON oi.id=s2.order_item_id {ITEM_JOIN} WHERE p2.state='COMPLETED' AND p2.created_at>=$1 AND p2.created_at<$2 AND {ITEM_PRED} GROUP BY 1) po ON po.bk=b.b
          ORDER BY b.b",
         b1 = bk("p.captured_at"),
         b2 = bk("r.created_at"),
@@ -357,7 +359,6 @@ pub async fn revenue_series(
     .bind(w.end)
     .bind(c)
     .bind(u)
-    .bind(w.bucket.key())
     .bind(w.bucket.days())
     .fetch_all(pool)
     .await?;
@@ -406,9 +407,9 @@ pub async fn bookings_report(
          SELECT {BUCKET_LABEL} AS bucket,
            COALESCE(ob.n,0)::bigint AS bookings, COALESCE(ib.n,0)::bigint AS items, COALESCE(cb.n,0)::bigint AS cancels
          FROM buckets b
-         LEFT JOIN (SELECT {b1} AS bk, count(*) AS n FROM orders WHERE created_at>=$1 AND created_at<$2 AND {ORDER_PRED} GROUP BY 1) ob ON ob.bk=(b.b AT TIME ZONE 'Asia/Kolkata')
-         LEFT JOIN (SELECT {b1} AS bk, count(*) AS n FROM order_items oi JOIN orders ON orders.id=oi.order_id {ITEM_JOIN} WHERE orders.created_at>=$1 AND orders.created_at<$2 AND {ITEM_PRED} GROUP BY 1) ib ON ib.bk=(b.b AT TIME ZONE 'Asia/Kolkata')
-         LEFT JOIN (SELECT {b2} AS bk, count(*) AS n FROM cancellations cc JOIN order_items oi ON oi.id=cc.order_item_id {ITEM_JOIN} WHERE cc.created_at>=$1 AND cc.created_at<$2 AND {ITEM_PRED} GROUP BY 1) cb ON cb.bk=(b.b AT TIME ZONE 'Asia/Kolkata')
+         LEFT JOIN (SELECT {b1} AS bk, count(*) AS n FROM orders WHERE created_at>=$1 AND created_at<$2 AND {ORDER_PRED} GROUP BY 1) ob ON ob.bk=b.b
+         LEFT JOIN (SELECT {b1} AS bk, count(*) AS n FROM order_items oi JOIN orders ON orders.id=oi.order_id {ITEM_JOIN} WHERE orders.created_at>=$1 AND orders.created_at<$2 AND {ITEM_PRED} GROUP BY 1) ib ON ib.bk=b.b
+         LEFT JOIN (SELECT {b2} AS bk, count(*) AS n FROM cancellations cc JOIN order_items oi ON oi.id=cc.order_item_id {ITEM_JOIN} WHERE cc.created_at>=$1 AND cc.created_at<$2 AND {ITEM_PRED} GROUP BY 1) cb ON cb.bk=b.b
          ORDER BY b.b",
         b1 = bk("orders.created_at"),
         b2 = bk("cc.created_at"),
@@ -417,7 +418,6 @@ pub async fn bookings_report(
     .bind(w.end)
     .bind(c)
     .bind(u)
-    .bind(w.bucket.key())
     .bind(w.bucket.days())
     .fetch_all(pool)
     .await?;
