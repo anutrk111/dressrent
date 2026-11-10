@@ -75,6 +75,7 @@ pub fn audit_done(event: &'static str, aggregate: Uuid, receipt: Value) -> Probe
 
 /// Same contract as `wrap`, plus a crash-recovery `probe` for stale PENDING
 /// records (effect committed but receipt never landed).
+#[allow(clippy::too_many_arguments)]
 pub async fn wrap_p<F, Fut>(
     state: &AppState,
     actor: Uuid,
@@ -119,8 +120,8 @@ where
                 idempotency::pending_age_secs(&state.pool, actor, operation, key).await,
                 Ok(Some(age)) if age >= 30.0
             );
-            if stale {
-                if let Some(p) = probe {
+            if let (true, Some(p)) = (stale, probe) {
+                {
                     match p(&state.pool).await {
                         // COMMITTED — recover + persist the receipt, no re-run.
                         Ok(Some(mut receipt)) => {
@@ -171,9 +172,9 @@ where
         }
         Ok(Reserve::Proceed) => match run().await {
             Ok((status, mut v)) => {
-                v.as_object_mut().map(|m| {
+                if let Some(m) = v.as_object_mut() {
                     m.remove("request_id");
-                });
+                }
                 if let Err(e) = idempotency::complete(
                     &state.pool,
                     actor,

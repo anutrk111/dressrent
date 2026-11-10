@@ -1321,8 +1321,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reschedule (§9.7): the original allocation stays effective until the
-         *     replacement commits inside one transaction.
+         * A direct customer reschedule is NOT an approved date change.
+         *     BR-33/34 require an authorized team decision and a server-verified
+         *     additional captured payment (or an authorized difference refund).
+         *     Until that transactional workflow exists, keep the accepted dates,
+         *     occupancy, visits and payment allocations untouched. Fail closed.
          */
         post: operations["reschedule_item"];
         delete?: never;

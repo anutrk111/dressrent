@@ -1654,7 +1654,7 @@
         "tags": [
           "checkout"
         ],
-        "summary": "Reschedule (§9.7): the original allocation stays effective until the\nreplacement commits inside one transaction.",
+        "summary": "A direct customer reschedule is NOT an approved date change.\nBR-33/34 require an authorized team decision and a server-verified\nadditional captured payment (or an authorized difference refund).\nUntil that transactional workflow exists, keep the accepted dates,\noccupancy, visits and payment allocations untouched. Fail closed.",
         "operationId": "reschedule_item",
         "requestBody": {
           "content": {

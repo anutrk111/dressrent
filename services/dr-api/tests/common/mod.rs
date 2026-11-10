@@ -414,8 +414,8 @@ pub async fn captured_order(pool: &PgPool, n: usize) -> (Uuid, Vec<Uuid>, i64) {
         let u = unit(pool).await;
         items.push(item(
             u,
-            &format!("2026-11-{:02}", 10 + i * 4),
-            &format!("2026-11-{:02}", 12 + i * 4),
+            &dt(&format!("2026-11-{:02}", 10 + i * 4)),
+            &dt(&format!("2026-11-{:02}", 12 + i * 4)),
             None,
             None,
         ));
