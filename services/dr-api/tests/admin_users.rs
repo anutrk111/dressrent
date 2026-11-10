@@ -1075,3 +1075,114 @@ async fn is_admin_never_settable_through_endpoints(pool: PgPool) {
         .unwrap();
     assert!(!flag);
 }
+
+// A. Non-is_admin ADMIN holder must not strip a super admin's binding;
+// an is_admin actor can.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn revoke_binding_requires_dominance_over_target(pool: PgPool) {
+    let app = app(&pool);
+    // Actor with full ADMIN permissions but NOT is_admin.
+    let delegate = new_user(&pool, "+919340000001").await;
+    sqlx::query("INSERT INTO role_bindings (user_id,role_key) VALUES ($1,'ADMIN')")
+        .bind(delegate)
+        .execute(&pool)
+        .await
+        .unwrap();
+    identity::set_credentials(&pool, delegate, "delegate.adm", PW)
+        .await
+        .unwrap();
+    let (_s, b) = pw_login(&app, "delegate.adm", PW).await;
+    let dtok = b["access_token"].as_str().unwrap().to_owned();
+
+    // Super admin target.
+    let superadmin = new_user(&pool, "+919340000002").await;
+    sqlx::query("UPDATE users SET is_admin=true WHERE id=$1")
+        .bind(superadmin)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let binding: Uuid = sqlx::query_scalar(
+        "INSERT INTO role_bindings (user_id,role_key) VALUES ($1,'ADMIN') RETURNING id",
+    )
+    .bind(superadmin)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let (s, b) = del(
+        &app,
+        &format!("/api/v1/admin/role-bindings/{binding}"),
+        Some(&dtok),
+    )
+    .await;
+    assert_eq!(
+        (s, &b["code"]),
+        (StatusCode::FORBIDDEN, &json!("FORBIDDEN")),
+        "{b}"
+    );
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM role_bindings WHERE id=$1)")
+            .bind(binding)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
+
+    // A genuine super admin can revoke it.
+    let (_a, tok) = admin_actor(&pool, &app, "+919340000003", "root.a16").await;
+    let (s, b) = del(
+        &app,
+        &format!("/api/v1/admin/role-bindings/{binding}"),
+        Some(&tok),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+}
+
+// B. A second reset invalidates an earlier change token — pwv is compared
+// at microsecond precision so back-to-back resets cannot alias.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn second_reset_kills_earlier_change_token(pool: PgPool) {
+    let app = app(&pool);
+    let (_a, tok) = admin_actor(&pool, &app, "+919350000001", "root.a17").await;
+    let uid = create_staff(&app, &tok, "+919350000002", "reset.pwv", "FIELD_STAFF").await;
+
+    let (_s, b) = pw_login(&app, "reset.pwv", PW).await;
+    let token_a = b["change_token"].as_str().unwrap().to_owned();
+
+    // Two resets immediately: the first token must die with its password.
+    for pw in ["Temp-One-123", "Temp-Two-123"] {
+        let (s, b) = post(
+            &app,
+            &format!("/api/v1/admin/users/{uid}/password-reset"),
+            Some(&tok),
+            json!({"temp_password":pw}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+    }
+    let (s, b) = post(
+        &app,
+        "/api/v1/auth/password-change",
+        None,
+        json!({"change_token":token_a,"new_password":"Fresh-Pass-9"}),
+    )
+    .await;
+    assert_eq!(
+        (s, &b["code"]),
+        (StatusCode::UNAUTHORIZED, &json!("CHANGE_TOKEN_INVALID")),
+        "{b}"
+    );
+
+    // The token minted after the latest reset still works.
+    let (_s, b) = pw_login(&app, "reset.pwv", "Temp-Two-123").await;
+    let token_b = b["change_token"].as_str().unwrap().to_owned();
+    let (s, b) = post(
+        &app,
+        "/api/v1/auth/password-change",
+        None,
+        json!({"change_token":token_b,"new_password":"Fresh-Pass-9"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+}

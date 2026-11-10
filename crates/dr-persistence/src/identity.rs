@@ -405,7 +405,7 @@ pub async fn password_login(
         return Err(IdentityError::LoginLocked);
     }
     let row = sqlx::query(
-        "SELECT id,password_hash,status,password_must_change,EXTRACT(EPOCH FROM password_updated_at)::bigint AS pwv,(is_admin OR EXISTS(SELECT 1 FROM role_bindings rb WHERE rb.user_id=users.id)) AS ops FROM users WHERE login_id=$1",
+        "SELECT id,password_hash,status,password_must_change,(EXTRACT(EPOCH FROM password_updated_at)*1000000)::bigint AS pwv,(is_admin OR EXISTS(SELECT 1 FROM role_bindings rb WHERE rb.user_id=users.id)) AS ops FROM users WHERE login_id=$1",
     )
     .bind(&login)
     .fetch_optional(pool)
@@ -488,7 +488,7 @@ pub async fn complete_password_change(
 ) -> Result<(), IdentityError> {
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
-        "SELECT status,password_must_change,password_hash,login_id,EXTRACT(EPOCH FROM password_updated_at)::bigint AS pwv FROM users WHERE id=$1 FOR UPDATE",
+        "SELECT status,password_must_change,password_hash,login_id,(EXTRACT(EPOCH FROM password_updated_at)*1000000)::bigint AS pwv FROM users WHERE id=$1 FOR UPDATE",
     )
     .bind(user)
     .fetch_optional(&mut *tx)

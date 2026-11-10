@@ -606,6 +606,18 @@ pub async fn revoke_binding(
     let user: Uuid = row.get("user_id");
     let role: String = row.get("role_key");
     let city: Option<Uuid> = row.get("city_id");
+    // The actor must outrank the target, not merely the grant: a non-is_admin
+    // holder of ADMIN must not be able to strip a super admin's binding.
+    let target = sqlx::query("SELECT is_admin FROM users WHERE id=$1 FOR UPDATE")
+        .bind(user)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(target) = target else {
+        return Err(UserAdminError::NotFound);
+    };
+    if !actor_dominates(&mut tx, actor, target.get("is_admin"), user).await? {
+        return Err(UserAdminError::Forbidden);
+    }
     if !can_grant(&mut tx, actor, &role, city).await? {
         return Err(UserAdminError::Escalation);
     }
