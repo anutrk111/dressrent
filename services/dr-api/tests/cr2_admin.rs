@@ -402,3 +402,41 @@ async fn cr2_slot_template_create_and_disable(pool: PgPool) {
     .await;
     assert_eq!(s, StatusCode::CONFLICT);
 }
+
+/// get_listing_application returns the application with partner, category,
+/// evidence, valuations and offers — the publication-queue detail context.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn admin_listing_application_detail(pool: PgPool) {
+    let owner = common::user(&pool).await;
+    let partner: uuid::Uuid = sqlx::query_scalar("INSERT INTO partner_profiles (type,owner_user_id,display_name) VALUES ('INDIVIDUAL',$1,'Test Partner') RETURNING id")
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let category: uuid::Uuid = sqlx::query_scalar("SELECT id FROM categories LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let app: uuid::Uuid = sqlx::query_scalar("INSERT INTO listing_applications (partner_profile_id,category_id,submitted_by,state) VALUES ($1,$2,$3,'APPROVAL_PENDING') RETURNING id")
+        .bind(partner)
+        .bind(category)
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let detail = dr_persistence::admin_ops::get_listing_application(&pool, app)
+        .await
+        .unwrap()
+        .expect("application must resolve");
+    assert_eq!(detail.partner_profile_id, partner);
+    assert_eq!(detail.partner_display_name, "Test Partner");
+    assert_eq!(detail.state, "APPROVAL_PENDING");
+    assert!(!detail.category_name.is_empty());
+    // A missing application returns None, not an error.
+    assert!(
+        dr_persistence::admin_ops::get_listing_application(&pool, uuid::Uuid::new_v4())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

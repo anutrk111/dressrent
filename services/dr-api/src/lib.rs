@@ -338,7 +338,59 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/admin/ops-reviews/{id}/resolve",
             post(admin::resolve_ops_review),
-        );
+        )
+        // Catalog & inventory admin reads — handlers exist; routes were
+        // never registered, leaving merged admin pages with dead BFF calls.
+        .route(
+            "/api/v1/admin/listing-applications",
+            get(admin::listing_applications_list),
+        )
+        .route(
+            "/api/v1/admin/listing-applications/{id}",
+            get(admin::listing_application_detail),
+        )
+        .route("/api/v1/admin/offers", get(admin::offers_list))
+        .route("/api/v1/admin/listings", get(admin::listings_list))
+        .route("/api/v1/admin/units", get(admin::units_list))
+        .route("/api/v1/admin/cities", get(admin::cities_list))
+        .route("/api/v1/admin/pincodes", get(admin::pincodes_list))
+        .route(
+            "/api/v1/admin/slot-templates",
+            get(admin::slot_templates_list),
+        )
+        .route(
+            "/api/v1/admin/slot-instances",
+            get(admin::slot_instances_list),
+        )
+        .route("/api/v1/admin/inspections", get(admin::inspections_list))
+        .route("/api/v1/admin/agreements", get(admin::agreements_list))
+        .route(
+            "/api/v1/admin/policy-versions",
+            get(admin::policy_versions_list),
+        )
+        .route("/api/v1/admin/renewals", get(admin::renewals_list))
+        .route(
+            "/api/v1/admin/tryon-sessions",
+            get(admin::tryon_sessions_list),
+        )
+        .route(
+            "/api/v1/admin/notifications",
+            get(admin::notifications_list),
+        )
+        .route(
+            "/api/v1/admin/notification-templates",
+            get(admin::notification_templates_list),
+        )
+        .route("/api/v1/admin/categories", get(admin::categories_list))
+        .route("/api/v1/admin/designs", get(admin::designs_list))
+        .route("/api/v1/admin/variants", get(admin::variants_list))
+        .route("/api/v1/admin/users", get(admin::admin_users_list))
+        .route(
+            "/api/v1/admin/role-bindings",
+            get(admin::role_bindings_list),
+        )
+        .route("/api/v1/admin/roles", get(admin::roles_list))
+        .route("/api/v1/admin/audit-events", get(admin::audit_events_list));
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
     router

@@ -217,7 +217,10 @@ export const decideIdentity = (b: string, t: string, id: string, decision: strin
 
 export interface ListingApplication { id: string; partner_profile_id: string; category_id: string; submitted_by: string; state: string; revision: number; evidence_count: number; created_at: string }
 export interface Offer { id: string; application_id: string; version: number; rent_paise: number; deposit_paise: number; owner_share_bps: number; daily_late_paise: number; min_commitment_days: number; expires_at: string; state: string; created_at: string }
+export interface ValuationReport { id: string; application_id: string; version: number; valuation_paise: number; condition_report_id: string | null; created_by: string; created_at: string }
+export interface ListingApplicationDetail { id: string; partner_profile_id: string; partner_display_name: string; partner_type: string; category_id: string; category_name: string; submitted_by: string; state: string; revision: number; evidence: unknown[] | Record<string, unknown>; valuations: ValuationReport[]; offers: Offer[]; created_at: string }
 export const listListingApplications = (b: string, t: string, state?: string) => req<{ applications: ListingApplication[] }>(b, 'GET', `/api/v1/admin/listing-applications${state ? `?state=${state}` : ''}`, t);
+export const getListingApplication = (b: string, t: string, id: string) => req<{ application: ListingApplicationDetail }>(b, 'GET', `/api/v1/admin/listing-applications/${id}`, t);
 export const listOffers = (b: string, t: string, state?: string) => req<{ offers: Offer[] }>(b, 'GET', `/api/v1/admin/offers${state ? `?state=${state}` : ''}`, t);
 export const decideEvidence = (b: string, t: string, appId: string, decision: string, reason?: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/evidence-decisions`, t, { decision, ...(reason ? { reason } : {}) });

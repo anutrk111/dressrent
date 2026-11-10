@@ -760,6 +760,102 @@ pub struct ListingApplicationRow {
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct ValuationReportRow {
+    pub id: Uuid,
+    pub application_id: Uuid,
+    pub version: i32,
+    pub valuation_paise: i64,
+    pub condition_report_id: Option<Uuid>,
+    pub created_by: Uuid,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct ListingApplicationDetail {
+    pub id: Uuid,
+    pub partner_profile_id: Uuid,
+    pub partner_display_name: String,
+    pub partner_type: String,
+    pub category_id: Uuid,
+    pub category_name: String,
+    pub submitted_by: Uuid,
+    pub state: String,
+    pub revision: i32,
+    pub evidence: serde_json::Value,
+    pub valuations: Vec<ValuationReportRow>,
+    pub offers: Vec<OfferRow>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Catalog/publication queue: one application with evidence, valuations and
+/// issued offers — the decision context for the detail drawer.
+pub async fn get_listing_application(
+    pool: &PgPool,
+    app: Uuid,
+) -> Result<Option<ListingApplicationDetail>, AdminError> {
+    let row = sqlx::query(
+        "SELECT a.id,a.partner_profile_id,a.category_id,a.submitted_by,a.state,a.revision,a.evidence,a.created_at,c.name AS category_name,p.display_name,p.type AS partner_type FROM listing_applications a JOIN categories c ON c.id=a.category_id JOIN partner_profiles p ON p.id=a.partner_profile_id WHERE a.id=$1",
+    )
+    .bind(app)
+    .fetch_optional(pool)
+    .await?;
+    let Some(r) = row else { return Ok(None) };
+    let valuations = sqlx::query(
+        "SELECT id,application_id,version,valuation_paise,condition_report_id,created_by,created_at FROM valuation_reports WHERE application_id=$1 ORDER BY version DESC",
+    )
+    .bind(app)
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(|v| ValuationReportRow {
+        id: v.get("id"),
+        application_id: v.get("application_id"),
+        version: v.get("version"),
+        valuation_paise: v.get("valuation_paise"),
+        condition_report_id: v.get("condition_report_id"),
+        created_by: v.get("created_by"),
+        created_at: v.get("created_at"),
+    })
+    .collect();
+    let offers = sqlx::query(
+        "SELECT id,application_id,version,rent_paise,deposit_paise,owner_share_bps,daily_late_paise,min_commitment_days,expires_at,state,created_at FROM offers WHERE application_id=$1 ORDER BY version DESC",
+    )
+    .bind(app)
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(|o| OfferRow {
+        id: o.get("id"),
+        application_id: o.get("application_id"),
+        version: o.get("version"),
+        rent_paise: o.get("rent_paise"),
+        deposit_paise: o.get("deposit_paise"),
+        owner_share_bps: o.get("owner_share_bps"),
+        daily_late_paise: o.get("daily_late_paise"),
+        min_commitment_days: o.get("min_commitment_days"),
+        expires_at: o.get("expires_at"),
+        state: o.get("state"),
+        created_at: o.get("created_at"),
+    })
+    .collect();
+    Ok(Some(ListingApplicationDetail {
+        id: r.get("id"),
+        partner_profile_id: r.get("partner_profile_id"),
+        partner_display_name: r.get("display_name"),
+        partner_type: r.get("partner_type"),
+        category_id: r.get("category_id"),
+        category_name: r.get("category_name"),
+        submitted_by: r.get("submitted_by"),
+        state: r.get("state"),
+        revision: r.get("revision"),
+        evidence: r.get("evidence"),
+        valuations,
+        offers,
+        created_at: r.get("created_at"),
+    }))
+}
+
 /// Valuation desk: listing applications across the pipeline.
 pub async fn list_listing_applications(
     pool: &PgPool,

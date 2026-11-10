@@ -81,9 +81,9 @@ where
         }
         Ok(Reserve::Proceed) => match run().await {
             Ok((status, mut v)) => {
-                v.as_object_mut().map(|m| {
+                if let Some(m) = v.as_object_mut() {
                     m.remove("request_id");
-                });
+                }
                 let _ = idempotency::complete(
                     &state.pool,
                     actor,

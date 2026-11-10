@@ -533,6 +533,34 @@ pub async fn listing_applications_list(
     }
 }
 
+#[derive(serde::Serialize, ToSchema)]
+pub struct ListingApplicationDetailResponse {
+    pub application: admin_ops::ListingApplicationDetail,
+    pub request_id: Uuid,
+}
+
+/// Catalog/publication queue: one application's decision context.
+#[utoipa::path(get, path = "/api/v1/admin/listing-applications/{id}", responses((status = 200, body = ListingApplicationDetailResponse)))]
+pub async fn listing_application_detail(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(app): Path<Uuid>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "valuation.review", None, None, id).await {
+        return r;
+    }
+    match admin_ops::get_listing_application(&state.pool, app).await {
+        Ok(Some(application)) => Json(ListingApplicationDetailResponse {
+            application,
+            request_id: id.0,
+        })
+        .into_response(),
+        Ok(None) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(e) => map(e, id),
+    }
+}
+
 /// Valuation desk: offers issued against applications.
 #[utoipa::path(get, path = "/api/v1/admin/offers", responses((status = 200, body = OffersResponse)))]
 pub async fn offers_list(

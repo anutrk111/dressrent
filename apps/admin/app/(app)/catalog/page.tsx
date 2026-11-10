@@ -1,7 +1,7 @@
 'use client';
-import { decidePublication, listAdminListings, listListingApplications, listUnits } from '@dressrent/api-client';
-import type { AdminListing, ListingApplication, Unit } from '@dressrent/api-client';
-import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Button, Column, DataTable, DateTimeText, IdChip, MoneyText, PageHeader, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
+import { decidePublication, getListingApplication, listAdminListings, listListingApplications, listUnits } from '@dressrent/api-client';
+import type { AdminListing, ListingApplication, ListingApplicationDetail, Unit } from '@dressrent/api-client';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Column, DataTable, DateTimeText, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, IdChip, MoneyText, PageHeader, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
 
@@ -34,8 +34,19 @@ export default function Catalog() {
     { key: 'cond', header: 'Condition rev', cell: (u) => u.condition_revision },
     { key: 'created', header: 'Added', cell: (u) => <DateTimeText iso={u.created_at} /> },
   ];
+  const [detail, setDetail] = useState<ListingApplicationDetail | null | 'loading'>(null);
+  const openDetail = (app: string) => {
+    setDetail('loading');
+    void getListingApplication(BFF, '', app)
+      .then((r) => setDetail(r.application))
+      .catch((e) => { setDetail(null); toast.error(e instanceof Error ? e.message : 'FAILED'); });
+  };
+  const decide = (app: string, approve: boolean) =>
+    void decidePublication(BFF, '', app, approve)
+      .then(() => { toast.success('Decision recorded'); setDetail(null); load(); })
+      .catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'));
   const pubCols: Column<ListingApplication>[] = [
-    { key: 'id', header: 'Application', cell: (a) => <IdChip value={a.id} /> },
+    { key: 'id', header: 'Application', cell: (a) => <button className="text-primary underline-offset-2 hover:underline" onClick={() => openDetail(a.id)}><IdChip value={a.id} /></button> },
     { key: 'partner', header: 'Partner', cell: (a) => <IdChip value={a.partner_profile_id} /> },
     { key: 'state', header: 'State', cell: (a) => <StatusBadge state={a.state} /> },
     { key: 'created', header: 'Submitted', cell: (a) => <DateTimeText iso={a.created_at} /> },
@@ -49,7 +60,7 @@ export default function Catalog() {
               <AlertDialogDescription>{approve ? 'Listing becomes visible in the public catalog with accepted terms.' : 'Application returns to the supplier; agreement terms stay immutable.'}</AlertDialogDescription>
               <AlertDialogFooter>
                 <AlertDialogCancel />
-                <AlertDialogAction destructive={!approve} onClick={() => void decidePublication(BFF, '', a.id, approve).then(() => { toast.success('Decision recorded'); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))}>Confirm</AlertDialogAction>
+                <AlertDialogAction destructive={!approve} onClick={() => decide(a.id, approve)}>Confirm</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialogRoot>
@@ -76,6 +87,26 @@ export default function Catalog() {
             empty={{ title: 'Nothing awaiting publication', hint: 'Applications pass compliance before reaching this queue.' }} />
         </TabsContent>
       </TabsRoot>
+      <DialogRoot open={detail !== null} onOpenChange={(o) => !o && setDetail(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Publication review</DialogTitle><DialogDescription>Application context before the publish decision.</DialogDescription></DialogHeader>
+          {detail === 'loading' ? <p className="text-sm text-muted-foreground">Loading…</p> : detail ? (
+            <div className="grid gap-3 text-sm">
+              <div className="flex items-center gap-2"><Badge variant="outline">{detail.partner_type}</Badge><span className="font-medium">{detail.partner_display_name || '—'}</span><Badge variant="outline">{detail.category_name}</Badge></div>
+              <div className="text-xs text-muted-foreground">State <StatusBadge state={detail.state} /> · rev {detail.revision} · submitted <DateTimeText iso={detail.created_at} /></div>
+              <div><p className="mb-1 font-medium">Evidence media</p><div className="flex flex-wrap gap-1">{Array.isArray(detail.evidence) && detail.evidence.length > 0 ? (detail.evidence as string[]).map((m) => <IdChip key={m} value={m} />) : <span className="text-muted-foreground">None</span>}</div></div>
+              {detail.valuations.length > 0 ? <div><p className="mb-1 font-medium">Valuations</p>{detail.valuations.map((v) => <p key={v.id} className="text-xs">v{v.version} — <MoneyText paise={v.valuation_paise} /> · <DateTimeText iso={v.created_at} /></p>)}</div> : null}
+              {detail.offers.length > 0 ? <div><p className="mb-1 font-medium">Offers</p>{detail.offers.map((o) => <p key={o.id} className="text-xs">v{o.version} — <MoneyText paise={o.rent_paise} /> rent · <MoneyText paise={o.deposit_paise} /> dep · {(o.owner_share_bps / 100).toFixed(0)}% · <StatusBadge state={o.state} /></p>)}</div> : null}
+            </div>
+          ) : null}
+          {detail && detail !== 'loading' && detail.state === 'APPROVAL_PENDING' ? (
+            <DialogFooter>
+              <Button variant="destructive" onClick={() => decide(detail.id, false)}>Reject</Button>
+              <Button onClick={() => decide(detail.id, true)}>Publish</Button>
+            </DialogFooter>
+          ) : null}
+        </DialogContent>
+      </DialogRoot>
     </>
   );
 }
