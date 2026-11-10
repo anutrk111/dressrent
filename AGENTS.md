@@ -49,3 +49,7 @@ Staff users are created in the admin UI (Security → + New user) or via `POST /
 Staff sign in with ID + password (`POST /api/v1/auth/password-login`, Argon2id, 5 failures lock the id for 15 minutes, uniform INVALID_CREDENTIALS). An admin-set password forces a first-login change: the login returns `password_change_required` + a one-shot `pw_change` token (10 min, single-use via password-version match), completed at `POST /api/v1/auth/password-change`. Signed-in users can change their own password at `POST /api/v1/me/password`. Customers stay OTP-only.
 
 `DR_NEW_PASSWORD=... cargo run -p dr-api -- set-password <mobile> <login_id>` remains for bootstrapping the FIRST super admin only — do not use it for routine provisioning. Product decision: password is a SINGLE factor for admins (no OTP/PIN) — weaker than the OTP+PIN rule in the BRD; revisit before production.
+
+## Admin analytics
+
+`/api/v1/admin/analytics/{overview,revenue,bookings,inventory,funnel,partners}` — IST `from`/`to` date ranges, `city` (UUID | `unassigned`), `compare` for the previous window. Access: `analytics.view` (ADMIN/FINANCE/OPS_MANAGER); money fields serialize null without `finance.manage`, and `/revenue` rejects non-finance callers with 403. `scripts/seed-analytics-demo.sh` seeds demo data for local dashboards — development-only, never wired into deploys.

@@ -113,7 +113,9 @@ const BUCKET_LABEL: &str = "to_char(b.b AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD'
 fn bk(ts: &str) -> String {
     // Window-relative bucket: events group into $5-day slots starting at $1,
     // so the label boundary is always the IST window start regardless of weekday.
-    format!("$1::timestamptz + floor(extract(epoch from ({ts} - $1::timestamptz))/(86400*$5))::int * make_interval(days=>$5::int)")
+    format!(
+        "$1::timestamptz + floor(extract(epoch from ({ts} - $1::timestamptz))/(86400*$5))::int * make_interval(days=>$5::int)"
+    )
 }
 
 macro_rules! q {
