@@ -183,6 +183,20 @@ pub async fn rotate_refresh(pool: &PgPool, token: &str) -> Result<Session, Ident
     let user_id: Uuid = row.get("user_id");
     let family_id: Uuid = row.get("family_id");
     let generation: i32 = row.get("generation");
+    // Suspended/disabled accounts cannot extend a session: kill the family.
+    let active: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='ACTIVE')")
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if !active {
+        sqlx::query("UPDATE sessions SET revoked_at=now(),revoke_reason='SUSPENDED' WHERE family_id=$1 AND revoked_at IS NULL")
+            .bind(family_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Err(IdentityError::RefreshInvalid);
+    }
     let new_token = crypto::random_token();
     let new_id: Uuid = sqlx::query_scalar(
         "INSERT INTO sessions (user_id,family_id,refresh_hash,generation,expires_at) VALUES ($1,$2,$3,$4,now()+make_interval(secs=>$5)) RETURNING id",
