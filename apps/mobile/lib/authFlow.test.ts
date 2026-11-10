@@ -45,3 +45,38 @@ test('logout during profile fetch discards the stale response', async () => {
   releaseMe({ id: 1 });                    // stale response arrives
   assert.equal(await me, null);            // discarded — UI never sees it
 });
+
+import { staffSignIn } from './authFlow.ts';
+
+test('staff sign-in with good credentials completes a session', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  const r = await staffSignIn(asSession(s), {
+    passwordLogin: async () => ({ access_token: tok(NOW + 600), password_change_required: false }),
+    completePasswordChange: async () => { throw new Error('unreachable'); },
+    fetchMe: async () => ({ id: 7 }),
+  });
+  assert.equal(r.kind, 'session');
+  assert.deepEqual(r.kind === 'session' ? r.me : null, { id: 7 });
+});
+
+test('staff forced change: finish() completes change then signs in', async () => {
+  const { store } = mem();
+  const s = new SessionStore(store, () => NOW);
+  let changed = '';
+  const r = await staffSignIn(asSession(s), {
+    passwordLogin: async () => ({ access_token: '', password_change_required: true, change_token: 'ct-1' }),
+    completePasswordChange: async (ct: string, pw: string) => {
+      changed = `${ct}:${pw}`;
+      return { access_token: tok(NOW + 600) };
+    },
+    fetchMe: async () => ({ id: 8 }),
+  });
+  assert.equal(r.kind, 'change_required');
+  if (r.kind !== 'change_required') return;
+  assert.equal(r.change_token, 'ct-1');
+  const me = await r.finish('New-Staple-42');
+  assert.equal(changed, 'ct-1:New-Staple-42');
+  assert.deepEqual(me, { id: 8 });
+  assert.ok((s.getToken() ?? '').split('.').length === 2, 'real backend token shape stored');
+});
