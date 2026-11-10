@@ -341,7 +341,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/pincodes/{pincode}", put(admin::set_pincode))
         .route(
             "/api/v1/admin/slot-templates",
-            post(admin::create_slot_template),
+            get(admin::slot_templates_list).post(admin::create_slot_template),
         )
         .route(
             "/api/v1/admin/slot-templates/{id}",
@@ -395,13 +395,8 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/admin/units/{id}",
             get(admin::unit_detail).patch(admin::update_unit),
         )
-        .route("/api/v1/admin/variants", post(admin::create_variant))
-        .route("/api/v1/admin/cities", get(admin::cities_list))
+                .route("/api/v1/admin/cities", get(admin::cities_list))
         .route("/api/v1/admin/pincodes", get(admin::pincodes_list))
-        .route(
-            "/api/v1/admin/slot-templates",
-            get(admin::slot_templates_list),
-        )
         .route(
             "/api/v1/admin/slot-instances",
             get(admin::slot_instances_list),
@@ -438,7 +433,7 @@ pub fn router(state: AppState) -> Router {
             get(admin::designs_list).post(admin::create_design),
         )
         .route("/api/v1/admin/designs/{id}", patch(admin::update_design))
-        .route("/api/v1/admin/variants", get(admin::variants_list))
+        .route("/api/v1/admin/variants", get(admin::variants_list).post(admin::create_variant))
         .route("/api/v1/admin/users", get(admin::admin_users_list))
         .route(
             "/api/v1/admin/role-bindings",
