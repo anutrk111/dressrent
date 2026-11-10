@@ -34,6 +34,16 @@ pub struct AdminFactorRequest {
     pub factor_token: String,
     pub pin: String,
 }
+#[derive(Deserialize, ToSchema)]
+pub struct PasswordChangeRequest {
+    pub change_token: String,
+    pub new_password: String,
+}
+#[derive(Deserialize, ToSchema)]
+pub struct MyPasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
 #[derive(Serialize, ToSchema)]
 pub struct ChallengeResponse {
     pub challenge_id: Uuid,
@@ -47,6 +57,8 @@ pub struct TokenResponse {
     pub user_id: Uuid,
     pub admin_factor_required: bool,
     pub factor_token: Option<String>,
+    pub password_change_required: bool,
+    pub change_token: Option<String>,
     pub request_id: Uuid,
 }
 #[derive(Serialize, ToSchema)]
@@ -73,6 +85,8 @@ async fn issue_tokens(state: &AppState, user: Uuid, id: RequestId) -> Result<Res
         user_id: user,
         admin_factor_required: false,
         factor_token: None,
+        password_change_required: false,
+        change_token: None,
         request_id: id.0,
     })
     .into_response())
@@ -159,6 +173,8 @@ pub async fn otp_verify(
                 user_id,
                 body.challenge_id,
             )),
+            password_change_required: false,
+            change_token: None,
             request_id: id.0,
         })
         .into_response();
@@ -237,6 +253,8 @@ pub async fn refresh(
             user_id: session.user_id,
             admin_factor_required: false,
             factor_token: None,
+            password_change_required: false,
+            change_token: None,
             request_id: id.0,
         })
         .into_response(),
@@ -306,7 +324,7 @@ pub async fn password_login(
     Json(body): Json<PasswordLoginRequest>,
 ) -> Response {
     match identity::password_login(&state.pool, &body.login_id, &body.password).await {
-        Ok(user_id) => {
+        Ok(identity::PasswordLoginOutcome::Session(user_id)) => {
             let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'auth.password_login',$1,'{}')")
                 .bind(user_id)
                 .execute(&state.pool)
@@ -316,9 +334,88 @@ pub async fn password_login(
                 Err(r) => r,
             }
         }
+        // Forced first-login change: no session until the password moves.
+        Ok(identity::PasswordLoginOutcome::ChangeRequired { user, pwv }) => Json(TokenResponse {
+            access_token: String::new(),
+            refresh_token: String::new(),
+            user_id: user,
+            admin_factor_required: false,
+            factor_token: None,
+            password_change_required: true,
+            change_token: Some(token::sign_pw_change(&state.signing_key, user, pwv)),
+            request_id: id.0,
+        })
+        .into_response(),
         Err(IdentityError::LoginLocked) => err("LOGIN_LOCKED", StatusCode::TOO_MANY_REQUESTS, id),
         Err(IdentityError::InvalidCredentials) => {
             err("INVALID_CREDENTIALS", StatusCode::UNAUTHORIZED, id)
+        }
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+/// Completes a forced change: the pw_change token carries the password
+/// version it was issued against, so it is invalid after one use.
+#[utoipa::path(post, path = "/api/v1/auth/password-change", request_body = PasswordChangeRequest,
+    responses((status = 200, body = TokenResponse), (status = 401, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn password_change(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    Json(body): Json<PasswordChangeRequest>,
+) -> Response {
+    let Some((user, pwv)) = token::verify_pw_change(&state.signing_key, &body.change_token) else {
+        return err("CHANGE_TOKEN_INVALID", StatusCode::UNAUTHORIZED, id);
+    };
+    match identity::complete_password_change(&state.pool, user, pwv, &body.new_password).await {
+        Ok(()) => match issue_tokens(&state, user, id).await {
+            Ok(r) => r,
+            Err(r) => r,
+        },
+        Err(IdentityError::ChangeTokenInvalid) => {
+            err("CHANGE_TOKEN_INVALID", StatusCode::UNAUTHORIZED, id)
+        }
+        Err(IdentityError::WeakPassword) => {
+            err("WEAK_PASSWORD", StatusCode::UNPROCESSABLE_ENTITY, id)
+        }
+        Err(IdentityError::PasswordReused) => {
+            err("PASSWORD_REUSED", StatusCode::UNPROCESSABLE_ENTITY, id)
+        }
+        Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+/// Self-service change for a signed-in user: verifies the current password
+/// (feeding the same lockout as login), rotates the password and revokes all
+/// existing refresh sessions before returning fresh tokens.
+#[utoipa::path(post, path = "/api/v1/me/password", request_body = MyPasswordRequest,
+    responses((status = 200, body = TokenResponse), (status = 401, body = ApiError), (status = 422, body = ApiError), (status = 429, body = ApiError)))]
+pub async fn change_my_password(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<MyPasswordRequest>,
+) -> Response {
+    match identity::change_my_password(
+        &state.pool,
+        user.0,
+        &body.current_password,
+        &body.new_password,
+    )
+    .await
+    {
+        Ok(()) => match issue_tokens(&state, user.0, id).await {
+            Ok(r) => r,
+            Err(r) => r,
+        },
+        Err(IdentityError::InvalidCredentials) => {
+            err("INVALID_CREDENTIALS", StatusCode::UNAUTHORIZED, id)
+        }
+        Err(IdentityError::LoginLocked) => err("LOGIN_LOCKED", StatusCode::TOO_MANY_REQUESTS, id),
+        Err(IdentityError::WeakPassword) => {
+            err("WEAK_PASSWORD", StatusCode::UNPROCESSABLE_ENTITY, id)
+        }
+        Err(IdentityError::PasswordReused) => {
+            err("PASSWORD_REUSED", StatusCode::UNPROCESSABLE_ENTITY, id)
         }
         Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }

@@ -69,6 +69,7 @@ async fn admin_logs_in_with_id_and_password(pool: PgPool) {
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["password_change_required"], json!(false));
     let token = b["access_token"].as_str().unwrap();
     assert_eq!(token.split('.').count(), 2, "real backend token shape");
     let (s, _) = {

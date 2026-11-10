@@ -24,6 +24,10 @@ pub enum IdentityError {
     LoginLocked,
     #[error("WEAK_PASSWORD")]
     WeakPassword,
+    #[error("PASSWORD_REUSED")]
+    PasswordReused,
+    #[error("CHANGE_TOKEN_INVALID")]
+    ChangeTokenInvalid,
 }
 
 const OTP_REQUEST_WINDOW_SECS: i64 = 300;
@@ -368,6 +372,18 @@ pub async fn set_credentials(
     }
 }
 
+#[derive(Debug)]
+pub enum PasswordLoginOutcome {
+    Session(Uuid),
+    /// Correct credentials but the account must set a new password first.
+    /// `pwv` is the password version (password_updated_at epoch seconds)
+    /// stamped into the change token so it dies with the password.
+    ChangeRequired {
+        user: Uuid,
+        pwv: i64,
+    },
+}
+
 /// ID + password verification. Uniform INVALID_CREDENTIALS for unknown id,
 /// wrong password, customers without ops roles and suspended accounts; a
 /// durable, autocommitted failure counter locks the id after 5 misses.
@@ -375,7 +391,7 @@ pub async fn password_login(
     pool: &PgPool,
     login_id: &str,
     password: &str,
-) -> Result<Uuid, IdentityError> {
+) -> Result<PasswordLoginOutcome, IdentityError> {
     let Some(login) = normalize_login_id(login_id) else {
         return Err(IdentityError::InvalidCredentials);
     };
@@ -389,7 +405,7 @@ pub async fn password_login(
         return Err(IdentityError::LoginLocked);
     }
     let row = sqlx::query(
-        "SELECT id,password_hash,status,(is_admin OR EXISTS(SELECT 1 FROM role_bindings rb WHERE rb.user_id=users.id)) AS ops FROM users WHERE login_id=$1",
+        "SELECT id,password_hash,status,password_must_change,EXTRACT(EPOCH FROM password_updated_at)::bigint AS pwv,(is_admin OR EXISTS(SELECT 1 FROM role_bindings rb WHERE rb.user_id=users.id)) AS ops FROM users WHERE login_id=$1",
     )
     .bind(&login)
     .fetch_optional(pool)
@@ -408,8 +424,31 @@ pub async fn password_login(
             .bind(&login)
             .execute(pool)
             .await?;
-        return Ok(row.map(|r| r.get("id")).unwrap_or_default());
+        let row = row
+            .map(|r| {
+                (
+                    r.get::<Uuid, _>("id"),
+                    r.get::<bool, _>("password_must_change"),
+                    r.get::<Option<i64>, _>("pwv"),
+                )
+            })
+            .unwrap_or_default();
+        return Ok(if row.1 {
+            PasswordLoginOutcome::ChangeRequired {
+                user: row.0,
+                pwv: row.2.unwrap_or(0),
+            }
+        } else {
+            PasswordLoginOutcome::Session(row.0)
+        });
     }
+    record_password_failure(pool, &login).await?;
+    Err(IdentityError::InvalidCredentials)
+}
+
+/// Durable, autocommitted failure increment: survives caller rollback so a
+/// wrong guess can never be un-counted.
+async fn record_password_failure(pool: &PgPool, login: &str) -> Result<(), IdentityError> {
     sqlx::query(
         "INSERT INTO password_login_attempts (login_id,failures) VALUES ($1,1)
          ON CONFLICT (login_id) DO UPDATE SET
@@ -417,11 +456,150 @@ pub async fn password_login(
            window_start = CASE WHEN password_login_attempts.window_start < now()-make_interval(secs=>$2) THEN now() ELSE password_login_attempts.window_start END,
            locked_until = CASE WHEN (CASE WHEN password_login_attempts.window_start < now()-make_interval(secs=>$2) THEN 1 ELSE password_login_attempts.failures+1 END) >= $3 THEN now()+make_interval(secs=>$4) ELSE password_login_attempts.locked_until END",
     )
-    .bind(&login)
+    .bind(login)
     .bind(PASSWORD_WINDOW_SECS)
     .bind(PASSWORD_MAX_FAILURES)
     .bind(PASSWORD_LOCK_SECS)
     .execute(pool)
     .await?;
-    Err(IdentityError::InvalidCredentials)
+    Ok(())
+}
+
+// ---- Forced / self-service password change ------------------------------
+
+const PASSWORD_MAX_LEN: usize = 128;
+
+fn password_policy(login_id: &str, password: &str) -> Result<(), IdentityError> {
+    if password.chars().count() > PASSWORD_MAX_LEN || password.eq_ignore_ascii_case(login_id) {
+        return Err(IdentityError::WeakPassword);
+    }
+    Ok(())
+}
+
+/// One-shot forced change after a login that reported ChangeRequired. The
+/// change token's `pwv` must still equal password_updated_at, so the token
+/// dies the moment the password moves — replay after a successful change
+/// fails. Runs as one transaction: lock, checks, effect and audit together.
+pub async fn complete_password_change(
+    pool: &PgPool,
+    user: Uuid,
+    pwv: i64,
+    new_password: &str,
+) -> Result<(), IdentityError> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT status,password_must_change,password_hash,login_id,EXTRACT(EPOCH FROM password_updated_at)::bigint AS pwv FROM users WHERE id=$1 FOR UPDATE",
+    )
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else {
+        return Err(IdentityError::ChangeTokenInvalid);
+    };
+    let valid = row.get::<String, _>("status") == "ACTIVE"
+        && row.get::<bool, _>("password_must_change")
+        && row.get::<Option<i64>, _>("pwv") == Some(pwv);
+    if !valid {
+        return Err(IdentityError::ChangeTokenInvalid);
+    }
+    let login: String = row.get::<Option<String>, _>("login_id").unwrap_or_default();
+    password_policy(&login, new_password)?;
+    let stored: Option<String> = row.get("password_hash");
+    if stored
+        .as_deref()
+        .is_some_and(|h| verify_hash(h, new_password))
+    {
+        return Err(IdentityError::PasswordReused);
+    }
+    let hash = hash_password(new_password)?;
+    sqlx::query(
+        "UPDATE users SET password_hash=$2,password_must_change=false,password_updated_at=now() WHERE id=$1",
+    )
+    .bind(user)
+    .bind(&hash)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM password_login_attempts WHERE login_id=$1")
+        .bind(&login)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'auth.password_changed',$1,'{\"forced\":true}')",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Self-service change for a signed-in user. The current password is
+/// verified first; each wrong guess feeds the same durable counter as
+/// password_login so this path cannot dodge the lockout. All existing
+/// refresh sessions are revoked — the caller issues fresh tokens.
+pub async fn change_my_password(
+    pool: &PgPool,
+    user: Uuid,
+    current_password: &str,
+    new_password: &str,
+) -> Result<(), IdentityError> {
+    let row =
+        sqlx::query("SELECT login_id,password_hash FROM users WHERE id=$1 AND status='ACTIVE'")
+            .bind(user)
+            .fetch_optional(pool)
+            .await?;
+    let Some(row) = row else {
+        return Err(IdentityError::InvalidCredentials);
+    };
+    let Some(login) = row.get::<Option<String>, _>("login_id") else {
+        return Err(IdentityError::InvalidCredentials);
+    };
+    let locked: bool = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT locked_until>now() FROM password_login_attempts WHERE login_id=$1),false)",
+    )
+    .bind(&login)
+    .fetch_one(pool)
+    .await?;
+    if locked {
+        return Err(IdentityError::LoginLocked);
+    }
+    let stored: Option<String> = row.get("password_hash");
+    if !stored
+        .as_deref()
+        .is_some_and(|h| verify_hash(h, current_password))
+    {
+        record_password_failure(pool, &login).await?;
+        return Err(IdentityError::InvalidCredentials);
+    }
+    password_policy(&login, new_password)?;
+    if verify_hash(stored.as_deref().unwrap_or_default(), new_password) {
+        return Err(IdentityError::PasswordReused);
+    }
+    let hash = hash_password(new_password)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE users SET password_hash=$2,password_must_change=false,password_updated_at=now() WHERE id=$1",
+    )
+    .bind(user)
+    .bind(&hash)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM password_login_attempts WHERE login_id=$1")
+        .bind(&login)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE sessions SET revoked_at=now(),revoke_reason='PASSWORD_CHANGE' WHERE user_id=$1 AND revoked_at IS NULL",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'auth.password_changed',$1,'{\"forced\":false}')",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
