@@ -1307,6 +1307,11 @@ pub async fn admin_user_create(
     if ctx.role != "SUPER_ADMIN" {
         return Err(ApiError::forbidden());
     }
+    // only the configured bootstrap account may hold SUPER_ADMIN
+    let bootstrap_id = std::env::var("OUTFIX_ADMIN_ID").unwrap_or_default();
+    if role == "SUPER_ADMIN" && login_id != bootstrap_id {
+        return Err(ApiError::forbidden());
+    }
     use argon2::password_hash::rand_core::OsRng;
     let salt = argon2::password_hash::SaltString::generate(&mut OsRng);
     let hash = Argon2::default()
@@ -1355,6 +1360,19 @@ pub async fn admin_user_update(
             .bind(id)
             .fetch_one(&pool)
             .await?;
+    let bootstrap_id = std::env::var("OUTFIX_ADMIN_ID").unwrap_or_default();
+    // the bootstrap account's role is immutable via this API —
+    // prevents downgrade and any role rewrite of the root account
+    if tlogin == bootstrap_id && body.get("role").is_some() {
+        return Err(ApiError::forbidden());
+    }
+    // only the bootstrap account may hold SUPER_ADMIN — nobody else
+    // can be promoted to it
+    if body.get("role").and_then(|v| v.as_str()) == Some("SUPER_ADMIN")
+        && tlogin != bootstrap_id
+    {
+        return Err(ApiError::forbidden());
+    }
     // role assignment is SUPER_ADMIN-only; non-super actors with
     // users.manage may still suspend/reactivate ordinary accounts
     if body.get("role").is_some() && ctx.role != "SUPER_ADMIN" {
@@ -1611,6 +1629,8 @@ mod rbac_tests {
         )
         .await;
         assert!(r.is_err(), "SUPPORT promoted to SUPER_ADMIN!");
+        // SUPER_ADMIN also cannot create another SUPER_ADMIN — only the
+        // configured bootstrap login_id may hold that role
         let lid3 = format!("sc{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let r = admin_user_create(
             st.clone(),
@@ -1618,7 +1638,16 @@ mod rbac_tests {
             Json(json!({"login_id":lid3,"password":"password123","role":"SUPER_ADMIN"})),
         )
         .await;
-        assert!(r.is_ok(), "SUPER_ADMIN create failed: {:?}", r.err());
+        assert!(r.is_err(), "non-bootstrap SUPER_ADMIN created!");
+        // SUPER_ADMIN can still create ordinary roles
+        let lid4 = format!("sd{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let r = admin_user_create(
+            st.clone(),
+            ctx("SUPER_ADMIN", "root"),
+            Json(json!({"login_id":lid4,"password":"password123","role":"FULFILLMENT"})),
+        )
+        .await;
+        assert!(r.is_ok(), "SUPER_ADMIN ordinary create failed: {:?}", r.err());
     }
 
     #[tokio::test]
@@ -1741,5 +1770,33 @@ mod rbac_tests {
         // missing env -> error
         std::env::remove_var("OUTFIX_ADMIN_ID");
         assert!(ensure_bootstrap_admin(&pool).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn only_bootstrap_can_be_super_admin() {
+        let _g = DB_LOCK.lock().await;
+        let Some(pool) = tpool().await else { eprintln!("skip: DATABASE_URL_TEST"); return };
+        let st = State(pool.clone());
+        let bid = format!("root{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        std::env::set_var("OUTFIX_ADMIN_ID", &bid);
+        // create bootstrap as SUPER_ADMIN (allowed: login_id == OUTFIX_ADMIN_ID)
+        let r = admin_user_create(st.clone(), ctx("SUPER_ADMIN","existing-root"),
+            Json(json!({"login_id":bid,"password":"password123","role":"SUPER_ADMIN"}))).await;
+        assert!(r.is_ok(), "bootstrap SUPER_ADMIN create failed: {:?}", r.err());
+        let boot_id = uuid::Uuid::parse_str(r.unwrap().0["id"].as_str().unwrap()).unwrap();
+        // another account cannot be promoted to SUPER_ADMIN
+        let lid = format!("np{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let r = admin_user_create(st.clone(), ctx("SUPER_ADMIN","existing-root"),
+            Json(json!({"login_id":lid,"password":"password123","role":"FULFILLMENT"}))).await.unwrap();
+        let uid = uuid::Uuid::parse_str(r.0["id"].as_str().unwrap()).unwrap();
+        assert!(admin_user_update(st.clone(), ctx("SUPER_ADMIN","existing-root"), Path(uid),
+            Json(json!({"role":"SUPER_ADMIN"}))).await.is_err());
+        // bootstrap account role is immutable via update API
+        assert!(admin_user_update(st.clone(), ctx("SUPER_ADMIN","existing-root"), Path(boot_id),
+            Json(json!({"role":"SUPPORT"}))).await.is_err());
+        // ordinary role change on non-bootstrap still works for SUPER_ADMIN
+        assert!(admin_user_update(st.clone(), ctx("SUPER_ADMIN","existing-root"), Path(uid),
+            Json(json!({"role":"OPERATIONS"}))).await.is_ok());
+        std::env::remove_var("OUTFIX_ADMIN_ID");
     }
 }
