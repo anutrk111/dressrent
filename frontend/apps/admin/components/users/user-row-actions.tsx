@@ -268,6 +268,7 @@ function ManageRolesSheet({
 }) {
   const [role, setRole] = useState('');
   const [city, setCity] = useState(GLOBAL);
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -300,7 +301,10 @@ function ManageRolesSheet({
                 {b.city_name ? <Badge variant="info">{b.city_name}</Badge> : <Badge variant="outline">GLOBAL</Badge>}
               </span>
               <Button size="sm" variant="ghost" loading={busy}
-                onClick={() => void act(() => revokeRoleBinding(BFF, '', b.id), 'Grant removed')}>
+                onClick={() => {
+                  if (!window.confirm(`Revoke ${b.role_key}${b.city_name ? ` (${b.city_name})` : ''} from ${user.display_name ?? user.mobile}?`)) return;
+                  void act(() => revokeRoleBinding(BFF, '', b.id, reason.trim() || undefined), 'Grant removed');
+                }}>
                 Remove
               </Button>
             </div>
@@ -314,6 +318,7 @@ function ManageRolesSheet({
               {roles.map((r) => <SelectItem key={r.key} value={r.key}>{r.key}</SelectItem>)}
             </SelectViewport></SelectContent>
           </SelectRoot>
+          <Input placeholder="Reason (recorded in audit)" value={reason} onChange={(e) => setReason(e.target.value)} />
           <SelectRoot value={city} onValueChange={setCity}>
             <SelectTrigger><SelectValue placeholder="Scope" /></SelectTrigger>
             <SelectContent><SelectViewport>
@@ -323,7 +328,10 @@ function ManageRolesSheet({
           </SelectRoot>
           <Button variant="secondary" disabled={!role} loading={busy}
             onClick={() => void act(
-              () => grantRole(BFF, '', user.id, { role_key: role, ...(city === GLOBAL ? {} : { city_id: city }) } as UserGrant),
+              () => {
+                if (!window.confirm(`Grant ${role}${city === GLOBAL ? ' (GLOBAL)' : ''} to ${user.display_name ?? user.mobile}?`)) return Promise.reject(new Error('cancelled'));
+                return grantRole(BFF, '', user.id, { role_key: role, ...(city === GLOBAL ? {} : { city_id: city }), ...(reason.trim() ? { reason: reason.trim() } : {}) } as UserGrant);
+              },
               'Grant added',
             )}>
             Add grant

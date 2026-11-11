@@ -8,7 +8,7 @@ use crate::{
 };
 use axum::{
     Extension, Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -49,6 +49,7 @@ pub struct SuspendRequest {
 pub struct GrantRoleRequest {
     pub role_key: String,
     pub city_id: Option<Uuid>,
+    pub reason: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct CreatedUserResponse {
@@ -277,7 +278,16 @@ pub async fn grant_role(
     if let Err(r) = gate(&state, user, id).await {
         return r;
     }
-    match user_admin::grant_role(&state.pool, user.0, target, &body.role_key, body.city_id).await {
+    match user_admin::grant_role(
+        &state.pool,
+        user.0,
+        target,
+        &body.role_key,
+        body.city_id,
+        body.reason.as_deref(),
+    )
+    .await
+    {
         Ok(binding_id) => (
             StatusCode::CREATED,
             Json(BindingResponse {
@@ -297,11 +307,13 @@ pub async fn revoke_binding(
     Extension(id): Extension<RequestId>,
     user: AuthUser,
     Path(binding_id): Path<Uuid>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Response {
+    let reason = q.get("reason").map(String::as_str);
     if let Err(r) = gate(&state, user, id).await {
         return r;
     }
-    match user_admin::revoke_binding(&state.pool, user.0, binding_id).await {
+    match user_admin::revoke_binding(&state.pool, user.0, binding_id, reason).await {
         Ok(()) => Json(json!({"ok":true,"request_id":id.0})).into_response(),
         Err(e) => map(e, id),
     }

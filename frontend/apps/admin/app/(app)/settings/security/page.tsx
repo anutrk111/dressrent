@@ -65,7 +65,11 @@ export default function Security() {
   const roleCols: Column<Role>[] = [
     { key: 'key', header: 'Role', cell: (r) => <span className="font-mono text-xs font-medium">{r.key}</span> },
     { key: 'desc', header: 'Description', cell: (r) => r.description },
-    { key: 'perms', header: 'Permissions', cell: (r) => r.permission_count },
+    { key: 'perms', header: 'Permissions', cell: (r) => (
+      <div className="flex max-w-md flex-wrap gap-1">
+        {r.permission_keys.length ? r.permission_keys.map((k) => <Badge key={k} variant="outline">{k}</Badge>) : <span className="text-muted-foreground">{r.permission_count}</span>}
+      </div>
+    ) },
     { key: 'members', header: 'Members', cell: (r) => r.member_count },
   ];
   const auditCols: Column<AuditEvent>[] = [
