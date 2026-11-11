@@ -67,4 +67,4 @@ jobs:
         if: always()
         with:
           name: mobile-js-exports
-          path: apps/mobile/dist-*
+          path: frontend/apps/mobile/dist-*

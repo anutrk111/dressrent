@@ -1,6 +1,6 @@
 packages:
-  - apps/*
-  - packages/*
+  - frontend/apps/*
+  - frontend/packages/*
 allowBuilds:
   sharp: true
   unrs-resolver: true

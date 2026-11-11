@@ -1,0 +1,2814 @@
+{
+  "id": "5853b4f7e4b0c737caad7657",
+  "allowedSizes": [
+    "XXS",
+    "XS",
+    "S",
+    "M",
+    "L",
+    "XL",
+    "XXL",
+    "3XL",
+    "4XL",
+    "28",
+    "30",
+    "32",
+    "34",
+    "36",
+    "38",
+    "FREE SIZE"
+  ],
+  "brands": [
+    "1600 AD by Naisha Nagpal",
+    "2B",
+    "Aafrah by Sakshi Saigal",
+    "AND",
+    "Anshul Mathur",
+    "Abhilasha & Abhishek",
+    "Aldo",
+    "All things sundar",
+    "American Eagle",
+    "Anita Dongre",
+    "Anne Klein",
+    "Apparel & More",
+    "Arnab Sengupta",
+    "Atmosphere",
+    "Avni Gujral",
+    "Baavri by Varsha Jain",
+    "Banana Republic",
+    "Bebe",
+    "Bejeweled by Dolly & Seema",
+    "Bella Vistas",
+    "Bodyflirt",
+    "Burberry",
+    "Candidly Couture",
+    "Celine",
+    "Charles & Keith",
+    "Charms Couture by So You",
+    "Chloe",
+    "CTC",
+    "DKNY",
+    "Dalajaa by Gunjan Kotecha",
+    "Dhakeswari Bastralaya Kolkata",
+    "Dior",
+    "Dita",
+    "E2O",
+    "Ekta & Sonal",
+    "Elegance by Kanupriya",
+    "Fendi",
+    "Forever 21",
+    "Frontier Raas",
+    "Gentle Monster",
+    "Givenchy",
+    "Global Republic",
+    "Guess",
+    "H&M",
+    "Hints by Pooja Guliani",
+    "Hollister",
+    "Jack Wills",
+    "JAINEE",
+    "Jimmy Choo",
+    "Jkherwa",
+    "Jyoti Brahmin",
+    "Jyoti Shroff",
+    "Kamini's Couture By Ishika ",
+    "Kanya By Himani Batra",
+    "Karen Walker",
+    "Kazo",
+    "KM by Kanika Manchanda",
+    "Komal's",
+    "LULU AND SKY",
+    "Levell Five Kolkata",
+    "Madame",
+    "Mango",
+    "Marc Jacobs",
+    "Meenakshi Makkar",
+    "Michael Kors",
+    "Ministry of Design",
+    "Mint Blush by Aamir, Sahil & Shazmeen",
+    "Miu Miu",
+    "Monsoon",
+    "Morgan",
+    "Neelam Arora",
+    "Niharika Kamani",
+    "Nine West",
+    "Noisy May",
+    "Nu Meitei",
+    "Ocean by Vandana Khanna",
+    "Only",
+    "Papaya",
+    "Philicia",
+    "Prada",
+    "RIB",
+    "RIB Adaa By Aanchal",
+    "Rahul Chabbra",
+    "Ralph Lauren Polo",
+    "Raman Khanna Glam Up",
+    "Rang by Manjula Soni",
+    "Ray Ban",
+    "Ridhi Bansal",
+    "Ritu Kumar",
+    "River Island",
+    "Roberto Cavalli",
+    "STEPP NIN9",
+    "Saint Laurent",
+    "Salt and Spring",
+    "Satya Paul",
+    "SHASHANK & PRAJWAL",
+    "Shakumbhari",
+    "She N Shree",
+    "Shivani&Joy",
+    "Shweta Aggarwal",
+    "Simran Walia",
+    "Soni Saphire",
+    "Splash",
+    "Stalk Buy Love",
+    "Taanka By Pooja Malik",
+    "Tanya Berry",
+    "Tarun Tahiliani",
+    "The Couturier",
+    "The Design Garage By Vanshika & Disha",
+    "The Label Life",
+    "Thom Browne",
+    "Tom Ford",
+    "Tom Tailor",
+    "Tommy Hilfiger",
+    "Top Shop",
+    "Tory Burch",
+    "Trafaluc by Zara",
+    "Trendy Diva",
+    "Trinesha's Closet",
+    "US Polo",
+    "United Colors of Benetton",
+    "UPTOWNIE 101",
+    "Van Heusen",
+    "Vero Moda",
+    "Versace",
+    "Violet by Preeti Singhal",
+    "Wishlist by Abha Teotia",
+    "Zara"
+  ],
+  "colors": [
+    {
+      "key": "Black",
+      "display": "#000000"
+    },
+    {
+      "key": "Blue",
+      "display": "#0000FF"
+    },
+    {
+      "key": "Brown",
+      "display": "#8B4513"
+    },
+    {
+      "key": "Yellow",
+      "display": "#FFFF00"
+    },
+    {
+      "key": "Green",
+      "display": "#008000"
+    },
+    {
+      "key": "Purple",
+      "display": "#800080"
+    },
+    {
+      "key": "Orange",
+      "display": "#FFA500"
+    },
+    {
+      "key": "Pink",
+      "display": "#DB7093"
+    },
+    {
+      "key": "Red",
+      "display": "#FF0000"
+    },
+    {
+      "key": "White",
+      "display": "#FFFFFF"
+    },
+    {
+      "key": "Gold",
+      "display": "#FFD700"
+    },
+    {
+      "key": "Silver",
+      "display": "#C0C0C0"
+    },
+    {
+      "key": "Bronze",
+      "display": "#CD7F32"
+    }
+  ],
+  "cities": [
+    "New Delhi",
+    "Gurgaon",
+    "Noida",
+    "Ghaziabad",
+    "Faridabad"
+  ],
+  "operatingCities": [
+    {
+      "name": "Delhi",
+      "slug": "delhi",
+      "state": "Delhi",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/delhi.png",
+      "groupBy": "NCR",
+      "isUnlimitedAvailable": true
+    },
+    {
+      "name": "Gurugram",
+      "slug": "gurugram",
+      "state": "Haryana",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/gurugram.png",
+      "groupBy": "NCR",
+      "isUnlimitedAvailable": true
+    },
+    {
+      "name": "Faridabad",
+      "slug": "faridabad",
+      "state": "Haryana",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/faridabad.png",
+      "groupBy": "NCR",
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Noida",
+      "slug": "noida",
+      "state": "Uttar Pradesh",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/noida.png",
+      "groupBy": "NCR",
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Ghaziabad",
+      "slug": "ghaziabad",
+      "state": "Uttar Pradesh",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/Ghaziabad.png",
+      "groupBy": "NCR",
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Chandigarh",
+      "slug": "chandigarh",
+      "state": "Punjab",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/chandigarh.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Ludhiana",
+      "slug": "ludhiana",
+      "state": "Punjab",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/ludhiana.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Jaipur",
+      "slug": "jaipur",
+      "state": "Rajasthan",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/jaipur.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Mumbai",
+      "slug": "mumbai",
+      "state": "maharashtra",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/mumbai.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Pune",
+      "slug": "pune",
+      "state": "maharashtra",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/pune2.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Indore",
+      "slug": "indore",
+      "state": "Madhya Pradesh",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/indore.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Lucknow",
+      "slug": "lucknow",
+      "state": "Uttar Pradesh",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/Lucknow.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Hyderabad",
+      "slug": "hyderabad",
+      "state": "Andhra Pradesh",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/hyderabad.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Ahmedabad",
+      "slug": "ahmedabad",
+      "state": "Gujrat",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/Ahemdabad.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Bengaluru",
+      "slug": "bengaluru",
+      "state": "Karnataka",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/bengluru.jpg",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Agra",
+      "slug": "agra",
+      "state": "Uttar Pradesh",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/website-imgs/agra.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    },
+    {
+      "name": "Other",
+      "slug": "other",
+      "state": "Other",
+      "imageUrl": "https://assets.objectstore.e2enetworks.net/other.png",
+      "groupBy": null,
+      "isUnlimitedAvailable": false
+    }
+  ],
+  "states": [
+    "Delhi/NCR"
+  ],
+  "prices": [
+    {
+      "key": "0-500",
+      "display": "0-500"
+    },
+    {
+      "key": "501-1000",
+      "display": "501-1000"
+    },
+    {
+      "key": "1001-1500",
+      "display": "1001-1500"
+    },
+    {
+      "key": "1501-2000",
+      "display": "1501-2000"
+    },
+    {
+      "key": "2001-3000",
+      "display": "2001-3000"
+    },
+    {
+      "key": "3001-4000",
+      "display": "3001-4000"
+    },
+    {
+      "key": "4001-5000",
+      "display": "4001-5000"
+    },
+    {
+      "key": "5001-6000",
+      "display": "5001-6000"
+    },
+    {
+      "key": "6001-7000",
+      "display": "6001-7000"
+    },
+    {
+      "key": "7001-8000",
+      "display": "7001-8000"
+    },
+    {
+      "key": "8001-999999",
+      "display": "Above 8000"
+    }
+  ],
+  "occasions": [
+    "celebration",
+    "club",
+    "date",
+    "daytime",
+    "formal",
+    "holiday"
+  ],
+  "webviews": [
+    {
+      "key": "FAQs",
+      "display": "https://www.rentitbae.com/m/faq"
+    },
+    {
+      "key": "TERMS",
+      "display": "https://www.rentitbae.com/m/terms"
+    },
+    {
+      "key": "PRIVACY POLICY",
+      "display": "https://www.rentitbae.com/m/privacy"
+    },
+    {
+      "key": "CONTACT US",
+      "display": "https://www.rentitbae.com/m/contact-us"
+    }
+  ],
+  "bannerData": [
+    {
+      "bannerImageUrl": "https://dhb8p39s5y2g5.cloudfront.net/static/banners/home_page_bnr2.jpg",
+      "bannerButtonLinkUrl": "https://www.rentitbae.com/home/list?categories=clothing&",
+      "sortOrder": 1,
+      "actionButtonText": "BROWSE COLLECTION"
+    },
+    {
+      "bannerImageUrl": "https://dhb8p39s5y2g5.cloudfront.net/static/banners/clothing_ethnic_t.jpg",
+      "bannerButtonLinkUrl": "https://www.rentitbae.com/home/list?categories=ethnic&",
+      "sortOrder": 2,
+      "actionButtonText": "BROWSE COLLECTION"
+    },
+    {
+      "bannerImageUrl": "https://dhb8p39s5y2g5.cloudfront.net/static/banners/11-1-2017website-banner-bag.jpg",
+      "bannerButtonLinkUrl": "https://www.rentitbae.com/home/list?categories=bags&",
+      "sortOrder": 3,
+      "actionButtonText": "BROWSE COLLECTION"
+    },
+    {
+      "bannerImageUrl": "https://dhb8p39s5y2g5.cloudfront.net/static/banners/JEWELERY.jpg",
+      "bannerButtonLinkUrl": "https://www.rentitbae.com/home/list?categories=jewellery&",
+      "sortOrder": 4,
+      "actionButtonText": "BROWSE COLLECTION"
+    },
+    {
+      "bannerImageUrl": "https://dhb8p39s5y2g5.cloudfront.net/static/banners/WATCHES.jpg",
+      "bannerButtonLinkUrl": "https://www.rentitbae.com/home/list?categories=watches&",
+      "sortOrder": 5,
+      "actionButtonText": "BROWSE COLLECTION"
+    },
+    {
+      "bannerImageUrl": "https://dhb8p39s5y2g5.cloudfront.net/static/banners/SUNGLASSES1.jpg",
+      "bannerButtonLinkUrl": "https://www.rentitbae.com/home/list?categories=sunglasses&",
+      "sortOrder": 6,
+      "actionButtonText": "BROWSE COLLECTION"
+    }
+  ],
+  "referFriendMessage": "Your friend has shared a referral with you. Get flat 25% off on your next rental.Use the Code & Share Happiness",
+  "iosAppVersion": {
+    "mustUpdate": true,
+    "appVersion": 50
+  },
+  "androidAppVersion": {
+    "mustUpdate": true,
+    "appVersion": 50
+  },
+  "referFriend": {
+    "key": "https://www.rentitbae.com/home/invited-friend/",
+    "display": "https://dhb8p39s5y2g5.cloudfront.net/static/refer_share_banner.jpg"
+  },
+  "unlimitedPlanImagesForApp": [
+    "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/unlimited/subscription-slider-1.jpg",
+    "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/unlimited/subscription-slider-2.jpg",
+    "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/unlimited/subscription-slider-3.jpg",
+    "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/unlimited/subscription-slider-4.jpg"
+  ],
+  "mobileHomeBanner": {
+    "ethnic": {
+      "navigationUrl": "https://www.rentitbae.com/home/list?categories=ethnic",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/home-page/EthnicBanner.jpg",
+      "appNavigation": "LIST",
+      "appNavigationParams": "{\"parentCategory\": \"ethnic\"}",
+      "width": null,
+      "height": null,
+      "heading": null,
+      "description": null,
+      "alt": null,
+      "sortIndex": null,
+      "name": null,
+      "className": null
+    },
+    "western": {
+      "navigationUrl": "https://www.rentitbae.com/home/list?categories=clothing",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/home-page/WesrternBanner.jpg",
+      "appNavigation": "LIST",
+      "appNavigationParams": "{\"parentCategory\": \"clothing\"}",
+      "width": null,
+      "height": null,
+      "heading": null,
+      "description": null,
+      "alt": null,
+      "sortIndex": null,
+      "name": null,
+      "className": null
+    },
+    "offer": {
+      "navigationUrl": null,
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/home-page/strp_ad.png",
+      "appNavigation": "COPY",
+      "appNavigationParams": "{\"coupon\": \"RIBFIRST20\"}",
+      "width": null,
+      "height": null,
+      "heading": null,
+      "description": null,
+      "alt": null,
+      "sortIndex": null,
+      "name": null,
+      "className": null
+    },
+    "premium": {
+      "navigationUrl": "https://www.rentitbae.com/home/unlimited",
+      "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app_azadi_bnr.jpg",
+      "appNavigation": "COPY",
+      "appNavigationParams": "{\"coupon\": \"AZADI30\"}",
+      "width": null,
+      "height": null,
+      "heading": null,
+      "description": null,
+      "alt": null,
+      "sortIndex": null,
+      "name": null,
+      "className": null
+    },
+    "informationalBanners": [
+      {
+        "navigationUrl": "https://www.rentitbae.com/home/w/ethnic-collection/anarkali",
+        "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/static/banners/ANARKALI_BNNR.jpg",
+        "appNavigation": "LIST",
+        "appNavigationParams": "{\"categories\": \"anarkali\", \"parentCategory\":\"ethnic\"}",
+        "width": null,
+        "height": null,
+        "heading": null,
+        "description": null,
+        "alt": null,
+        "sortIndex": null,
+        "name": null,
+        "className": null
+      },
+      {
+        "navigationUrl": null,
+        "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/home-page/27_12_2016vaction_bnr.jpg",
+        "appNavigation": "CALL",
+        "appNavigationParams": null,
+        "width": null,
+        "height": null,
+        "heading": null,
+        "description": null,
+        "alt": null,
+        "sortIndex": null,
+        "name": null,
+        "className": null
+      },
+      {
+        "navigationUrl": "https://www.rentitbae.com/home/invite",
+        "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/rib-mobile/home-page/27_12_2016refr.png",
+        "appNavigation": "REFER_EARN",
+        "appNavigationParams": null,
+        "width": null,
+        "height": null,
+        "heading": null,
+        "description": null,
+        "alt": null,
+        "sortIndex": null,
+        "name": null,
+        "className": null
+      }
+    ]
+  },
+  "homeBanner": {
+    "desktopRows": [
+      [
+        {
+          "navigationUrl": "/home/w/ethnic-collection",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Landing.png+2048+x+1024.png",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": "",
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-12",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "/home/w/ethnic-collection",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Bridal.JPG+455x400.jpg",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-4",
+          "className": null
+        },
+        {
+          "navigationUrl": "https://wa.me/+919599414404",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Website+Banners+8+May/Website+Banners/Flyrobe-Franchise-Banner-(910x400).png",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-8",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "https://flyrobe.com/home/store-locations",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Flyrobe+(Shark+Tank+)+Web+Banner.jpg",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-12",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "/home/list?page=0&size=24&sort=createdDate&dir=DESC& categories=lehenga",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Lehengas+455x400.JPG",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": "",
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-4",
+          "className": null
+        },
+        {
+          "navigationUrl": "/home/w/ethnic-collection/ethnic-gown",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Gown+455x400.JPG",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": "",
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-4",
+          "className": null
+        },
+        {
+          "navigationUrl": "/home/list?page=0&size=24&categories=anarkali&sort=createdDate&dir=DESC&parentCategory=ethnic&city=delhi",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Anarkalis+455x400.jpg",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": "",
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-4",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "/home/list?page=0&size=96&sort=createdDate&dir=DESC&search=sherwani&city=delhi",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Sherwani.JPG+455x400.jpg",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": "",
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-4",
+          "className": null
+        },
+        {
+          "navigationUrl": "/home/list?page=0&size=48&sort=createdDate&dir=DESC&search=indo%20western&city=delhi",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Indo+western+option+2+455x400.PNG",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": "",
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-4",
+          "className": null
+        },
+        {
+          "navigationUrl": "/home/list?page=0&size=24&sort=createdDate&dir=DESC&search=tuxedo&city=delhi",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Tuxe+455x400.PNG+option+2.png",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": "",
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-4",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Rental+process.png+910x400.png",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-12",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "/home/w/mens-collection",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Menswear.png+1366x400.png",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-12",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "http://www.livemint.com/Leisure/vYh3MY8JCgbtkTQea3xNBN/High-fashion-is-just-a-click-away.html",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/LiveMint.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/liveMint.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": "http://timesofindia.indiatimes.com/home/sunday-times/when-tahilianis-and-tractors-join-the-sharing-economy/articleshow/60341523.cms",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/TOI.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/TOI.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": "https://retail.franchiseindia.com/article/sector-watch/fashion/How-renting-in-luxury-is-changing-the-game.a5752/",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/indianRetailer.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/indianRetailer.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": "https://www.youthkiawaaz.com/2017/07/pleasant-solution-is-born-a-dress-a-day-keep-mood-blues-away/",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/yka.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/yka.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "https://www.aninews.in/news/lifestyle/travel/apps-that-make-your-travel-hassle-free201709191056370001/",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/ANI.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/ANI.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": "http://www.abplive.in/world-news/apps-that-make-your-travel-hassle-free-581999?ani",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/abp.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/abp.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": "https://magicpin.in/blog/5-websites-rent-designer-clothes/",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/magicpin.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/magicpin.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": "http://www.thehindu.com/life-and-style/fashion/fashion-on-loan/article19560972.ece",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/hindu.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/theHindu.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "https://www.outlookindia.com/newsscroll/apps-that-make-your-travel-hassle-free/1149327",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/outlook.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/Outlook.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": "http://iamanentrepreneur.in/start-ups/rent-it-bae-plans-to-expand-across-cities/",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/enterprenaur.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/enterpenaur_india.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": "https://yourstory.com/2017/08/fashion-rental-rent-baes-message-women-dont-devil-wear-prada/",
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/yourStory.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/yourstory.png",
+          "appNavigationParams": "_blank",
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        },
+        {
+          "navigationUrl": null,
+          "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/franschising.png",
+          "appNavigation": "https://dhb8p39s5y2g5.cloudfront.net/home/website-media/coloured/frenchising.png",
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-3",
+          "className": null
+        }
+      ],
+      [
+        {
+          "navigationUrl": "",
+          "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Emergency+910x400.jpg",
+          "appNavigation": null,
+          "appNavigationParams": null,
+          "width": null,
+          "height": null,
+          "heading": null,
+          "description": null,
+          "alt": null,
+          "sortIndex": null,
+          "name": "col-12",
+          "className": null
+        }
+      ]
+    ],
+    "mobileRows": [
+      {
+        "columns": [
+          {
+            "navigationUrl": "/home/w/ethnic-collection",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Msite+/BF0CB703-8DB2-4DC8-8C5B-174B7329196E.png",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "home image",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "IMAGE",
+        "className": "home-banner"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "https://wa.me/+919599414404",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Msite+/E2BB436E-28D2-43BA-89F4-CD063805A9E8.png",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": "",
+            "description": null,
+            "alt": "Jewellery",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "IMAGE",
+        "className": "full-banner"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "https://flyrobe.com/home/list?page=0&size=24&categories=lehenga&sort=createdDate&dir=DESC&parentCategory=ethnic",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Msite+/IMG_5814.JPG",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://flyrobe.com/home/w/ethnic-collection/ethnic-gown",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Msite+/IMG_5815.JPG",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://flyrobe.com/home/list?page=0&size=24&categories=anarkali&sort=createdDate&dir=DESC&parentCategory=ethnic&city=delhi",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Msite+/IMG_5816.JPG",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "SLIDER",
+        "className": "square-banner"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "https://flyrobe.com/home/list?page=0&size=48&sort=createdDate&dir=DESC&search=bridal&city=delhi",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Msite+/IMG_5813.JPG",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "unlimited",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "IMAGE",
+        "className": "full-banner"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "https://flyrobe.com/home/list?page=0&size=96&sort=createdDate&dir=DESC&search=sherwani&city=delhi",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/IMG_5810.JPG",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "Sarees",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://flyrobe.com/home/list?page=0&size=24&sort=createdDate&dir=DESC&search=tuxedo&city=delhi",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/IMG_5812.JPG",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "Clutches",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://flyrobe.com/home/list?page=0&size=48&sort=createdDate&dir=DESC&search=indo%20western&city=delhi",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/IMG_5818.JPG",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "Suit",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "SLIDER",
+        "className": "square-banner"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "/home/list?page=0&size=24&categories=bags,jewellery,sunglasses,watches,ethnic,mens,clothing&sort=createdDate&dir=DESC&city=delhi",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/msite/PRE-WEDDING_MSITE_BNR.jpg",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "gowns",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "IMAGE",
+        "className": "full-banner"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": null,
+            "imageUrl": null,
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": "MEDIA PUBLICATIONS",
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "TEXT",
+        "className": "abc"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "/home/list?page=0&size=24&categories=crop-top,skirt&brand=sudeshna%20urban&colors=Black,Gold&sort=createdDate&dir=DESC&parentCategory=clothing",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/mobile-imgs/cele1.jpg",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "daisy shah",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "/home/pdp/flowing-ruffle-gown-and-red-rib_1692",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/mobile-imgs/cele2.jpg",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "kareena kapoor",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "/home/pdp/magic-cuff-dress-rib-navy-blue-rib_872",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/mobile-imgs/cele3.jpg",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "sonam kapoor",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": null,
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/mobile-imgs/cele5.jpg",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "bani J",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": null,
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/mobile-imgs/cele4.jpg",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "Parineeti Chopra",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "/home/pdp/bandeau-denim-jumpsuit-lulu-and-sky-indigo-blue-rib_1834",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/mobile-imgs/cele6.jpg",
+            "appNavigation": "alia bhatt",
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "CAROUSEL",
+        "className": ""
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "http://www.thehindu.com/life-and-style/fashion/fashion-on-loan/article19560972.ece",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/TheHindu.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "http://timesofindia.indiatimes.com/home/sunday-times/when-tahilianis-and-tractors-join-the-sharing-economy/articleshow/60341523.cms",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/TOI_msite.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://www.youthkiawaaz.com/2017/07/pleasant-solution-is-born-a-dress-a-day-keep-mood-blues-away/",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/youth.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://www.outlookindia.com/newsscroll/apps-that-make-your-travel-hassle-free/1149327",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/outLook.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "http://www.abplive.in/world-news/apps-that-make-your-travel-hassle-free-581999?ani",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/abp_news.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://www.aninews.in/news/lifestyle/travel/apps-that-make-your-travel-hassle-free201709191056370001/",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/ANI_m.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://yourstory.com/2017/08/fashion-rental-rent-baes-message-women-dont-devil-wear-prada/",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/yourStory.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "http://www.livemint.com/Leisure/vYh3MY8JCgbtkTQea3xNBN/High-fashion-is-just-a-click-away.html",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/mint.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "https://magicpin.in/blog/5-websites-rent-designer-clothes/",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/magicPin.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": "http://iamanentrepreneur.in/start-ups/rent-it-bae-plans-to-expand-across-cities/",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/Enterprenaur.png",
+            "appNavigation": null,
+            "appNavigationParams": "_blank",
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          },
+          {
+            "navigationUrl": null,
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/home/msite-media/Franchising.png",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "SLIDER",
+        "className": "square-banner"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "https://flyrobe.com/home/store-locations",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/Flyrobe+(Shark+Tank+)+M-site+Banner.jpg",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": "",
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "IMAGE",
+        "className": "full-banner"
+      },
+      {
+        "columns": [
+          {
+            "navigationUrl": "",
+            "imageUrl": "https://rentitbae.s3.ap-southeast-1.amazonaws.com/IMG_5806.JPG",
+            "appNavigation": null,
+            "appNavigationParams": null,
+            "width": null,
+            "height": null,
+            "heading": null,
+            "description": null,
+            "alt": null,
+            "sortIndex": null,
+            "name": null,
+            "className": null
+          }
+        ],
+        "type": "IMAGE",
+        "className": "full-banner"
+      }
+    ],
+    "appRows": [
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/w/ethnic-collection",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/StoreBannerA.jpg",
+            "width": 1366,
+            "height": 799,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "FULL",
+        "spacingVertical": "FULL"
+      },
+      {
+        "columns": [
+          {
+            "url": null,
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/ICON.jpg",
+            "width": 1267,
+            "height": 237,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "FULL",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": null,
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/mobile_banner_stripe.jpg",
+            "width": 1054,
+            "height": 155,
+            "action": null,
+            "actionDataJson": "RIBFIRST20"
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "FULL",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/w/western-collection",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/western_a.jpg",
+            "width": 521,
+            "height": 524,
+            "action": null,
+            "actionDataJson": null
+          },
+          {
+            "url": "https://www.rentitbae.com/home/w/ethnic-collection",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/ethnic_a.jpg",
+            "width": 521,
+            "height": 524,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/list?page=0&size=24&categories=indo-western,jodhpuri,kurta-set,nehru-jacket,sherwani,suits-tuxedos&sort=createdDate&dir=DESC&parentCategory=mens&city=delhi",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/clothing.jpg",
+            "width": 521,
+            "height": 524,
+            "action": null,
+            "actionDataJson": null
+          },
+          {
+            "url": "https://www.rentitbae.com/home/list?page=0&size=24&categories=broach-lapel-pins,malas-for-men,safas,stoles-for-men&sort=createdDate&dir=DESC&parentCategory=mens",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/mens_accessories.jpg",
+            "width": 521,
+            "height": 524,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/w/bags-collection",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/bags_a.jpg",
+            "width": 521,
+            "height": 524,
+            "action": null,
+            "actionDataJson": null
+          },
+          {
+            "url": "https://www.rentitbae.com/home/w/watches-collection",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/watches_a.jpg",
+            "width": 521,
+            "height": 524,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/w/sunglasses-collection",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/sunglasses_a.jpg",
+            "width": 521,
+            "height": 524,
+            "action": null,
+            "actionDataJson": null
+          },
+          {
+            "url": "https://www.rentitbae.com/home/w/jewellery-collection",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/jewellery_a.jpg",
+            "width": 521,
+            "height": 524,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/unlimited",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/mini_app_bnr.jpg",
+            "width": 1187,
+            "height": 676,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/list?page=0&size=24&prices=0-500,501-1000&sort=createdDate&dir=DESC&parentCategory=clothing",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/999_2.jpg",
+            "width": 371,
+            "height": 372,
+            "action": null,
+            "actionDataJson": null
+          },
+          {
+            "url": "https://www.rentitbae.com/home/list?page=0&size=24&prices=0-500,501-1000,1001-1500,1501-2000&sort=createdDate&dir=DESC&parentCategory=ethnic",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/1999_2.jpg",
+            "width": 372,
+            "height": 372,
+            "action": null,
+            "actionDataJson": null
+          },
+          {
+            "url": "https://www.rentitbae.com/home/list?page=0&size=48&prices=0-500,501-1000,1001-1500,1501-2000,2001-3000,3001-4000,4001-5000&sort=createdDate&dir=DESC&parentCategory=ethnic",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/4999_2.jpg",
+            "width": 371,
+            "height": 372,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/w/western-collection",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/SUMMER_app_bnr.jpg",
+            "width": 1187,
+            "height": 676,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": "https://www.rentitbae.com/home/w/ethnic-collection/ethnic-gown",
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/designer_dresses_app_bnr.jpg",
+            "width": 1187,
+            "height": 676,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": null,
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/EMERGENCY_app_bnr.jpg",
+            "width": 1187,
+            "height": 676,
+            "action": "CALL",
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      },
+      {
+        "columns": [
+          {
+            "url": null,
+            "imageUrl": "https://dhb8p39s5y2g5.cloudfront.net/all-banners/app/WE_LOVE.jpg",
+            "width": 1245,
+            "height": 206,
+            "action": null,
+            "actionDataJson": null
+          }
+        ],
+        "type": "IMAGE",
+        "spacingHorizontal": "PADDING",
+        "spacingVertical": "PADDING"
+      }
+    ]
+  },
+  "headerConfig": {
+    "western": {
+      "subCategories": [
+        {
+          "id": "584cf0eee4b0bf0cb8c6c7e4",
+          "name": "Cape",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823571390_cloth_b.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1481437422281,
+          "lastModifiedDate": 1481437422281,
+          "slug": "cape",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "584cf0c1e4b0a0f866309faa",
+          "name": "Coat",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823571390_cloth_b.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1481437377144,
+          "lastModifiedDate": 1481437377144,
+          "slug": "coat",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eef9b820ee7eae5734018",
+          "name": "Crop Top",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742363814,
+          "lastModifiedDate": 1464698640977,
+          "slug": "crop-top",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eedff820ee7eae573400f",
+          "name": "Crop Top and Skirt",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463741951179,
+          "lastModifiedDate": 1464698640943,
+          "slug": "crop-top-and-skirt",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eee7a820ee7eae5734012",
+          "name": "Dress",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "S",
+            "M",
+            "L",
+            "XL",
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742074033,
+          "lastModifiedDate": 1464698640956,
+          "slug": "dress",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eeff8820ee7eae5734019",
+          "name": "Dungarees",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "28",
+            "30",
+            "32",
+            "34"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742456040,
+          "lastModifiedDate": 1464698640983,
+          "slug": "dungarees",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eee27820ee7eae5734010",
+          "name": "Gown",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "S",
+            "M",
+            "L",
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463741991039,
+          "lastModifiedDate": 1464698640952,
+          "slug": "gown",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eef26820ee7eae5734015",
+          "name": "Jacket",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "S",
+            "M",
+            "L",
+            "XL",
+            "XXL",
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742246620,
+          "lastModifiedDate": 1464698641008,
+          "slug": "jacket",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eeece820ee7eae5734014",
+          "name": "Jumpsuit & Playsuit",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "XS",
+            "S",
+            "M",
+            "L"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742158960,
+          "lastModifiedDate": 1465488084430,
+          "slug": "jumpsuit",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573ef02a820ee7eae573401b",
+          "name": "Leggings",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742506629,
+          "lastModifiedDate": 1464698640997,
+          "slug": "leggings",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "584cf0d8e4b0bf0cb8c6c7e3",
+          "name": "Overcoat",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823571390_cloth_b.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1481437400232,
+          "lastModifiedDate": 1481437400232,
+          "slug": "overcoat",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573ef014820ee7eae573401a",
+          "name": "Pants",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "XS",
+            "M",
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742484330,
+          "lastModifiedDate": 1464698640989,
+          "slug": "pants",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "574d434a366aea314de10cd9",
+          "name": "Shirt",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "XXS",
+            "XS",
+            "S",
+            "M",
+            "L",
+            "XL",
+            "XXL",
+            "3XL",
+            "4XL"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1464681290895,
+          "lastModifiedDate": 1464698641000,
+          "slug": "shirt",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eef6e820ee7eae5734017",
+          "name": "Shorts",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "XS",
+            "S",
+            "M",
+            "L",
+            "XL"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742318405,
+          "lastModifiedDate": 1464698640973,
+          "slug": "shorts",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eef48820ee7eae5734016",
+          "name": "Skirt",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "M",
+            "L",
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742280218,
+          "lastModifiedDate": 1464698640969,
+          "slug": "skirt",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eeeab820ee7eae5734013",
+          "name": "Slit Top with Plazos",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "L",
+            "XXL"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742123434,
+          "lastModifiedDate": 1464698640960,
+          "slug": "slit-top-with-plazos",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "584cf104e4b0bf0cb8c6c7e5",
+          "name": "Sweater",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823571390_cloth_b.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1481437444822,
+          "lastModifiedDate": 1481437444822,
+          "slug": "sweater",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "573eee4a820ee7eae5734011",
+          "name": "Top",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1463735441574_FREE-SHIPPING-2013-New-Sexy-ladies-dresses-Fashion-women-dresses-Free-Size-NA2679-2.jpg",
+          "allowedSizes": [
+            "XS",
+            "S",
+            "M",
+            "L",
+            "XL",
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1463742026292,
+          "lastModifiedDate": 1464698641004,
+          "slug": "top",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "584cf0a8e4b0a0f866309fa9",
+          "name": "Top Coat",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823571390_cloth_b.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1481437352006,
+          "lastModifiedDate": 1481437352006,
+          "slug": "top-coat",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "575992f531e8c2fea0fc3e68",
+          "name": "Top Set",
+          "featuredImage": "http://rentitbae.s3.amazonaws.com/rib/1464699252510_clothing_final.jpg",
+          "allowedSizes": [
+            "XXS",
+            "XS",
+            "S",
+            "M",
+            "L",
+            "XL",
+            "XXL",
+            "3XL",
+            "4XL"
+          ],
+          "parentCategoryId": "573ee97d820ee7eae5734001",
+          "createdDate": 1465488117693,
+          "lastModifiedDate": 1465488117693,
+          "slug": "top-set",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "clothing",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        }
+      ],
+      "brands": [
+        "2B",
+        "AND",
+        "Aaina by Aditi",
+        "Aaina by aditi",
+        "American Eagle",
+        "Apparel & More",
+        "Atmosphere",
+        "Banana Republic",
+        "Bebe",
+        "Bodyflirt",
+        "CAROUSEL By Simran Arya",
+        "CERISE UK",
+        "Candidly Couture",
+        "Charms Couture by So You",
+        "EEDHA By Heena and Vasudha",
+        "Ekaksh",
+        "Ekta & Sonal",
+        "Elegance by Kanupriya",
+        "Fashenable",
+        "Forever 21",
+        "Global Republic",
+        "Guess",
+        "H&M",
+        "Harneet Kaur",
+        "Hollister",
+        "Jack Wills",
+        "KM by Kanika Manchanda",
+        "Kamini's Couture By Ishika ",
+        "Kazo",
+        "LULU AND SKY",
+        "MADAME",
+        "Madame",
+        "Mango",
+        "Manjari",
+        "Mint Blush by Aamir Sahil & Shazmeen",
+        "Monsoon",
+        "Morgan",
+        "Mouktika",
+        "Noisy May",
+        "Only",
+        "Papaya",
+        "Payal Mendiratta Couture",
+        "Pitaara",
+        "Pre n Jim",
+        "REN by Rishi & Neha",
+        "RIB",
+        "Ralph Lauren Polo",
+        "Red Sister Blue",
+        "River Island",
+        "Ruviero Apparels",
+        "Satya Paul",
+        "Shakumbhari",
+        "Shweta Aggarwal",
+        "Splash",
+        "Stalk Buy Love",
+        "Sudeshna Urban",
+        "Sudeshna Verma",
+        "Tarun Tahiliani",
+        "The BostonLuxe",
+        "The Label Life",
+        "Tom Tailor",
+        "Top Shop",
+        "Trafaluc by Zara",
+        "Trendy Diva",
+        "Trisha Singh",
+        "TweeInOne",
+        "US Polo",
+        "United Colors of Benetton",
+        "Uptownie 101",
+        "Van Heusen",
+        "Vero Moda",
+        "Violet by Preeti Singhal",
+        "Wishlist by Abha Teotia",
+        "Zara",
+        "Zayah"
+      ]
+    },
+    "ethnic": {
+      "subCategories": [
+        {
+          "id": "58629153e4b035c9d1909b53",
+          "name": "Anarkali",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1482854739043,
+          "lastModifiedDate": 1482854739043,
+          "slug": "anarkali",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "57a5c090e4b0f6d1483fa5e6",
+          "name": "Dhoti Set",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1470480528563,
+          "lastModifiedDate": 1470480528563,
+          "slug": "dhoti-set",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "58728b1be4b035c9d190a01c",
+          "name": "Ethnic Cape Set",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1483901723786,
+          "lastModifiedDate": 1483901723786,
+          "slug": "ethnic-cape-set",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "583ddddfe4b0a0f866309b50",
+          "name": "Ethnic Crop Top Skirt",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1480449503001,
+          "lastModifiedDate": 1480449503001,
+          "slug": "ethnic-crop-top-skirt",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "58aefdd4e4b04ee8c22e4796",
+          "name": "Ethnic Crop Top and Pants",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1487863252256,
+          "lastModifiedDate": 1487863252256,
+          "slug": "ethnic-crop-top-and-pants",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "57a5c0a9e4b0f6d1483fa5e7",
+          "name": "Ethnic Gown",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1470480553393,
+          "lastModifiedDate": 1470480553393,
+          "slug": "ethnic-gown",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "586a615de4b054a451293324",
+          "name": "Ethnic Jacket",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1483366749866,
+          "lastModifiedDate": 1483366749866,
+          "slug": "ethnic-jacket",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "5c5406d4e4b0d043929f976c",
+          "name": "Ethnic Jumpsuit",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "28",
+            "30",
+            "32",
+            "34",
+            "36",
+            "38",
+            "XXS",
+            "XS",
+            "S",
+            "M",
+            "L",
+            "XL",
+            "XXL",
+            "3XL",
+            "4XL",
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1549010644361,
+          "lastModifiedDate": 1549010644361,
+          "slug": "ethnic-jumpsuit",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "58bd2078e4b04ee8c22e4a39",
+          "name": "Ethnic Pants Set",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1488789624818,
+          "lastModifiedDate": 1488789624818,
+          "slug": "ethnic-pants-set",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "57a5c054e4b093f2a3357071",
+          "name": "Kurta",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1470480468125,
+          "lastModifiedDate": 1470480468125,
+          "slug": "kurta",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "57a5c038e4b0f6d1483fa5e4",
+          "name": "Lehenga",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1470480440810,
+          "lastModifiedDate": 1470480440810,
+          "slug": "lehenga",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "57a5c0bee4b0f6d1483fa5e8",
+          "name": "Saree",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1470480574526,
+          "lastModifiedDate": 1470480574526,
+          "slug": "saree",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "58918a3be4b0b40aca664733",
+          "name": "Saree Gown",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1485933115366,
+          "lastModifiedDate": 1485933115366,
+          "slug": "saree-gown",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "586a6143e4b035c9d1909e4e",
+          "name": "Sharara Set",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1483366723669,
+          "lastModifiedDate": 1483366723669,
+          "slug": "sharara-set",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        },
+        {
+          "id": "57a5c076e4b0f6d1483fa5e5",
+          "name": "Suit",
+          "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+          "allowedSizes": [
+            "FREE SIZE"
+          ],
+          "parentCategoryId": "57a5c019e4b0f6d1483fa5e3",
+          "createdDate": 1470480502774,
+          "lastModifiedDate": 1470480502774,
+          "slug": "suit",
+          "categoryType": "DRESS",
+          "parentCategorySlug": "ethnic",
+          "selected": false,
+          "iconColor": null,
+          "iconUrl": null
+        }
+      ],
+      "brands": [
+        "",
+        "1600 AD by Naisha Nagpal",
+        "2B",
+        "6Y COLLECTIVE",
+        "AJAHARA",
+        "ALTHEA KRISHNA",
+        "ANITA DONGRE TIMELESS",
+        "ANUBHAV AND SNEHA",
+        "ASOS SALON",
+        "AZA",
+        "AZRA",
+        "Aadira Couture",
+        "Aadra By Srijan",
+        "Aafrah by Sakshi Saigal",
+        "Aaina by Aditi",
+        "Aaina by aditi",
+        "Aara Couture",
+        "Aarna",
+        "Aastha Narang",
+        "Abhilasha & Abhishek",
+        "Abhilasha Bharal",
+        "Abhinav Mishra",
+        "Adaara Couture",
+        "Adi By Aditya Khandelwal",
+        "Aditya & Mohit",
+        "Aditya & Mohit ",
+        "Aditya And Mohit",
+        "Aditya and Mohit",
+        "Aisha Rao official",
+        "Aiyoh by Neha & Ashwin",
+        "Ajara By Aditi Kumar",
+        "Alka Bharti",
+        "Amit Aggarwal",
+        "Anaikka",
+        "Anamika Khanna",
+        "Anita Dongre",
+        "Anju Modi",
+        "Annu Patel",
+        "Anshul Mathur",
+        "Anubhav & Sneha",
+        "Arabella By Neha",
+        "Arabella by Neha ",
+        "Arnab Sengupta",
+        "Ashima Girdhar",
+        "Asopalav",
+        "Astha Narang",
+        "Ayanaansh by Mayanka Gupta",
+        "Ayushi Bhasin",
+        "BINDANI BY JIGAR & NIKITA",
+        "Basanti - Kapde Aur Koffee",
+        "Basanti Kapde Aur Koffee",
+        "Bride & Beautiful",
+        "Bride and Beautiful",
+        "CAROUSEL By Simran Arya",
+        "CHAMEE AND PALAK",
+        "CTC",
+        "Calcuatta Regalia",
+        "Calcutta Regalia",
+        "Chamee & Palak",
+        "Chamee and Palak",
+        "Charms Couture by So You",
+        "Christian Heritage",
+        "Christian Heritage ",
+        "D A Z Z L E S",
+        "D'vasa",
+        "DADDY'S PRINCESS BY PRIYANKA",
+        "DIVYA REDDY",
+        "DOREE",
+        "Dalajaa by Gunjan Kotecha",
+        "Dazzles",
+        "De Novo",
+        "Dee Vee Couture",
+        "Dhakeswari Bastralaya Kolkata",
+        "Dharampal G",
+        "Diadem",
+        "Dimple Kapoor",
+        "Dimpy and Tanuja Bhansali",
+        "Disha Patil",
+        "Dolly J",
+        "D���Aisle Bridals",
+        "EEDHA By Heena and Vasudha",
+        "Ekta & Sonal",
+        "Elegance by Kanupriya",
+        "FRONTIER RAAS",
+        "Falgungi Shane Peacock",
+        "Fashenable",
+        "Frontier Raas",
+        "Gaurav Gupta",
+        "Gauri Malik",
+        "Gazal Gupta",
+        "Gursewak",
+        "HARSHITA SINGHVI LABEL",
+        "HER CLOSET",
+        "HER Closet",
+        "HOUSE OF OMBRE",
+        "Harish Chawla",
+        "Harneet Kaur",
+        "Hints by Pooja Guliani",
+        "Inaya Couture",
+        "Inaya couture",
+        "Inaya couture��",
+        "Indian Poshakh",
+        "Izarre by Shilpa R Khurana",
+        "J Kherwa",
+        "JAINEE",
+        "JAPJI ARORA",
+        "JIYA BY�� VEER",
+        "JJ Valaya",
+        "Jade",
+        "Jkherwa",
+        "Jyo's Closet",
+        "Jyoti Brahmin",
+        "Jyoti Shroff",
+        "K&A by Karishma & Ashita",
+        "K-Mystry",
+        "KALKI",
+        "KM by Kanika Manchanda",
+        "Kalighata",
+        "Kalki",
+        "Kamakshi Design Studio",
+        "Kamini's Couture By Ishika ",
+        "Kanya by Himani Batra",
+        "Kaveri by Puneet Gaba",
+        "Kay",
+        "Kaynaat by Aanchal Sawhney",
+        "Komal's",
+        "Koskii",
+        "Kritika Bhayana",
+        "LALIT DALMIA",
+        "Label by Geenisha",
+        "Lalit Dalmia",
+        "Lapink Official",
+        "Levell Five Kolkata",
+        "Liza Narula",
+        "Lluvia Pura By Astha Kapur",
+        "Lorean's Bridal Studio",
+        "MAATRIZ",
+        "MAHIMA MAHAJAN",
+        "MERAAKINXT by Nikki & Monali",
+        "MISE A' JOUR BY SHILPA",
+        "Mandira Vrik",
+        "Manika Nanda",
+        "Manish Arora",
+        "Manjari",
+        "Mansi Singh Couture",
+        "Marwar Couture",
+        "Masakali Designer Studio",
+        "Masumi Mewawalla",
+        "Mauve Story",
+        "Meenakshi Makkar",
+        "Megha & Jigar",
+        "Mehar Couture",
+        "Miku Kumar",
+        "Millenial Rani",
+        "Mindhal",
+        "Ministry of Design",
+        "Mokshaa",
+        "Monika Designer Studio",
+        "Mouktika",
+        "Muskan Dudhani",
+        "NIYOOSH",
+        "NU MEITEI",
+        "Naaz",
+        "Nakhrali",
+        "Nayna Kapoor",
+        "Nazakat By Surbhi Shah",
+        "Neelam Arora",
+        "Neelam Bohra",
+        "Neeta Lulla",
+        "Neha Chopra",
+        "Niaj",
+        "Nidhika Shekhar",
+        "Niharika Kamani",
+        "Nikita Valecha",
+        "Nikunj Sharma",
+        "Nishi Mehra",
+        "Niyoosh",
+        "OLGA by Jaykumar Makhija",
+        "ONRAA",
+        "Ocean by Vandana Khanna",
+        "Odhni",
+        "Onaya",
+        "PAWANDEEP THUKRAL",
+        "PEPPERMINT DIVA BY DEEPALI SHAH",
+        "Panghat",
+        "Parul Gandhi Label",
+        "Payal Keyal",
+        "Payal Mendiratta Couture",
+        "Pernia's Pop-Up Studio",
+        "Philicia",
+        "Pooja Peshoria",
+        "Pooja Peshoria ",
+        "Portraits by Deepali Aurora",
+        "Pre n Jim",
+        "Preeti Nayyar",
+        "Preeti S Kapoor",
+        "Prerna Talwar",
+        "Pretty Lamba",
+        "Priyanka Seth",
+        "Puspanjali Nanda",
+        "Queens By Aakarshan BTQ",
+        "REN by Rishi & Neha",
+        "RIB",
+        "RIB Adaa By Aanchal",
+        "RISA by Rinkesh & Sanchi",
+        "ROQA",
+        "Raas Couture",
+        "Radhika Chaudhary",
+        "Rahul Chabbra",
+        "Raina Poptani",
+        "Raj Gharana",
+        "Raman Khanna Glam Up",
+        "Rameshwari",
+        "Rang By Manjula Soni",
+        "Rang by Manjula Soni",
+        "Raunika's  Couture",
+        "Ridhi Bansal",
+        "Ridhima Bhasin",
+        "Rimple And Harpreet Narula",
+        "Ritika Kapoor",
+        "Ritika Sehgal",
+        "Ritu Arora",
+        "Ritu Kumar",
+        "Rohit Bal",
+        "Roshni Arora",
+        "Ruchika Hurria",
+        "Ruhmahsa",
+        "Ruhmashsa",
+        "Ruviero",
+        "Ruviero Apparels",
+        "SABYASACHI",
+        "SANNA MEHAN",
+        "SATRANG BY DIPESH MAHESHWARI",
+        "SCJ The Luxury Bridal Studio",
+        "SEEMA MEHTA-LABEL OF LUXURY",
+        "SHANTANU AND NIKHIL",
+        "SHASHANK & PRAJWAL",
+        "SONALI GUPTA",
+        "SOUCIKA",
+        "STUDIO 41 JAIPUR",
+        "Sabyasachi",
+        "Sahil Kochhar",
+        "Saisha By Charu Arora",
+        "Saisha by charu Arora",
+        "Sakshi Khurana",
+        "Salt and Spring",
+        "Sampada by Shruti",
+        "Samyakk",
+        "Sanchit Sharma",
+        "Satya Paul",
+        "Savya Couture",
+        "Scarlet by Shruti Jamaal",
+        "Seema Gujral",
+        "Seema Thukral",
+        "Seer By Vaishali",
+        "Seer by Vaishali",
+        "Seraphic by Kamakshi Wadhwa",
+        "Shakuntalam",
+        "Shakuntalam ",
+        "Shakuntlam",
+        "Shantanu And Nikhil",
+        "Shantanu and Nikhil",
+        "Shaveta & Anuj",
+        "Sheetal Batra",
+        "Shehzadi couture",
+        "Shivani&Joy",
+        "Shuchi",
+        "Shweta Aggarwal",
+        "Shyamal & Bhumika",
+        "Simran Walia",
+        "Sirat Couture",
+        "Soltee By Sulakshana Monga",
+        "Sonal Pasrija",
+        "Sonia Gupta",
+        "Studio 39 by Punita Dua",
+        "Study By Janak",
+        "Sudeshna Verma",
+        "Sulakshana Monga",
+        "Sulakshana Monga - Soltee",
+        "Sulakshna Monga",
+        "Sunehree Couture",
+        "Surbhi Chopra",
+        "Swati Narula",
+        "THE PEACH PROJECT",
+        "Taanka by Pooja Malik",
+        "Tanya Berry",
+        "Tarun Tahiliani",
+        "Taruni",
+        "Taruni��",
+        "Tassels",
+        "The Couturier",
+        "The Design Garage by Vanshika & Disha",
+        "Trinesha's Closet",
+        "Tulsi Studio",
+        "Ushnak Mal Mool Chand",
+        "VEDANGI AGARWAL",
+        "VRUSHALI SATRE",
+        "Vandana Sethi",
+        "Varun Bahl",
+        "Varun Bahl - Aarna",
+        "Vibha Amitt",
+        "Vidhi By Sanjeela",
+        "Vidisha Kamdar",
+        "Violet By Preeti Singhal",
+        "Violet by Preeti Singhal",
+        "WEAVES OF WONDER",
+        "WISHING WARDROBE",
+        "Wishlist by Abha Teotia",
+        "YOSHITA COUTURE",
+        "ZAAVANA BY ANSHU",
+        "ZARI",
+        "ZAYAH",
+        "Zayah",
+        "Zikr",
+        "akilah",
+        "���Srikriti",
+        "���������� ���������s"
+      ]
+    },
+    "accessoryBrand": [
+      "Aldo",
+      "All things sundar",
+      "Anne Klein",
+      "Artistry",
+      "Auraa Trends",
+      "Avni Gujral",
+      "Bejeweled by Dolly & Seema",
+      "Bella Vistas",
+      "Burberry",
+      "Celine",
+      "Charles & Keith",
+      "Chloe",
+      "DKNY",
+      "Dior",
+      "Dita",
+      "E2O",
+      "Ethnic Crafts",
+      "Fendi",
+      "Gentle Monster",
+      "Givenchy",
+      "Gold Dust",
+      "Guess",
+      "Jewellery by Avni Gujral",
+      "Jimmy Choo",
+      "Karen Walker",
+      "Madame",
+      "Marc Jacobs",
+      "Michael Kors",
+      "Miu Miu",
+      "Nine West",
+      "Prada",
+      "RIB",
+      "Ratnavali",
+      "Ray Ban",
+      "Roberto Cavalli",
+      "STEPP NIN9",
+      "Saint Laurent",
+      "She N Shree",
+      "Soni Saphire",
+      "Tarun Tahiliani",
+      "Thom Browne",
+      "Tom Ford",
+      "Tommy Hilfiger",
+      "Tory Burch",
+      "Versace"
+    ],
+    "accessoryCategory": [
+      "Bags",
+      "Watches",
+      "Jewellery",
+      "Sunglasses"
+    ]
+  },
+  "groupCityBy": [
+    "NCR",
+    "MH"
+  ]
+}

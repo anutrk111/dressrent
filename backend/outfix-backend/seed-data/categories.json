@@ -1,0 +1,146 @@
+[
+  {
+    "id": "573ee9a7820ee7eae5734002",
+    "name": "Bags",
+    "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823550292_handbag_g.jpg",
+    "allowedSizes": [
+      "FREE SIZE"
+    ],
+    "parentCategoryId": null,
+    "createdDate": 1463740839648,
+    "lastModifiedDate": 1481824644634,
+    "slug": "bags",
+    "categoryType": "ACCESSORY",
+    "parentCategorySlug": null,
+    "selected": false,
+    "iconColor": "#e1ad64",
+    "iconUrl": "assets/categories/cat_bags.png",
+    "originalIconUrl": "https://rentitbae.s3.amazonaws.com/rib-mobile/icons/bags.png"
+  },
+  {
+    "id": "57a5c019e4b0f6d1483fa5e3",
+    "name": "Ethnic",
+    "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1470480303911_ethnic_banner3.jpg",
+    "allowedSizes": [
+      "XXS",
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL",
+      "XXL",
+      "3XL",
+      "4XL",
+      "FREE SIZE"
+    ],
+    "parentCategoryId": null,
+    "createdDate": 1470480409144,
+    "lastModifiedDate": 1481824644633,
+    "slug": "ethnic",
+    "categoryType": "DRESS",
+    "parentCategorySlug": null,
+    "selected": false,
+    "iconColor": "#ff995f",
+    "iconUrl": "assets/categories/cat_ethnic.png",
+    "originalIconUrl": "https://rentitbae.s3.amazonaws.com/rib-mobile/icons/ethnic.png"
+  },
+  {
+    "id": "573ee9d0820ee7eae5734003",
+    "name": "Jewellery",
+    "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823532357_jewellery_c.jpg",
+    "allowedSizes": [
+      "FREE SIZE"
+    ],
+    "parentCategoryId": null,
+    "createdDate": 1463740880728,
+    "lastModifiedDate": 1481824644636,
+    "slug": "jewellery",
+    "categoryType": "ACCESSORY",
+    "parentCategorySlug": null,
+    "selected": false,
+    "iconColor": "#6ea9a5",
+    "iconUrl": "assets/categories/cat_jewellery.png",
+    "originalIconUrl": "https://rentitbae.s3.amazonaws.com/rib-mobile/icons/jewl.png"
+  },
+  {
+    "id": "5ac47740e4b0a5dc6d68b558",
+    "name": "Mens",
+    "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1522825011327_RIB_2433_1.jpg",
+    "allowedSizes": [
+      "FREE SIZE"
+    ],
+    "parentCategoryId": null,
+    "createdDate": 1522825024581,
+    "lastModifiedDate": 1522825024581,
+    "slug": "mens",
+    "categoryType": "DRESS",
+    "parentCategorySlug": null,
+    "selected": false,
+    "iconColor": null,
+    "iconUrl": null
+  },
+  {
+    "id": "573eea01820ee7eae5734004",
+    "name": "Sunglasses",
+    "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823498902_sunglasses_f.jpg",
+    "allowedSizes": [
+      "FREE SIZE"
+    ],
+    "parentCategoryId": null,
+    "createdDate": 1463740929573,
+    "lastModifiedDate": 1481824644640,
+    "slug": "sunglasses",
+    "categoryType": "ACCESSORY",
+    "parentCategorySlug": null,
+    "selected": false,
+    "iconColor": "#82ce6a",
+    "iconUrl": "assets/categories/cat_sunglasses.png",
+    "originalIconUrl": "https://rentitbae.s3.amazonaws.com/rib-mobile/icons/sunglasses.png"
+  },
+  {
+    "id": "573eea28820ee7eae5734005",
+    "name": "Watches",
+    "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823481861_watch_f.jpg",
+    "allowedSizes": [
+      "FREE SIZE"
+    ],
+    "parentCategoryId": null,
+    "createdDate": 1463740968904,
+    "lastModifiedDate": 1481824644638,
+    "slug": "watches",
+    "categoryType": "ACCESSORY",
+    "parentCategorySlug": null,
+    "selected": false,
+    "iconColor": "#69b68c",
+    "iconUrl": "assets/categories/cat_watches.png",
+    "originalIconUrl": "https://rentitbae.s3.amazonaws.com/rib-mobile/icons/watch.png"
+  },
+  {
+    "id": "573ee97d820ee7eae5734001",
+    "name": "Western",
+    "featuredImage": "https://rentitbae.s3.amazonaws.com/rib/1465823571390_cloth_b.jpg",
+    "allowedSizes": [
+      "28",
+      "30",
+      "32",
+      "34",
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL",
+      "XXL",
+      "FREE SIZE"
+    ],
+    "parentCategoryId": null,
+    "createdDate": 1463740797434,
+    "lastModifiedDate": 1481824644628,
+    "slug": "clothing",
+    "categoryType": "DRESS",
+    "parentCategorySlug": null,
+    "selected": false,
+    "iconColor": "#fb6d59",
+    "iconUrl": "assets/categories/cat_clothing.png",
+    "originalIconUrl": "https://rentitbae.s3.amazonaws.com/rib-mobile/icons/western.png"
+  }
+]

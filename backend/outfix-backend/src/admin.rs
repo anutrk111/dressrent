@@ -1,0 +1,830 @@
+use crate::error::{ApiError, ApiResult};
+use crate::models::*;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use axum::{
+    extract::{Path, Query, Request, State},
+    http::header,
+    middleware::{self, Next},
+    response::Response,
+    Json,
+};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+const JWT_TYP: &str = "outfix-admin";
+
+async fn audit(pool: &PgPool, action: &str, entity: &str, id: &str, detail: serde_json::Value) {
+    let _ = sqlx::query(
+        "INSERT INTO admin_audit_log (actor,action,entity_type,entity_id,detail) VALUES ('admin',$1,$2,$3,$4)",
+    )
+    .bind(action).bind(entity).bind(id).bind(detail)
+    .execute(pool).await;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Claims {
+    sub: String,
+    exp: usize,
+    iat: usize,
+}
+
+fn jwt_secret() -> Vec<u8> {
+    std::env::var("JWT_SECRET")
+        .unwrap_or_else(|_| "outfix-dev-secret-change-me".to_string())
+        .into_bytes()
+}
+
+fn sign_token() -> String {
+    let now = Utc::now().timestamp() as usize;
+    let claims = Claims { sub: "admin".into(), iat: now, exp: now + 12 * 3600 };
+    encode(&Header::default(), &claims, &EncodingKey::from_secret(&jwt_secret())).unwrap()
+}
+
+static LOGIN_ATTEMPTS: std::sync::OnceLock<tokio::sync::Mutex<std::collections::HashMap<String,(u32,std::time::Instant)>>> = std::sync::OnceLock::new();
+
+pub async fn login(
+    State(pool): State<PgPool>,
+    Json(body): Json<AdminLogin>,
+) -> ApiResult<Json<AdminLoginResponse>> {
+    let _ = pool;
+    // lockout: 5 failures -> 15 min (keyed by login_id)
+    let attempts = LOGIN_ATTEMPTS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
+    {
+        let mut m = attempts.lock().await;
+        if let Some((n, until)) = m.get(&body.login_id) {
+            if *n >= 5 && until.elapsed().as_secs() < 900 {
+                return Err(ApiError::conflict("too many failed attempts — try again in 15 minutes"));
+            }
+            if until.elapsed().as_secs() >= 900 { m.remove(&body.login_id); }
+        }
+    }
+    // DB-backed credential check; env is bootstrap fallback
+    let db_hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM admin_users WHERE login_id=$1")
+        .bind(&body.login_id).fetch_optional(&pool).await?;
+    let password_ok = if let Some(hash) = db_hash {
+        PasswordHash::new(&hash).ok()
+            .and_then(|h| Argon2::default().verify_password(body.password.as_bytes(), &h).ok())
+            .is_some()
+    } else {
+        let expected_id = std::env::var("OUTFIX_ADMIN_ID").unwrap_or_else(|_| "admin".into());
+        let expected_pw = std::env::var("OUTFIX_ADMIN_KEY").unwrap_or_else(|_| "outfix-admin".into());
+        body.login_id == expected_id && body.password == expected_pw
+    };
+    if !password_ok {
+        let mut m = attempts.lock().await;
+        let e = m.entry(body.login_id.clone()).or_insert((0, std::time::Instant::now()));
+        e.0 += 1; e.1 = std::time::Instant::now();
+        return Err(ApiError::unauthorized());
+    }
+    { let mut m = attempts.lock().await; m.remove(&body.login_id); }
+    // lazy-seed admin_users on first env login
+    if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admin_users WHERE login_id=$1")
+        .bind(&body.login_id).fetch_one(&pool).await.unwrap_or(0) == 0 {
+        use argon2::password_hash::rand_core::OsRng;
+        let salt = argon2::password_hash::SaltString::generate(&mut OsRng);
+        if let Ok(hash) = Argon2::default().hash_password(body.password.as_bytes(), &salt) {
+                let _ = sqlx::query("INSERT INTO admin_users (login_id,password_hash) VALUES ($1,$2) ON CONFLICT (login_id) DO NOTHING")
+                    .bind(&body.login_id).bind(hash.to_string()).execute(&pool).await;
+        }
+    }
+    let exp = (Utc::now() + Duration::hours(12)).timestamp();
+    Ok(Json(AdminLoginResponse { token: sign_token(), expires_at: exp }))
+}
+
+pub async fn auth_middleware(
+    State(_pool): State<PgPool>,
+    mut req: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    let header = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .ok_or_else(ApiError::unauthorized)?;
+    let token = decode::<Claims>(
+        header,
+        &DecodingKey::from_secret(&jwt_secret()),
+        &Validation::default(),
+    )
+    .map_err(|_| ApiError::unauthorized())?;
+    if token.claims.sub != "admin" {
+        return Err(ApiError::forbidden());
+    }
+    req.extensions_mut().insert(token.claims);
+    Ok(next.run(req).await)
+}
+
+pub fn admin_router(pool: PgPool) -> axum::Router<PgPool> {
+    let protected = axum::Router::new()
+        .route("/api/v1/admin/dashboard", axum::routing::get(dashboard))
+        .route("/api/v1/admin/products", axum::routing::get(admin_products).post(create_product))
+        .route("/api/v1/admin/products/:id", axum::routing::put(update_product))
+        .route("/api/v1/admin/orders", axum::routing::get(admin_orders))
+        .route("/api/v1/admin/deposits", axum::routing::get(admin_deposits))
+        .route("/api/v1/admin/orders/:id/status", axum::routing::patch(update_order_status))
+        .route("/api/v1/admin/deposits/:id/settle", axum::routing::post(settle_deposit))
+        .route("/api/v1/admin/inventory", axum::routing::get(admin_inventory))
+        .route("/api/v1/admin/inventory/:id/status", axum::routing::patch(unit_status))
+        .route("/api/v1/admin/orders/:id", axum::routing::get(admin_order_detail))
+        .route("/api/v1/admin/orders/:id/cancel", axum::routing::post(cancel_order))
+        .route("/api/v1/admin/audit", axum::routing::get(admin_audit))
+        .route("/api/v1/admin/reviews", axum::routing::get(admin_reviews))
+        .route("/api/v1/admin/reviews/:id", axum::routing::patch(moderate_review))
+        .route("/api/v1/admin/change-password", axum::routing::post(change_password))
+        .route("/api/v1/admin/alterations", axum::routing::get(admin_alterations).post(create_alteration))
+        .route("/api/v1/admin/alterations/:id", axum::routing::patch(update_alteration))
+        .route_layer(middleware::from_fn_with_state(pool.clone(), auth_middleware));
+    axum::Router::new()
+        .route("/api/v1/admin/login", axum::routing::post(login))
+        .merge(protected)
+}
+
+pub async fn dashboard(
+    State(pool): State<PgPool>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let k: DashboardKpis = sqlx::query_as(
+        "SELECT
+            (SELECT count(*) FROM rental_bookings WHERE booking_status IN ('CONFIRMED','DISPATCHED','DELIVERED')) AS active_rentals,
+            (SELECT count(*) FROM orders) AS orders_total,
+            (SELECT COALESCE(sum(subtotal_rental_paise),0)::bigint FROM orders) AS revenue_paise,
+            (SELECT COALESCE(sum(amount_held_paise - amount_refunded_paise - damage_deductions_paise - late_delay_deductions_paise),0)::bigint
+               FROM security_deposits WHERE refund_status='HELD') AS deposits_held_paise,
+            (SELECT count(*) FROM rental_bookings WHERE booking_status='DELIVERED') AS pending_pickups,
+            (SELECT count(*) FROM outfits WHERE status='PUBLISHED') AS published_products,
+            (SELECT count(*) FROM inventory_units) AS inventory_units",
+    )
+    .fetch_one(&pool)
+    .await?;
+    let queue = sqlx::query(
+        "SELECT rb.dispatch_date,rb.delivery_date,rb.return_pickup_date,o.order_number,u.full_name AS customer,op.name AS outfit
+         FROM rental_bookings rb
+         JOIN orders o ON o.id=rb.order_id
+         JOIN users u ON u.id=rb.user_id
+         JOIN inventory_units iu ON iu.id=rb.inventory_unit_id
+         JOIN outfits op ON op.id=iu.outfit_id
+         WHERE rb.booking_status IN ('CONFIRMED','DISPATCHED','DELIVERED')
+           AND (rb.dispatch_date <= current_date + 1 OR rb.delivery_date <= current_date + 1 OR rb.return_pickup_date <= current_date + 1)
+         ORDER BY least(rb.dispatch_date,rb.delivery_date,rb.return_pickup_date) LIMIT 20",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let ops_queue: Vec<serde_json::Value> = queue.iter().map(|r| json!({
+        "order": r.get::<String,_>("order_number"), "customer": r.get::<Option<String>,_>("customer"),
+        "outfit": r.get::<String,_>("outfit"),
+        "dispatch": r.get::<NaiveDate,_>("dispatch_date"),
+        "delivery": r.get::<NaiveDate,_>("delivery_date"),
+        "pickup": r.get::<NaiveDate,_>("return_pickup_date"),
+    })).collect();
+    Ok(Json(json!({"kpis": k, "ops_queue": ops_queue})))
+}
+
+async fn admin_products(
+    State(pool): State<PgPool>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let rows = sqlx::query(
+        "SELECT o.id,o.name,o.slug,o.sku_code,o.color_primary,o.rental_price_4day_paise,
+            o.rental_price_8day_paise,o.retail_price_paise,o.security_deposit_paise,
+            o.is_featured,o.status,c.name AS category_name,
+            (SELECT image_url FROM outfit_images i WHERE i.outfit_id=o.id ORDER BY sort_time LIMIT 1) AS thumb
+         FROM outfits o JOIN categories c ON c.id=o.category_id ORDER BY o.created_at DESC LIMIT 500",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let products: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<Uuid,_>("id"), "name": r.get::<String,_>("name"),
+                "slug": r.get::<String,_>("slug"), "sku_code": r.get::<String,_>("sku_code"),
+                "color": r.get::<Option<String>,_>("color_primary"),
+                "rental_4day_paise": r.get::<i64,_>("rental_price_4day_paise"),
+                "rental_8day_paise": r.get::<i64,_>("rental_price_8day_paise"),
+                "retail_paise": r.get::<i64,_>("retail_price_paise"),
+                "deposit_paise": r.get::<i64,_>("security_deposit_paise"),
+                "featured": r.get::<bool,_>("is_featured"), "status": r.get::<String,_>("status"),
+                "category": r.get::<String,_>("category_name"), "thumb": r.get::<Option<String>,_>("thumb"),
+            })
+        })
+        .collect();
+    Ok(Json(json!({"products": products})))
+}
+
+async fn admin_orders(
+    State(pool): State<PgPool>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let page: i64 = q.get("page").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+    let limit: i64 = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50).clamp(1, 200);
+    let offset = (page - 1) * limit;
+    let rows = sqlx::query(
+        "SELECT o.id,o.order_number,u.full_name AS customer_name,u.phone,
+            o.subtotal_rental_paise,o.security_deposit_total_paise,o.grand_total_paise,
+            o.payment_status,o.order_status,o.created_at,
+            (SELECT count(*) FROM rental_bookings rb WHERE rb.order_id=o.id) AS item_count
+         FROM orders o JOIN users u ON u.id=o.customer_id
+         ORDER BY o.created_at DESC LIMIT $1 OFFSET $2",
+    )
+    .bind(limit).bind(offset)
+    .fetch_all(&pool)
+    .await?;
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM orders").fetch_one(&pool).await?;
+    let orders: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<Uuid,_>("id"), "order_number": r.get::<String,_>("order_number"),
+                "customer": r.get::<Option<String>,_>("customer_name"),
+                "phone": r.get::<Option<String>,_>("phone"),
+                "rental_paise": r.get::<i64,_>("subtotal_rental_paise"),
+                "deposit_paise": r.get::<i64,_>("security_deposit_total_paise"),
+                "total_paise": r.get::<i64,_>("grand_total_paise"),
+                "payment_status": r.get::<String,_>("payment_status"),
+                "status": r.get::<String,_>("order_status"),
+                "items": r.get::<i64,_>("item_count"),
+                "created_at": r.get::<chrono::DateTime<Utc>,_>("created_at"),
+            })
+        })
+        .collect();
+    Ok(Json(json!({"orders": orders, "total": total, "page": page, "limit": limit})))
+}
+
+async fn admin_deposits(
+    State(pool): State<PgPool>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let page: i64 = q.get("page").and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+    let limit: i64 = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50).clamp(1, 200);
+    let offset = (page - 1) * limit;
+    let rows = sqlx::query(
+        "SELECT d.id,d.order_id,o.order_number,u.full_name AS customer_name,
+            d.amount_held_paise,d.damage_deductions_paise,d.late_delay_deductions_paise,
+            d.amount_refunded_paise,d.deduction_reason,d.refund_status,d.refund_mode,d.refunded_at,d.created_at
+         FROM security_deposits d
+         JOIN orders o ON o.id=d.order_id
+         JOIN users u ON u.id=d.user_id
+         ORDER BY d.created_at DESC LIMIT $1 OFFSET $2",
+    )
+    .bind(limit).bind(offset)
+    .fetch_all(&pool)
+    .await?;
+    let dtotal: i64 = sqlx::query_scalar("SELECT count(*) FROM security_deposits").fetch_one(&pool).await?;
+    let deposits: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<Uuid,_>("id"), "order_id": r.get::<Uuid,_>("order_id"),
+                "order_number": r.get::<String,_>("order_number"),
+                "customer": r.get::<Option<String>,_>("customer_name"),
+                "held_paise": r.get::<i64,_>("amount_held_paise"),
+                "damage_paise": r.get::<i64,_>("damage_deductions_paise"),
+                "late_paise": r.get::<i64,_>("late_delay_deductions_paise"),
+                "refunded_paise": r.get::<i64,_>("amount_refunded_paise"),
+                "reason": r.get::<Option<String>,_>("deduction_reason"),
+                "status": r.get::<String,_>("refund_status"),
+                "mode": r.get::<Option<String>,_>("refund_mode"),
+                "refunded_at": r.get::<Option<chrono::DateTime<Utc>>,_>("refunded_at"),
+                "created_at": r.get::<chrono::DateTime<Utc>,_>("created_at"),
+            })
+        })
+        .collect();
+    Ok(Json(json!({"deposits": deposits, "total": dtotal, "page": page, "limit": limit})))
+}
+
+const ORDER_FLOW: &[&str] = &[
+    "CONFIRMED", "ALTERATION", "DISPATCHED", "DELIVERED", "RETURN_DUE", "QC", "COMPLETED",
+];
+
+async fn update_order_status(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<StatusUpdate>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let cur: String = sqlx::query_scalar("SELECT order_status FROM orders WHERE id=$1")
+        .bind(id)
+        .fetch_optional(&pool)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let next = body.status.to_uppercase();
+    let cur_idx = ORDER_FLOW.iter().position(|s| *s == cur);
+    let allowed = cur_idx
+        .and_then(|i| ORDER_FLOW.get(i + 1).copied())
+        .unwrap_or("CANCELLED");
+    if next != allowed && !(next == "CANCELLED" && cur != "COMPLETED" && cur != "CANCELLED") {
+        return Err(ApiError::conflict(format!(
+            "cannot transition {cur} -> {next}; allowed: {allowed}"
+        )));
+    }
+    sqlx::query("UPDATE orders SET order_status=$2,updated_at=now() WHERE id=$1")
+        .bind(id)
+        .bind(&next)
+        .execute(&pool)
+        .await?;
+    // Mirror status onto bookings for the tracking timeline
+    let booking_status = match next.as_str() {
+        "ALTERATION" => "CONFIRMED",
+        "DISPATCHED" => "DISPATCHED",
+        "DELIVERED" => "DELIVERED",
+        "RETURN_DUE" => "RETURNED",
+        "QC" | "COMPLETED" => "COMPLETED",
+        "CANCELLED" => "CANCELLED",
+        _ => "CONFIRMED",
+    };
+    sqlx::query("UPDATE rental_bookings SET booking_status=$2 WHERE order_id=$1")
+        .bind(id)
+        .bind(booking_status)
+        .execute(&pool)
+        .await?;
+    // logistics: outbound shipment on dispatch, reverse pickup scheduled on return-due
+    match next.as_str() {
+        "DISPATCHED" => {
+            let _ = sqlx::query(
+                "INSERT INTO logistics_shipments (order_id,direction,courier_partner,waybill_number,current_status,scheduled_date)
+                 SELECT $1,'OUTBOUND','INTERNAL_RUNNER',$2,'PICKED_UP',current_date FROM orders WHERE id=$1
+                 ON CONFLICT DO NOTHING",
+            ).bind(id).bind(format!("WB-{}", &id.simple().to_string()[..10])).execute(&pool).await;
+        }
+        "RETURN_DUE" => {
+            let _ = sqlx::query(
+                "INSERT INTO logistics_shipments (order_id,direction,courier_partner,waybill_number,current_status,scheduled_date)
+                 SELECT $1,'REVERSE_PICKUP','INTERNAL_RUNNER',$2,'MANIFEST_CREATED',current_date FROM orders WHERE id=$1
+                 ON CONFLICT DO NOTHING",
+            ).bind(id).bind(format!("WB-R{}", &id.simple().to_string()[..10])).execute(&pool).await;
+        }
+        "ALTERATION" => {
+            // queue alteration work orders for each booking's unit
+            let _ = sqlx::query(
+                "INSERT INTO alteration_work_orders (booking_id,inventory_unit_id,target_bust_inches,target_waist_inches,target_hip_inches,target_length_inches,deadline_date)
+                 SELECT rb.id,rb.inventory_unit_id,COALESCE(iu.garment_bust_inches,34),COALESCE(iu.garment_waist_inches,28),COALESCE(iu.garment_hip_inches,38),COALESCE(iu.garment_length_inches,55),rb.dispatch_date - 1
+                 FROM rental_bookings rb JOIN inventory_units iu ON iu.id=rb.inventory_unit_id
+                 WHERE rb.order_id=$1 AND rb.booking_status='ALTERATION'
+                 ON CONFLICT DO NOTHING",
+            ).bind(id).execute(&pool).await;
+        }
+        _ => {}
+    }
+    audit(&pool, "order.status", "order", &id.to_string(), json!({"to": next})).await;
+    Ok(Json(json!({"id": id, "status": next})))
+}
+
+async fn settle_deposit(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DepositSettle>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let status = body.refund_status.to_uppercase();
+    if !["FULL_REFUND", "PARTIAL_REFUND", "FORFEITED"].contains(&status.as_str()) {
+        return Err(ApiError::bad_request("refund_status must be FULL_REFUND|PARTIAL_REFUND|FORFEITED"));
+    }
+    let held: i64 = sqlx::query_scalar("SELECT amount_held_paise FROM security_deposits WHERE id=$1")
+        .bind(id)
+        .fetch_optional(&pool)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let mut damage = body.damage_deductions_paise.unwrap_or(0);
+    let mut late = body.late_delay_deductions_paise.unwrap_or(0);
+    let mut labels: Vec<String> = Vec::new();
+    if let Some(lines) = &body.deductions {
+        for d in lines {
+            if d.amount_paise <= 0 { continue; }
+            match d.kind.as_str() {
+                "late" => late += d.amount_paise,
+                _ => damage += d.amount_paise,
+            }
+            if let Some(l) = &d.label { labels.push(format!("{}: {}", d.kind, l)); }
+        }
+    }
+    let reason = if labels.is_empty() {
+        body.deduction_reason.clone()
+    } else {
+        Some(labels.join("; "))
+    };
+    if damage < 0 || late < 0 || damage + late > held {
+        return Err(ApiError::bad_request("deductions exceed amount held"));
+    }
+    let refunded = match status.as_str() {
+        "FULL_REFUND" => held,
+        "FORFEITED" => 0,
+        _ => held - damage - late,
+    };
+    let n = sqlx::query(
+        "UPDATE security_deposits SET refund_status=$2,damage_deductions_paise=$3,
+            late_delay_deductions_paise=$4,amount_refunded_paise=$5,deduction_reason=$6,
+            refund_mode=$7,refunded_at=now()
+         WHERE id=$1 AND refund_status='HELD'",
+    )
+    .bind(id)
+    .bind(&status)
+    .bind(damage)
+    .bind(late)
+    .bind(refunded)
+    .bind(reason)
+    .bind(body.refund_mode)
+    .execute(&pool)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(ApiError::conflict("deposit already settled"));
+    }
+    Ok(Json(json!({"id": id, "refund_status": status, "amount_refunded_paise": refunded})))
+}
+
+async fn create_product(
+    State(pool): State<PgPool>,
+    Json(body): Json<AdminProductIn>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let cat: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM categories WHERE slug=$1 AND is_active")
+            .bind(&body.category_slug)
+            .fetch_optional(&pool)
+            .await?;
+    let cat = cat.ok_or_else(|| ApiError::bad_request("unknown category_slug"))?;
+    let slug = body
+        .name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let sku = body
+        .sku_code
+        .clone()
+        .unwrap_or_else(|| format!("OUT-{}", &Uuid::new_v4().simple().to_string()[..8].to_uppercase()));
+    let deposit = body.security_deposit_paise;
+    let mut tx = pool.begin().await?;
+    let oid: Uuid = sqlx::query_scalar(
+        "INSERT INTO outfits (category_id,name,slug,sku_code,description,fabric,color_primary,gender,
+            rental_price_4day_paise,rental_price_8day_paise,retail_price_paise,security_deposit_paise,
+            is_featured,status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'PUBLISHED') RETURNING id",
+    )
+    .bind(cat)
+    .bind(&body.name)
+    .bind(&slug)
+    .bind(&sku)
+    .bind(&body.description)
+    .bind(&body.fabric)
+    .bind(&body.color_primary)
+    .bind(body.gender.clone().unwrap_or_else(|| "WOMEN".into()))
+    .bind(body.rental_price_4day_paise)
+    .bind(body.rental_price_8day_paise.unwrap_or(body.rental_price_4day_paise * 3 / 2))
+    .bind(body.retail_price_paise)
+    .bind(deposit)
+    .bind(body.is_featured.unwrap_or(false))
+    .fetch_one(&mut *tx)
+    .await?;
+    for (i, url) in body.image_urls.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO outfit_images (outfit_id,image_url,sort_order,is_thumbnail) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(oid)
+        .bind(url)
+        .bind(i as i32)
+        .bind(i == 0)
+        .execute(&mut *tx)
+        .await?;
+    }
+    for s in &body.sizes {
+        for n in 0..s.inventory.unwrap_or(1).max(1) {
+            sqlx::query(
+                "INSERT INTO inventory_units (outfit_id,barcode_sku,size_label,lifecycle_status)
+                 VALUES ($1,$2,$3,'AVAILABLE')",
+            )
+            .bind(oid)
+            .bind(format!("{}-{}", sku, n + 1))
+            .bind(&s.size_label)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(Json(json!({"id": oid, "slug": slug})))
+}
+
+async fn update_product(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<AdminProductIn>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM outfits WHERE id=$1)")
+            .bind(id)
+            .fetch_one(&pool)
+            .await?;
+    if !exists {
+        return Err(ApiError::not_found());
+    }
+    sqlx::query(
+        "UPDATE outfits SET name=$2,description=$3,fabric=$4,color_primary=$5,
+            rental_price_4day_paise=$6,rental_price_8day_paise=$7,retail_price_paise=$8,
+            security_deposit_paise=$9,is_featured=$10,updated_at=now() WHERE id=$1",
+    )
+    .bind(id)
+    .bind(&body.name)
+    .bind(&body.description)
+    .bind(&body.fabric)
+    .bind(&body.color_primary)
+    .bind(body.rental_price_4day_paise)
+    .bind(body.rental_price_8day_paise.unwrap_or(body.rental_price_4day_paise * 3 / 2))
+    .bind(body.retail_price_paise)
+    .bind(body.security_deposit_paise)
+    .bind(body.is_featured.unwrap_or(false))
+    .execute(&pool)
+    .await?;
+    if !body.image_urls.is_empty() {
+        let mut tx = pool.begin().await?;
+        sqlx::query("DELETE FROM outfit_images WHERE outfit_id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        for (i, url) in body.image_urls.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO outfit_images (outfit_id,image_url,sort_order,is_thumbnail) VALUES ($1,$2,$3,$4)",
+            )
+            .bind(id)
+            .bind(url)
+            .bind(i as i32)
+            .bind(i == 0)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+    }
+    Ok(Json(json!({"id": id, "updated": true})))
+}
+
+
+pub async fn admin_inventory(
+    State(pool): State<PgPool>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let rows = sqlx::query(
+        "SELECT iu.id,iu.barcode_sku AS barcode,iu.size_label,iu.warehouse_stack_id AS rack_location,iu.warehouse_bin AS bin_location,iu.current_condition_score AS condition_grade,
+            iu.lifecycle_status,iu.total_rentals_count,o.name AS outfit_name,o.id AS outfit_id
+         FROM inventory_units iu JOIN outfits o ON o.id=iu.outfit_id
+         ORDER BY o.name,iu.size_label LIMIT 500",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let items: Vec<serde_json::Value> = rows.iter().map(|r| json!({
+        "id": r.get::<Uuid,_>("id"), "barcode": r.get::<Option<String>,_>("barcode"),
+        "size": r.get::<String,_>("size_label"), "rack": r.get::<Option<String>,_>("rack_location"),
+        "bin": r.get::<Option<String>,_>("bin_location"), "condition": r.get::<i32,_>("condition_grade"),
+        "status": r.get::<String,_>("lifecycle_status"), "rentals": r.get::<i32,_>("total_rentals_count"),
+        "outfit_id": r.get::<Uuid,_>("outfit_id"), "outfit": r.get::<String,_>("outfit_name"),
+    })).collect();
+    Ok(Json(json!({"units": items})))
+}
+
+pub async fn unit_status(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let status = body.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    if !["AVAILABLE","RETIRED"].contains(&status) {
+        return Err(ApiError::bad_request("status must be AVAILABLE or RETIRED"));
+    }
+    let res = sqlx::query(
+        "UPDATE inventory_units SET lifecycle_status=$2 WHERE id=$1 AND lifecycle_status IN ('AVAILABLE','RETIRED')",
+    )
+    .bind(id).bind(status).execute(&pool).await?;
+    if res.rows_affected() == 0 { return Err(ApiError::conflict("unit not in a transitionable state")); }
+    audit(&pool, "inventory.unit_status", "inventory_unit", &id.to_string(), json!({"status": status})).await;
+    Ok(Json(json!({"id": id, "status": status})))
+}
+
+pub async fn admin_order_detail(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let row = sqlx::query(
+        "SELECT o.id,o.order_number,u.full_name AS customer,u.phone,o.subtotal_rental_paise,
+            o.security_deposit_total_paise,o.grand_total_paise,o.payment_method,o.payment_status,
+            o.order_status,a.street_address,a.city,a.pincode,o.created_at
+         FROM orders o JOIN users u ON u.id=o.customer_id
+         JOIN user_addresses a ON a.id=o.shipping_address_id WHERE o.id=$1",
+    )
+    .bind(id).fetch_optional(&pool).await?.ok_or_else(ApiError::not_found)?;
+    let items = sqlx::query(
+        "SELECT op.name,iu.size_label,rb.event_date,rb.dispatch_date,rb.delivery_date,rb.return_pickup_date,rb.booking_status
+         FROM rental_bookings rb JOIN inventory_units iu ON iu.id=rb.inventory_unit_id
+         JOIN outfits op ON op.id=iu.outfit_id WHERE rb.order_id=$1 ORDER BY rb.created_at",
+    )
+    .bind(id).fetch_all(&pool).await?;
+    let items: Vec<serde_json::Value> = items.iter().map(|r| json!({
+        "name": r.get::<String,_>("name"), "size": r.get::<String,_>("size_label"),
+        "event_date": r.get::<NaiveDate,_>("event_date").to_string(),
+        "dispatch_date": r.get::<NaiveDate,_>("dispatch_date").to_string(),
+        "delivery_date": r.get::<NaiveDate,_>("delivery_date").to_string(),
+        "pickup_date": r.get::<NaiveDate,_>("return_pickup_date").to_string(),
+        "status": r.get::<String,_>("booking_status"),
+    })).collect();
+    Ok(Json(json!({
+        "id": row.get::<Uuid,_>("id"), "order_number": row.get::<String,_>("order_number"),
+        "customer": row.get::<String,_>("customer"), "phone": row.get::<String,_>("phone"),
+        "address": row.get::<String,_>("street_address"), "city": row.get::<String,_>("city"),
+        "pincode": row.get::<Option<String>,_>("pincode"),
+        "subtotal_paise": row.get::<i64,_>("subtotal_rental_paise"),
+        "deposit_paise": row.get::<i64,_>("security_deposit_total_paise"),
+        "total_paise": row.get::<i64,_>("grand_total_paise"),
+        "payment_method": row.get::<String,_>("payment_method"),
+        "payment_status": row.get::<String,_>("payment_status"),
+        "status": row.get::<String,_>("order_status"),
+        "created_at": row.get::<DateTime<Utc>,_>("created_at"),
+        "items": items,
+    })))
+}
+
+pub async fn cancel_order(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = pool.begin().await?;
+    let status: Option<String> = sqlx::query_scalar("SELECT order_status FROM orders WHERE id=$1 FOR UPDATE")
+        .bind(id).fetch_optional(&mut *tx).await?;
+    let status = status.ok_or_else(ApiError::not_found)?;
+    if !["CONFIRMED","ALTERATION"].contains(&status.as_str()) {
+        return Err(ApiError::conflict(format!("cannot cancel order in {status} state")));
+    }
+    sqlx::query("UPDATE orders SET order_status='CANCELLED' WHERE id=$1").bind(id).execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE rental_bookings SET booking_status='CANCELLED' WHERE order_id=$1",
+    ).bind(id).execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE security_deposits SET refund_status='REFUND_QUEUED' WHERE order_id=$1 AND refund_status='HELD'",
+    ).bind(id).execute(&mut *tx).await?;
+    // release reserved units back to available
+    sqlx::query(
+        "UPDATE inventory_units iu SET lifecycle_status='AVAILABLE'
+         FROM rental_bookings rb WHERE rb.order_id=$1 AND iu.id=rb.inventory_unit_id AND iu.lifecycle_status='RESERVED'",
+    ).bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    audit(&pool, "order.cancel", "order", &id.to_string(), json!({})).await;
+    Ok(Json(json!({"id": id, "status": "CANCELLED"})))
+}
+
+pub async fn admin_audit(
+    State(pool): State<PgPool>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let rows = sqlx::query(
+        "SELECT actor,action,entity_type,entity_id,detail,created_at FROM admin_audit_log
+         ORDER BY created_at DESC LIMIT 200",
+    )
+    .fetch_all(&pool).await?;
+    let items: Vec<serde_json::Value> = rows.iter().map(|r| json!({
+        "actor": r.get::<String,_>("actor"), "action": r.get::<String,_>("action"),
+        "entity": r.get::<String,_>("entity_type"), "entity_id": r.get::<String,_>("entity_id"),
+        "detail": r.get::<serde_json::Value,_>("detail"),
+        "at": r.get::<DateTime<Utc>,_>("created_at"),
+    })).collect();
+    Ok(Json(json!({"events": items})))
+}
+
+pub async fn admin_reviews(
+    State(pool): State<PgPool>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let rows = sqlx::query(
+        "SELECT r.id,r.rating,r.review_title,r.review_body,r.occasion_type,r.fit_feedback,
+            r.is_published,r.admin_response,r.created_at,o.name AS outfit_name,o.slug AS outfit_slug
+         FROM reviews r JOIN outfits o ON o.id=r.outfit_id
+         ORDER BY r.created_at DESC LIMIT 200",
+    ).fetch_all(&pool).await?;
+    let items: Vec<serde_json::Value> = rows.iter().map(|r| json!({
+        "id": r.get::<Uuid,_>("id"), "rating": r.get::<i32,_>("rating"),
+        "title": r.get::<Option<String>,_>("review_title"), "body": r.get::<Option<String>,_>("review_body"),
+        "occasion": r.get::<Option<String>,_>("occasion_type"), "fit": r.get::<Option<String>,_>("fit_feedback"),
+        "published": r.get::<bool,_>("is_published"), "response": r.get::<Option<String>,_>("admin_response"),
+        "outfit": r.get::<String,_>("outfit_name"), "slug": r.get::<String,_>("outfit_slug"),
+        "at": r.get::<DateTime<Utc>,_>("created_at"),
+    })).collect();
+    Ok(Json(json!({"reviews": items})))
+}
+
+pub async fn moderate_review(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let publish = body.get("publish").and_then(|v| v.as_bool());
+    let response = body.get("response").and_then(|v| v.as_str());
+    if let Some(p) = publish {
+        sqlx::query("UPDATE reviews SET is_published=$2 WHERE id=$1").bind(id).bind(p).execute(&pool).await?;
+    }
+    if let Some(r) = response {
+        sqlx::query("UPDATE reviews SET admin_response=$2 WHERE id=$1").bind(id).bind(r).execute(&pool).await?;
+    }
+    audit(&pool, "review.moderate", "review", &id.to_string(), json!({"publish": publish})).await;
+    Ok(Json(json!({"id": id})))
+}
+
+pub async fn admin_alterations(
+    State(pool): State<PgPool>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let rows = sqlx::query(
+        "SELECT a.id,a.status,a.deadline_date,a.customer_notes,a.tailor_work_notes,a.completed_at,
+            o.order_number,op.name AS outfit,iu.size_label,a.target_bust_inches::float8 AS bust,a.target_waist_inches::float8 AS waist,a.target_hip_inches::float8 AS hip,a.target_length_inches::float8 AS length
+         FROM alteration_work_orders a
+         JOIN rental_bookings rb ON rb.id=a.booking_id
+         JOIN orders o ON o.id=rb.order_id
+         JOIN inventory_units iu ON iu.id=a.inventory_unit_id
+         JOIN outfits op ON op.id=iu.outfit_id
+         ORDER BY a.deadline_date LIMIT 200",
+    ).fetch_all(&pool).await?;
+    let items: Vec<serde_json::Value> = rows.iter().map(|r| json!({
+        "id": r.get::<Uuid,_>("id"), "status": r.get::<String,_>("status"),
+        "deadline": r.get::<NaiveDate,_>("deadline_date"), "notes": r.get::<Option<String>,_>("customer_notes"),
+        "tailor_notes": r.get::<Option<String>,_>("tailor_work_notes"),
+        "order": r.get::<String,_>("order_number"), "outfit": r.get::<String,_>("outfit"),
+        "size": r.get::<String,_>("size_label"),
+        "measurements": {
+            "bust": r.get::<Option<f64>,_>("bust"),
+            "waist": r.get::<Option<f64>,_>("waist"),
+            "hip": r.get::<Option<f64>,_>("hip"),
+            "length": r.get::<Option<f64>,_>("length"),
+        },
+    })).collect();
+    Ok(Json(json!({"alterations": items})))
+}
+
+pub async fn create_alteration(
+    State(pool): State<PgPool>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let booking_id = body.get("booking_id").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or_else(|| ApiError::bad_request("booking_id required"))?;
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO alteration_work_orders (booking_id,inventory_unit_id,target_bust_inches,target_waist_inches,target_hip_inches,target_length_inches,customer_notes,deadline_date)
+         SELECT rb.id,rb.inventory_unit_id,$2,$3,$4,$5,$6,current_date+3 FROM rental_bookings rb WHERE rb.id=$1 RETURNING id",
+    ).bind(booking_id)
+     .bind(body.get("bust").and_then(|v| v.as_f64()).unwrap_or(34.0))
+     .bind(body.get("waist").and_then(|v| v.as_f64()).unwrap_or(28.0))
+     .bind(body.get("hip").and_then(|v| v.as_f64()).unwrap_or(38.0))
+     .bind(body.get("length").and_then(|v| v.as_f64()).unwrap_or(55.0))
+     .bind(body.get("notes").and_then(|v| v.as_str()))
+     .fetch_one(&pool).await?;
+    audit(&pool, "alteration.create", "alteration", &id.to_string(), json!({})).await;
+    Ok(Json(json!({"id": id})))
+}
+
+pub async fn update_alteration(
+    State(pool): State<PgPool>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let status = body.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    if !["QUEUED","IN_PROGRESS","QC_VERIFICATION","COMPLETED","RESET_TO_BASE"].contains(&status) {
+        return Err(ApiError::bad_request("invalid status"));
+    }
+    let notes = body.get("tailor_notes").and_then(|v| v.as_str());
+    sqlx::query(
+        "UPDATE alteration_work_orders SET status=$2,
+            tailor_work_notes=COALESCE($3,tailor_work_notes),
+            completed_at=CASE WHEN $2='COMPLETED' THEN now() ELSE completed_at END
+         WHERE id=$1",
+    ).bind(id).bind(status).bind(notes).execute(&pool).await?;
+    audit(&pool, "alteration.status", "alteration", &id.to_string(), json!({"status": status})).await;
+    Ok(Json(json!({"id": id, "status": status})))
+}
+
+pub async fn change_password(
+    State(pool): State<PgPool>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult<Json<serde_json::Value>> {
+    // authenticate via bearer token
+    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    let claims = decode::<Claims>(token, &DecodingKey::from_secret(&jwt_secret()), &Validation::new(jsonwebtoken::Algorithm::HS256))
+        .map_err(|_| ApiError::unauthorized())?.claims;
+    let login_id = claims.sub;
+    let current = body.get("current_password").and_then(|v| v.as_str()).unwrap_or("");
+    let new_pw = body.get("new_password").and_then(|v| v.as_str()).unwrap_or("");
+    if new_pw.len() < 8 { return Err(ApiError::bad_request("new password must be 8+ chars")); }
+    let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM admin_users WHERE login_id=$1")
+        .bind(&login_id).fetch_optional(&pool).await?;
+    let ok = match hash {
+        Some(h) => PasswordHash::new(&h).ok()
+            .and_then(|ph| Argon2::default().verify_password(current.as_bytes(), &ph).ok()).is_some(),
+        None => {
+            let expected_pw = std::env::var("OUTFIX_ADMIN_KEY").unwrap_or_else(|_| "outfix-admin".into());
+            current == expected_pw
+        }
+    };
+    if !ok { return Err(ApiError::unauthorized()); }
+    use argon2::password_hash::rand_core::OsRng;
+    let salt = argon2::password_hash::SaltString::generate(&mut OsRng);
+    let new_hash = Argon2::default().hash_password(new_pw.as_bytes(), &salt)
+        .map_err(|_| ApiError::bad_request("password hashing failed"))?.to_string();
+    sqlx::query("INSERT INTO admin_users (login_id,password_hash) VALUES ($1,$2)
+        ON CONFLICT (login_id) DO UPDATE SET password_hash=$2,updated_at=now()")
+        .bind(&login_id).bind(new_hash).execute(&pool).await?;
+    audit(&pool, "admin.change_password", "admin_user", &login_id, json!({})).await;
+    Ok(Json(json!({"ok": true})))
+}
