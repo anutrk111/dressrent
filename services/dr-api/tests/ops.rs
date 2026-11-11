@@ -371,6 +371,49 @@ async fn at_24_custody_chain(pool: PgPool) {
             .to_string(),
     )
     .await;
+    // P0-05: handover to the customer is BLOCKED without verified payment +
+    // approved identity — OTP issuance refuses, nothing is sent.
+    let (status, blocked) = call(
+        &app,
+        "POST",
+        &format!(
+            "/api/v1/staff-tasks/{}/transfer-otp",
+            d2["task_id"].as_str().unwrap()
+        ),
+        Some(&staff_token),
+        &json!({"to_custody":"CUSTOMER"}).to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
+    // Make the order eligible: captured, verified payment + approved identity.
+    let (cust, session): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT o.user_id,o.checkout_session_id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=$1",
+    )
+    .bind(item)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO payments (checkout_session_id,order_id,amount_paise,state,verified_by,captured_at) SELECT $1,order_id,2,'CAPTURED','EVENT',now() FROM order_items WHERE id=$2 ON CONFLICT (checkout_session_id) DO UPDATE SET state='CAPTURED',verified_by='EVENT',captured_at=now()")
+        .bind(session)
+        .bind(item)
+        .execute(&pool)
+        .await
+        .unwrap();
+    {
+        let sub: Uuid = sqlx::query_scalar("INSERT INTO identity_submissions (user_id,purpose,revision,status) VALUES ($1,'CUSTOMER_BOOKING',1,'APPROVED') RETURNING id")
+            .bind(cust)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO customer_verification (user_id,approved_submission_id) VALUES ($1,$2)",
+        )
+        .bind(cust)
+        .bind(sub)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     // Delivery handover to the customer needs a manifest-bound transfer OTP.
     let (_, ch) = call(
         &app,

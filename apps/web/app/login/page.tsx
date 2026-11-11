@@ -1,9 +1,13 @@
 'use client';
-import { useState } from 'react';
-import { getMe, requestOtp } from '@dressrent/api-client';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { getMe, requestOtp, safeInternalPath } from '@dressrent/api-client';
 import { BFF, signOut } from '../../lib/session';
 
-export default function Login() {
+function LoginInner() {
+  const params = useSearchParams();
+  const next = params.get('next');
+  const safeNext = safeInternalPath(next);
   const [mobile, setMobile] = useState('');
   const [challenge, setChallenge] = useState('');
   const [code, setCode] = useState('');
@@ -28,8 +32,8 @@ export default function Login() {
       ) : (
         <section style={{ display: 'grid', gap: 12 }}>
           <label>Mobile number<input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="tel" /></label>
-          <button onClick={() => void run(async () => setChallenge((await requestOtp(BFF, '')).challenge_id))}>Send code</button>
-          {challenge ? (
+          <button disabled={!/^\+?\d{8,15}$/.test(mobile)} onClick={() => void run(async () => setChallenge((await requestOtp(BFF, mobile)).challenge_id))}>Send code</button>
+          {challenge && !factor ? (
             <>
               <label>Code<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /></label>
               <button onClick={() => void run(async () => {
@@ -37,7 +41,8 @@ export default function Login() {
                 const v = await r.json();
                 if (!r.ok) throw new Error(v.code ?? 'FAILED');
                 if (v.admin_factor_required) { setFactor(v.factor_token); return; }
-                setMe(await getMe(BFF, ''));
+                const m = await getMe(BFF, ''); setMe(m);
+                if (safeNext) location.assign(safeNext);
               })}>Verify</button>
             </>
           ) : null}
@@ -47,7 +52,8 @@ export default function Login() {
               <button onClick={() => void run(async () => {
                 const r = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ factor_token: factor, pin }) });
                 if (!r.ok) throw new Error(((await r.json()) as { code?: string }).code ?? 'FAILED');
-                setMe(await getMe(BFF, ''));
+                const m = await getMe(BFF, ''); setMe(m);
+                if (safeNext) location.assign(safeNext);
               })}>Continue</button>
             </>
           ) : null}
@@ -57,3 +63,5 @@ export default function Login() {
     </main>
   );
 }
+
+export default function Login() { return <Suspense><LoginInner /></Suspense>; }

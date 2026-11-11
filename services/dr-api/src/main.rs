@@ -26,13 +26,32 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("CONFIG_VALID");
         return Ok(());
     }
-    if !matches!(command.as_str(), "serve" | "migrate" | "check-invariants") {
+    if !matches!(
+        command.as_str(),
+        "serve" | "migrate" | "check-invariants" | "set-password"
+    ) {
         return Err("UNKNOWN_COMMAND".into());
     }
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(10)
         .acquire_timeout(std::time::Duration::from_secs(5))
         .connect_lazy(config.required("DATABASE_URL")?)?;
+    if command == "set-password" {
+        // Operator tool: set-password <mobile> <login_id> (password via
+        // DR_NEW_PASSWORD env so it never lands in shell history/argv).
+        let mobile = std::env::args().nth(2).ok_or("MOBILE_REQUIRED")?;
+        let login = std::env::args().nth(3).ok_or("LOGIN_ID_REQUIRED")?;
+        let password = std::env::var("DR_NEW_PASSWORD").map_err(|_| "DR_NEW_PASSWORD_REQUIRED")?;
+        let user: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE mobile=$1")
+            .bind(&mobile)
+            .fetch_one(&pool)
+            .await?;
+        dr_persistence::identity::set_credentials(&pool, user, &login, &password)
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("CREDENTIALS_SET");
+        return Ok(());
+    }
     if command == "migrate" {
         dr_persistence::migrate(&pool).await?;
         println!("MIGRATIONS_CURRENT");

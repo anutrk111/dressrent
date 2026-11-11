@@ -27,6 +27,27 @@ async fn status(app: &axum::Router, uri: &str, token: Option<&str>) -> StatusCod
         .status()
 }
 
+async fn status_m(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: &str,
+) -> StatusCode {
+    let mut r = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json");
+    if let Some(t) = token {
+        r = r.header("authorization", format!("Bearer {t}"));
+    }
+    app.clone()
+        .oneshot(r.body(Body::from(body.to_owned())).unwrap())
+        .await
+        .unwrap()
+        .status()
+}
+
 /// Every Phase-2 read endpoint, the permission it requires, and the 401/403 contract.
 const SCOPED_READS: &[&str] = &[
     "/api/v1/admin/metrics",
@@ -62,6 +83,55 @@ const SCOPED_READS: &[&str] = &[
     "/api/v1/admin/role-bindings",
     "/api/v1/admin/roles",
     "/api/v1/admin/audit-events",
+    "/api/v1/admin/idempotency-records",
+    "/api/v1/admin/analytics/overview?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/revenue?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/bookings?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/inventory?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/funnel?from=2026-11-01&to=2026-11-10",
+    "/api/v1/admin/analytics/partners?from=2026-11-01&to=2026-11-10",
+];
+
+/// Staff-account mutations: same contract, correct method per route and a
+/// minimally valid body (extractors run before the handler's gate). A
+/// registered route must answer 401/403 — never 404 or 405.
+const SCOPED_MUTATIONS: &[(&str, &str, &str)] = &[
+    ("POST", "/api/v1/admin/users", "{}"),
+    (
+        "PATCH",
+        "/api/v1/admin/users/00000000-0000-0000-0000-000000000001",
+        "{}",
+    ),
+    (
+        "POST",
+        "/api/v1/admin/users/00000000-0000-0000-0000-000000000001/password-reset",
+        "{\"temp_password\":\"x\"}",
+    ),
+    (
+        "POST",
+        "/api/v1/admin/users/00000000-0000-0000-0000-000000000001/suspend",
+        "{}",
+    ),
+    (
+        "POST",
+        "/api/v1/admin/users/00000000-0000-0000-0000-000000000001/reactivate",
+        "{}",
+    ),
+    (
+        "POST",
+        "/api/v1/admin/users/00000000-0000-0000-0000-000000000001/roles",
+        "{\"role_key\":\"SUPPORT\"}",
+    ),
+    (
+        "DELETE",
+        "/api/v1/admin/role-bindings/00000000-0000-0000-0000-000000000001",
+        "{}",
+    ),
+    (
+        "POST",
+        "/api/v1/me/password",
+        "{\"current_password\":\"x\",\"new_password\":\"y\"}",
+    ),
 ];
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -72,6 +142,13 @@ async fn admin_reads_reject_unauthenticated(pool: PgPool) {
             status(&app, uri, None).await,
             StatusCode::UNAUTHORIZED,
             "{uri} must reject anonymous"
+        );
+    }
+    for (m, uri, body) in SCOPED_MUTATIONS {
+        assert_eq!(
+            status_m(&app, m, uri, None, body).await,
+            StatusCode::UNAUTHORIZED,
+            "{m} {uri} must reject anonymous"
         );
     }
 }
@@ -86,6 +163,13 @@ async fn admin_reads_reject_ungranted_customer(pool: PgPool) {
         assert!(
             s == StatusCode::FORBIDDEN || s == StatusCode::NOT_FOUND,
             "{uri} must deny ungranted customers (got {s})",
+        );
+    }
+    for (m, uri, body) in SCOPED_MUTATIONS {
+        let s = status_m(&app, m, uri, Some(&tok), body).await;
+        assert!(
+            s == StatusCode::FORBIDDEN || s == StatusCode::UNAUTHORIZED,
+            "{m} {uri} must deny ungranted customers (got {s})",
         );
     }
 }

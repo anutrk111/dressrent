@@ -32,9 +32,35 @@ impl FromRequestParts<AppState> for AuthUser {
                 id,
             ));
         };
-        crate::token::verify_access(&state.signing_key, token)
-            .map(AuthUser)
-            .ok_or_else(|| ApiError::response("UNAUTHENTICATED", StatusCode::UNAUTHORIZED, id))
+        let Some(user) = crate::token::verify_access(&state.signing_key, token) else {
+            return Err(ApiError::response(
+                "UNAUTHENTICATED",
+                StatusCode::UNAUTHORIZED,
+                id,
+            ));
+        };
+        // Revocation policy: account eligibility is re-checked on EVERY
+        // authenticated request, so a suspended user's already-issued access
+        // token is dead immediately (exposure window = 0, not the 15 min TTL).
+        match sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='ACTIVE')",
+        )
+        .bind(user)
+        .fetch_one(&state.pool)
+        .await
+        {
+            Ok(true) => Ok(AuthUser(user)),
+            Ok(false) => Err(ApiError::response(
+                "UNAUTHENTICATED",
+                StatusCode::UNAUTHORIZED,
+                id,
+            )),
+            Err(_) => Err(ApiError::response(
+                "DATABASE_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            )),
+        }
     }
 }
 

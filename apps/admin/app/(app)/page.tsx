@@ -1,19 +1,22 @@
 'use client';
-import { getOpsMetrics, listOpsReviews } from '@dressrent/api-client';
+import { getMe, getOpsMetrics, listOpsReviews } from '@dressrent/api-client';
 import type { OpsMetrics, OpsReview } from '@dressrent/api-client';
 import { Column, DataTable, PageHeader, StatCard, StatusBadge, DateTimeText, IdChip } from '@dressrent/ui';
-import { Activity, Landmark, ShieldCheck, UserCheck, FileText, Truck } from 'lucide-react';
+import Link from 'next/link';
+import { Activity, ChartLine, Landmark, ShieldCheck, UserCheck, FileText, Truck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BFF } from '../../lib/session';
 
 export default function Overview() {
   const [m, setM] = useState<OpsMetrics | null>(null);
   const [reviews, setReviews] = useState<OpsReview[] | null>(null);
+  const [canAnalytics, setCanAnalytics] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     void Promise.all([getOpsMetrics(BFF, ''), listOpsReviews(BFF, '', true)])
       .then(([mm, r]) => { setM(mm); setReviews(r.reviews); })
       .catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
+    void getMe(BFF, '').then((me) => setCanAnalytics(me.is_admin || me.permissions.includes('analytics.view'))).catch(() => {});
   }, []);
   const n = (v: number | undefined) => (v === undefined ? '…' : v);
   const cols: Column<OpsReview>[] = [
@@ -35,6 +38,12 @@ export default function Overview() {
         <StatCard label="Identity reviews" value={n(m?.pending_identity_submissions)} hint="awaiting review" icon={<ShieldCheck />} />
         <StatCard label="Listing applications" value={n(m?.pending_listing_applications)} hint="in valuation pipeline" icon={<FileText />} />
       </div>
+      {canAnalytics ? (
+        <Link href="/analytics" className="mb-6 flex items-center gap-3 rounded-lg border border-border bg-card p-4 text-sm font-medium hover:bg-muted/50">
+          <ChartLine className="size-5 text-primary" />
+          <span>View analytics → <span className="ml-1 font-normal text-muted-foreground">KPIs, revenue, bookings, inventory, funnel & partners</span></span>
+        </Link>
+      ) : null}
       <h2 className="mb-3 text-sm font-semibold">Open ops reviews</h2>
       <DataTable columns={cols} rows={reviews} loading={reviews === null && !error} rowKey={(r) => r.id}
         empty={{ title: 'No operational reviews', hint: 'New reviews appear here when workflows flag exceptions.' }} />

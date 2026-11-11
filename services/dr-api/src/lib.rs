@@ -1,5 +1,7 @@
 pub mod access;
 pub mod admin;
+pub mod admin_users;
+pub mod analytics;
 pub mod auth;
 pub mod availability;
 pub mod boutiques;
@@ -18,7 +20,7 @@ use axum::{
     http::{HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, patch, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use dr_integrations::{ObjectStore, OtpSender};
 use serde::Serialize;
@@ -151,9 +153,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/auth/otp/request", post(auth::otp_request))
         .route("/api/v1/auth/otp/verify", post(auth::otp_verify))
         .route("/api/v1/auth/admin-factor", post(auth::admin_factor))
+        .route("/api/v1/auth/password-login", post(auth::password_login))
+        .route("/api/v1/auth/password-change", post(auth::password_change))
         .route("/api/v1/auth/refresh", post(auth::refresh))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/me", get(auth::me))
+        .route("/api/v1/me/password", post(auth::change_my_password))
         .route("/api/v1/media/upload-intents", post(media::upload_intent))
         .route(
             "/api/v1/media/{id}/content",
@@ -310,7 +315,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/pincodes/{pincode}", put(admin::set_pincode))
         .route(
             "/api/v1/admin/slot-templates",
-            post(admin::create_slot_template),
+            get(admin::slot_templates_list).post(admin::create_slot_template),
+        )
+        .route(
+            "/api/v1/admin/slot-instances",
+            get(admin::slot_instances_list),
+        )
+        .route(
+            "/api/v1/admin/listing-applications",
+            get(admin::listing_applications_list),
         )
         .route(
             "/api/v1/admin/slot-templates/{id}",
@@ -338,6 +351,77 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/admin/ops-reviews/{id}/resolve",
             post(admin::resolve_ops_review),
+        )
+        .route("/api/v1/admin/offers", get(admin::offers_list))
+        .route("/api/v1/admin/listings", get(admin::listings_list))
+        .route("/api/v1/admin/units", get(admin::units_list))
+        .route("/api/v1/admin/cities", get(admin::cities_list))
+        .route("/api/v1/admin/pincodes", get(admin::pincodes_list))
+        .route("/api/v1/admin/inspections", get(admin::inspections_list))
+        .route("/api/v1/admin/agreements", get(admin::agreements_list))
+        .route(
+            "/api/v1/admin/policy-versions",
+            get(admin::policy_versions_list),
+        )
+        .route("/api/v1/admin/renewals", get(admin::renewals_list))
+        .route(
+            "/api/v1/admin/tryon-sessions",
+            get(admin::tryon_sessions_list),
+        )
+        .route(
+            "/api/v1/admin/notifications",
+            get(admin::notifications_list),
+        )
+        .route(
+            "/api/v1/admin/notification-templates",
+            get(admin::notification_templates_list),
+        )
+        .route("/api/v1/admin/categories", get(admin::categories_list))
+        .route("/api/v1/admin/designs", get(admin::designs_list))
+        .route("/api/v1/admin/variants", get(admin::variants_list))
+        .route(
+            "/api/v1/admin/users",
+            get(admin::admin_users_list).post(admin_users::create_user),
+        )
+        .route("/api/v1/admin/users/{id}", patch(admin_users::update_user))
+        .route(
+            "/api/v1/admin/users/{id}/password-reset",
+            post(admin_users::reset_password),
+        )
+        .route(
+            "/api/v1/admin/users/{id}/suspend",
+            post(admin_users::suspend_user),
+        )
+        .route(
+            "/api/v1/admin/users/{id}/reactivate",
+            post(admin_users::reactivate_user),
+        )
+        .route(
+            "/api/v1/admin/users/{id}/roles",
+            post(admin_users::grant_role),
+        )
+        .route(
+            "/api/v1/admin/role-bindings/{binding_id}",
+            delete(admin_users::revoke_binding),
+        )
+        .route(
+            "/api/v1/admin/role-bindings",
+            get(admin::role_bindings_list),
+        )
+        .route("/api/v1/admin/roles", get(admin::roles_list))
+        .route("/api/v1/admin/analytics/overview", get(analytics::overview))
+        .route("/api/v1/admin/analytics/revenue", get(analytics::revenue))
+        .route("/api/v1/admin/analytics/bookings", get(analytics::bookings))
+        .route(
+            "/api/v1/admin/analytics/inventory",
+            get(analytics::inventory),
+        )
+        .route("/api/v1/admin/analytics/funnel", get(analytics::funnel))
+        .route("/api/v1/admin/analytics/partners", get(analytics::partners))
+        .route("/api/v1/admin/audit-events", get(admin::audit_events_list))
+        .route(
+            "/api/v1/admin/idempotency-records",
+            get(admin::idempotency_records_list),
         );
     #[cfg(feature = "dev-routes")]
     let router = router.route("/__test/echo", axum::routing::post(echo));
@@ -396,6 +480,9 @@ async fn echo(
         auth::otp_request,
         auth::otp_verify,
         auth::admin_factor,
+        auth::password_login,
+        auth::password_change,
+        auth::change_my_password,
         auth::refresh,
         auth::logout,
         auth::me,
@@ -489,6 +576,20 @@ async fn echo(
         admin::role_bindings_list,
         admin::roles_list,
         admin::audit_events_list,
+        admin::idempotency_records_list,
+        admin_users::create_user,
+        admin_users::update_user,
+        admin_users::reset_password,
+        admin_users::suspend_user,
+        admin_users::reactivate_user,
+        admin_users::grant_role,
+        admin_users::revoke_binding,
+        analytics::overview,
+        analytics::revenue,
+        analytics::bookings,
+        analytics::inventory,
+        analytics::funnel,
+        analytics::partners,
     ),
     components(schemas(
         Health,
@@ -498,6 +599,9 @@ async fn echo(
         auth::OtpVerify,
         auth::RefreshRequest,
         auth::AdminFactorRequest,
+        auth::PasswordLoginRequest,
+        auth::PasswordChangeRequest,
+        auth::MyPasswordRequest,
         auth::ChallengeResponse,
         auth::TokenResponse,
         auth::MeResponse,
@@ -542,6 +646,14 @@ async fn echo(
         admin::RoleBindingsResponse,
         admin::RolesResponse,
         admin::AuditEventsResponse,
+        admin_users::CreateUserRequest,
+        admin_users::GrantBody,
+        admin_users::UpdateUserRequest,
+        admin_users::PasswordResetRequest,
+        admin_users::SuspendRequest,
+        admin_users::GrantRoleRequest,
+        admin_users::CreatedUserResponse,
+        admin_users::BindingResponse,
         boutiques::MemberGrant,
         boutiques::MemberResponse,
         catalog::RegistrationRequest,

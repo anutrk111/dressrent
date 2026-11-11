@@ -65,11 +65,11 @@ pub struct QuoteItemBody {
     pub pickup_visit_key: Option<String>,
     pub delivery_pincode: Option<String>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct QuoteRequest {
     pub items: Vec<QuoteItemBody>,
 }
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 pub struct CheckoutRequest {
     pub quote_id: Uuid,
     pub agreement_id: Uuid,
@@ -101,6 +101,10 @@ pub struct ReconciliationResponse {
 #[derive(Serialize, ToSchema)]
 pub struct QuoteResponse {
     pub quote_id: Uuid,
+    /// Server-computed totals — authoritative; clients must display these,
+    /// never their own estimate (rounding/charge periods live server-side).
+    pub total_rent_paise: i64,
+    pub total_deposit_paise: i64,
     pub request_id: Uuid,
 }
 #[derive(Serialize, ToSchema)]
@@ -141,30 +145,53 @@ pub async fn create_quote(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<QuoteRequest>,
 ) -> Response {
-    let items: Vec<QuoteItem> = body
-        .items
-        .iter()
-        .map(|i| QuoteItem {
-            unit_id: i.unit_id,
-            rental_start: i.rental_start.clone(),
-            rental_end: i.rental_end.clone(),
-            delivery_slot_id: i.delivery_slot_id,
-            pickup_slot_id: i.pickup_slot_id,
-            delivery_visit_key: i.delivery_visit_key.clone(),
-            pickup_visit_key: i.pickup_visit_key.clone(),
-            delivery_pincode: i.delivery_pincode.clone(),
-        })
-        .collect();
-    match checkout::create_quote(&state.pool, user.0, &items).await {
-        Ok(quote) => Json(QuoteResponse {
-            quote_id: quote,
-            request_id: id.0,
-        })
-        .into_response(),
-        Err(e) => map(e, id),
-    }
+    let request = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
+        user.0,
+        "quote.create",
+        &headers,
+        &request,
+        id,
+        || async {
+            let items: Vec<QuoteItem> = body
+                .items
+                .iter()
+                .map(|i| QuoteItem {
+                    unit_id: i.unit_id,
+                    rental_start: i.rental_start.clone(),
+                    rental_end: i.rental_end.clone(),
+                    delivery_slot_id: i.delivery_slot_id,
+                    pickup_slot_id: i.pickup_slot_id,
+                    delivery_visit_key: i.delivery_visit_key.clone(),
+                    pickup_visit_key: i.pickup_visit_key.clone(),
+                    delivery_pincode: i.delivery_pincode.clone(),
+                })
+                .collect();
+            let quote = checkout::create_quote(&state.pool, user.0, &items)
+                .await
+                .map_err(|e| map(e, id))?;
+            let totals: (i64, i64) = sqlx::query_as(
+                "SELECT total_rent_paise,total_deposit_paise FROM quotes WHERE id=$1",
+            )
+            .bind(quote)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(|_| err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
+            Ok((
+                StatusCode::OK,
+                serde_json::json!({
+                    "quote_id": quote,
+                    "total_rent_paise": totals.0,
+                    "total_deposit_paise": totals.1,
+                }),
+            ))
+        },
+    )
+    .await
 }
 
 #[utoipa::path(post, path = "/api/v1/checkout-sessions", request_body = CheckoutRequest, responses((status = 200, body = CheckoutResponse)))]
@@ -172,33 +199,48 @@ pub async fn create_checkout(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<CheckoutRequest>,
 ) -> Response {
     if !body.agreement_accepted {
         return err("VALIDATION_FAILED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
-    match checkout::create_checkout(&state.pool, user.0, body.quote_id, body.agreement_id).await {
-        Ok(session) => {
-            let expiry: Option<chrono::DateTime<chrono::Utc>> =
+    let request = serde_json::to_value(&body).unwrap_or_default();
+    idem::wrap(
+        &state,
+        user.0,
+        "checkout.create",
+        &headers,
+        &request,
+        id,
+        || async {
+            let session =
+                checkout::create_checkout(&state.pool, user.0, body.quote_id, body.agreement_id)
+                    .await
+                    .map_err(|e| map(e, id))?;
+            let expiry: chrono::DateTime<chrono::Utc> =
                 sqlx::query_scalar("SELECT hold_expires_at FROM checkout_sessions WHERE id=$1")
                     .bind(session)
-                    .fetch_optional(&state.pool)
+                    .fetch_one(&state.pool)
                     .await
-                    .unwrap_or_default();
+                    .map_err(|_| {
+                        err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id)
+                    })?;
             let server_now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
                 .fetch_one(&state.pool)
                 .await
-                .unwrap_or_else(|_| chrono::Utc::now());
-            Json(CheckoutResponse {
-                checkout_session_id: session,
-                hold_expires_at: expiry.map(|e| e.to_rfc3339()).unwrap_or_default(),
-                server_now: server_now.to_rfc3339(),
-                request_id: id.0,
-            })
-            .into_response()
-        }
-        Err(e) => map(e, id),
-    }
+                .map_err(|_| err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
+            Ok((
+                StatusCode::OK,
+                serde_json::json!({
+                    "checkout_session_id": session,
+                    "hold_expires_at": expiry.to_rfc3339(),
+                    "server_now": server_now.to_rfc3339()
+                }),
+            ))
+        },
+    )
+    .await
 }
 
 #[utoipa::path(post, path = "/api/v1/checkout-sessions/{id}/payment-orders", responses((status = 200, body = PaymentOrderResponse)))]
@@ -332,31 +374,24 @@ fn ops_err(e: dr_persistence::order_ops::OrderOpsError, id: RequestId) -> Respon
     }
 }
 
-/// Reschedule (§9.7): the original allocation stays effective until the
-/// replacement commits inside one transaction.
+/// A direct customer reschedule is NOT an approved date change.
+/// BR-33/34 require an authorized team decision and a server-verified
+/// additional captured payment (or an authorized difference refund).
+/// Until that transactional workflow exists, keep the accepted dates,
+/// occupancy, visits and payment allocations untouched. Fail closed.
 #[utoipa::path(post, path = "/api/v1/order-items/{id}/reschedule", request_body = RescheduleRequest)]
 pub async fn reschedule_item(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Extension(id): Extension<RequestId>,
-    user: AuthUser,
-    Path(item): Path<Uuid>,
-    Json(body): Json<RescheduleRequest>,
+    _user: AuthUser,
+    Path(_item): Path<Uuid>,
+    Json(_body): Json<RescheduleRequest>,
 ) -> Response {
-    match dr_persistence::order_ops::reschedule_item(
-        &state.pool,
-        item,
-        user.0,
-        &body.rental_start,
-        &body.rental_end,
+    err(
+        "RESCHEDULE_REQUIRES_TEAM_APPROVAL_AND_SETTLED_PAYMENT",
+        StatusCode::CONFLICT,
+        id,
     )
-    .await
-    {
-        Ok(()) => ok(
-            serde_json::json!({"order_item_id":item,"rescheduled":true}),
-            id,
-        ),
-        Err(e) => ops_err(e, id),
-    }
 }
 
 /// Cancel one order item: releases all its resources and reserves a refund —
@@ -369,7 +404,22 @@ pub async fn cancel_item(
     headers: HeaderMap,
     Path(item): Path<Uuid>,
 ) -> Response {
-    idem::wrap(
+    let probe: idem::Probe = Box::new(move |p| {
+        Box::pin(async move {
+            let st: Option<String> =
+                sqlx::query_scalar("SELECT state FROM order_items WHERE id=$1")
+                    .bind(item)
+                    .fetch_optional(p)
+                    .await?;
+            Ok(match st.as_deref() {
+                Some("CANCELLED") => {
+                    Some(serde_json::json!({"order_item_id":item,"cancelled":true}))
+                }
+                _ => None,
+            })
+        })
+    });
+    idem::wrap_p(
         &state,
         user.0,
         &format!("order_item.cancel.{item}"),
@@ -385,6 +435,7 @@ pub async fn cancel_item(
                 Err(e) => Err(ops_err(e, id)),
             }
         },
+        Some(probe),
     )
     .await
 }

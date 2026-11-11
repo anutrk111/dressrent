@@ -28,6 +28,16 @@ pub fn key<'a>(headers: &'a HeaderMap) -> Key<'a> {
     }
 }
 
+/// Optional recovery probe: Some(receipt) is authoritative COMMITTED evidence.
+/// None means no conclusive committed receipt was found, NOT permission to retry.
+pub type Probe = Box<
+    dyn for<'a> FnOnce(
+            &'a sqlx::PgPool,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Option<Value>, sqlx::Error>> + Send + 'a>,
+        > + Send,
+>;
+
 /// Runs `run` under the key contract. `run` yields (status, JSON body without
 /// request_id — the wrapper injects it) or an error Response.
 pub async fn wrap<F, Fut>(
@@ -38,6 +48,43 @@ pub async fn wrap<F, Fut>(
     body: &Value,
     id: RequestId,
     run: F,
+) -> Response
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<(StatusCode, Value), Response>>,
+{
+    wrap_p(state, actor, operation, headers, body, id, run, None).await
+}
+
+/// An audit event written in the business transaction proves commit.
+/// Missing audit evidence does NOT prove rollback while work may be in-flight.
+pub fn audit_done(event: &'static str, aggregate: Uuid, receipt: Value) -> Probe {
+    Box::new(move |p| {
+        Box::pin(async move {
+            let done: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM audit_events WHERE event_type=$1 AND aggregate_id=$2)",
+            )
+            .bind(event)
+            .bind(aggregate)
+            .fetch_one(p)
+            .await?;
+            Ok(if done { Some(receipt) } else { None })
+        })
+    })
+}
+
+/// Same contract as `wrap`, plus a crash-recovery `probe` for stale PENDING
+/// records (effect committed but receipt never landed).
+#[allow(clippy::too_many_arguments)]
+pub async fn wrap_p<F, Fut>(
+    state: &AppState,
+    actor: Uuid,
+    operation: &str,
+    headers: &HeaderMap,
+    body: &Value,
+    id: RequestId,
+    run: F,
+    probe: Option<Probe>,
 ) -> Response
 where
     F: FnOnce() -> Fut,
@@ -67,7 +114,51 @@ where
             ApiError::response("IDEMPOTENCY_KEY_REUSED", StatusCode::CONFLICT, id)
         }
         Ok(Reserve::InProgress) => {
-            ApiError::response("IDEMPOTENCY_IN_PROGRESS", StatusCode::CONFLICT, id)
+            // A stale PENDING outcome is UNKNOWN. Never retry an effect unless
+            // a separate authoritative, transactional recovery proves safety.
+            let stale = matches!(
+                idempotency::pending_age_secs(&state.pool, actor, operation, key).await,
+                Ok(Some(age)) if age >= 30.0
+            );
+            if let (true, Some(p)) = (stale, probe) {
+                {
+                    match p(&state.pool).await {
+                        // COMMITTED — recover + persist the receipt, no re-run.
+                        Ok(Some(mut receipt)) => {
+                            if let Err(e) = idempotency::complete(
+                                &state.pool,
+                                actor,
+                                operation,
+                                key,
+                                &receipt,
+                                200,
+                            )
+                            .await
+                            {
+                                tracing::warn!(operation, error = %e, "receipt recovery failed");
+                                return ApiError::response(
+                                    "IDEMPOTENCY_UNKNOWN",
+                                    StatusCode::CONFLICT,
+                                    id,
+                                );
+                            }
+                            receipt.as_object_mut().map(|m| {
+                                m.insert("request_id".into(), Value::String(id.0.to_string()))
+                            });
+                            return (StatusCode::OK, Json(receipt)).into_response();
+                        }
+                        // No authoritative committed receipt. The original
+                        // worker may still be in-flight after 30 seconds;
+                        // neither age nor absent audit proves rollback.
+                        // Leave PENDING for explicit operator reconciliation.
+                        Ok(None) => {
+                            tracing::warn!(operation, "stale idempotency outcome remains unknown");
+                        }
+                        Err(_) => {}
+                    }
+                }
+            }
+            ApiError::response("IDEMPOTENCY_UNKNOWN", StatusCode::CONFLICT, id)
         }
         Ok(Reserve::Replay(v, status)) => {
             let mut v = v;
@@ -81,10 +172,10 @@ where
         }
         Ok(Reserve::Proceed) => match run().await {
             Ok((status, mut v)) => {
-                v.as_object_mut().map(|m| {
+                if let Some(m) = v.as_object_mut() {
                     m.remove("request_id");
-                });
-                let _ = idempotency::complete(
+                }
+                if let Err(e) = idempotency::complete(
                     &state.pool,
                     actor,
                     operation,
@@ -92,13 +183,25 @@ where
                     &v,
                     i32::from(status.as_u16()),
                 )
-                .await;
+                .await
+                {
+                    tracing::warn!(operation, error = %e, "idempotency receipt persistence failed");
+                    return ApiError::response(
+                        "IDEMPOTENCY_UNKNOWN",
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        id,
+                    );
+                }
                 v.as_object_mut()
                     .map(|m| m.insert("request_id".into(), Value::String(id.0.to_string())));
                 (status, Json(v)).into_response()
             }
             Err(r) => {
-                let _ = idempotency::release(&state.pool, actor, operation, key).await;
+                // An error response does not prove the business transaction rolled back.
+                tracing::warn!(
+                    operation,
+                    "idempotency effect error; reservation retained for reconciliation"
+                );
                 r
             }
         },
