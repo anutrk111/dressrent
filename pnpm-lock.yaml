@@ -18,7 +18,7 @@ importers:
         specifier: 8.46.3
         version: 8.46.3(eslint@9.39.1(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@5.9.3)
 
-  apps/admin:
+  frontend/apps/admin:
     dependencies:
       '@dressrent/api-client':
         specifier: workspace:*
@@ -70,7 +70,7 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  apps/mobile:
+  frontend/apps/mobile:
     dependencies:
       '@dressrent/api-client':
         specifier: workspace:*
@@ -137,7 +137,32 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  apps/web:
+  frontend/apps/outfix:
+    dependencies:
+      next:
+        specifier: 16.0.10
+        version: 16.0.10(@babel/core@7.29.13(supports-color@10.2.2))(babel-plugin-react-compiler@1.0.0)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
+      react:
+        specifier: 19.1.0
+        version: 19.1.0
+      react-dom:
+        specifier: 19.1.0
+        version: 19.1.0(react@19.1.0)
+    devDependencies:
+      '@types/node':
+        specifier: 24.10.1
+        version: 24.10.1
+      '@types/react':
+        specifier: 19.1.16
+        version: 19.1.16
+      '@types/react-dom':
+        specifier: 19.1.9
+        version: 19.1.9(@types/react@19.1.16)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  frontend/apps/web:
     dependencies:
       '@dressrent/api-client':
         specifier: workspace:*
@@ -186,7 +211,7 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  packages/api-client:
+  frontend/packages/api-client:
     devDependencies:
       openapi-typescript:
         specifier: 7.10.1
@@ -195,13 +220,13 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  packages/design-tokens:
+  frontend/packages/design-tokens:
     devDependencies:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
 
-  packages/ui:
+  frontend/packages/ui:
     dependencies:
       '@dressrent/design-tokens':
         specifier: workspace:*
