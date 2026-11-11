@@ -1610,7 +1610,7 @@ pub struct AdminUserRow {
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Security module: staff users — admin_pin_hash/password_hash never leave the DB.
+/// Security module: staff users — password_hash never leaves the DB.
 /// Bindings ride along in one lateral aggregate to avoid an N+1 in the UI.
 pub async fn list_admin_users(pool: &PgPool) -> Result<Vec<AdminUserRow>, AdminError> {
     let rows = sqlx::query(

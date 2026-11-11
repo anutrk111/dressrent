@@ -61,45 +61,27 @@ async fn login(app: &axum::Router, mobile: &str) -> String {
 }
 
 async fn admin(pool: &PgPool, app: &axum::Router, mobile: &str) -> String {
-    let pin = dr_persistence::crypto::hmac_sha256(
-        b"test-signing-key-32-bytes-padded!!",
-        b"admin-pin:4321",
-    );
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO users (mobile,is_admin,admin_pin_hash) VALUES ($1,true,$2) RETURNING id",
-    )
-    .bind(mobile)
-    .bind(&pin[..])
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let id: Uuid =
+        sqlx::query_scalar("INSERT INTO users (mobile,is_admin) VALUES ($1,true) RETURNING id")
+            .bind(mobile)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     sqlx::query("INSERT INTO role_bindings (user_id,role_key) VALUES ($1,'ADMIN')")
         .bind(id)
         .execute(pool)
         .await
         .unwrap();
-    let (_, ch) = call(
-        app,
-        "POST",
-        "/api/v1/auth/otp/request",
-        None,
-        &json!({"mobile": mobile}).to_string(),
-    )
-    .await;
-    let (_, body) = call(
-        app,
-        "POST",
-        "/api/v1/auth/otp/verify",
-        None,
-        &json!({"challenge_id": ch["challenge_id"], "code": "123456"}).to_string(),
-    )
-    .await;
+    let login = format!("t.{}", &mobile[3..]);
+    dr_persistence::identity::set_credentials(pool, id, &login, "Correct-Horse-9")
+        .await
+        .unwrap();
     let (_, t) = call(
         app,
         "POST",
-        "/api/v1/auth/admin-factor",
+        "/api/v1/auth/password-login",
         None,
-        &json!({"factor_token": body["factor_token"], "pin": "4321"}).to_string(),
+        &json!({"login_id": login, "password": "Correct-Horse-9"}).to_string(),
     )
     .await;
     t["access_token"].as_str().unwrap().to_owned()

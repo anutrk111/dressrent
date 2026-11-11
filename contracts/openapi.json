@@ -2102,46 +2102,6 @@
         "responses": {}
       }
     },
-    "/api/v1/auth/admin-factor": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "operationId": "admin_factor",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminFactorRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TokenResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/auth/logout": {
       "post": {
         "tags": [
@@ -3455,21 +3415,6 @@
   },
   "components": {
     "schemas": {
-      "AdminFactorRequest": {
-        "type": "object",
-        "required": [
-          "factor_token",
-          "pin"
-        ],
-        "properties": {
-          "factor_token": {
-            "type": "string"
-          },
-          "pin": {
-            "type": "string"
-          }
-        }
-      },
       "AdminUserBinding": {
         "type": "object",
         "required": [
@@ -7260,7 +7205,6 @@
           "access_token",
           "refresh_token",
           "user_id",
-          "admin_factor_required",
           "password_change_required",
           "request_id"
         ],
@@ -7268,16 +7212,7 @@
           "access_token": {
             "type": "string"
           },
-          "admin_factor_required": {
-            "type": "boolean"
-          },
           "change_token": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "factor_token": {
             "type": [
               "string",
               "null"

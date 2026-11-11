@@ -369,59 +369,40 @@ pub async fn deliver_webhook(
 
 /// Admin user with the ADMIN role and a completed second factor.
 pub async fn admin_token(pool: &PgPool, app: &axum::Router, mobile: &str) -> String {
-    async fn call(app: &axum::Router, uri: &str, body: serde_json::Value) -> serde_json::Value {
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(uri)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
+    let id: Uuid =
+        sqlx::query_scalar("INSERT INTO users (mobile,is_admin) VALUES ($1,true) RETURNING id")
+            .bind(mobile)
+            .fetch_one(pool)
             .await
             .unwrap();
-        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
-            .await
-            .unwrap();
-        serde_json::from_slice(&bytes).unwrap_or_default()
-    }
-    let pin = dr_persistence::crypto::hmac_sha256(
-        b"test-signing-key-32-bytes-padded!!",
-        b"admin-pin:4321",
-    );
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO users (mobile,is_admin,admin_pin_hash) VALUES ($1,true,$2) RETURNING id",
-    )
-    .bind(mobile)
-    .bind(&pin[..])
-    .fetch_one(pool)
-    .await
-    .unwrap();
     sqlx::query("INSERT INTO role_bindings (user_id,role_key) VALUES ($1,'ADMIN')")
         .bind(id)
         .execute(pool)
         .await
         .unwrap();
-    let ch = call(
-        app,
-        "/api/v1/auth/otp/request",
-        serde_json::json!({"mobile": mobile}),
-    )
-    .await;
-    let v = call(
-        app,
-        "/api/v1/auth/otp/verify",
-        serde_json::json!({"challenge_id": ch["challenge_id"], "code": "123456"}),
-    )
-    .await;
-    let t = call(
-        app,
-        "/api/v1/auth/admin-factor",
-        serde_json::json!({"factor_token": v["factor_token"], "pin": "4321"}),
-    )
-    .await;
+    let login = format!("t.{}", &mobile[3..]);
+    dr_persistence::identity::set_credentials(pool, id, &login, "Correct-Horse-9")
+        .await
+        .unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/password-login")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({"login_id": login, "password": "Correct-Horse-9"})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let t: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
     t["access_token"].as_str().unwrap().to_owned()
 }
 

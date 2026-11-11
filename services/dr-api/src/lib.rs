@@ -183,7 +183,6 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(ready))
         .route("/api/v1/auth/otp/request", post(auth::otp_request))
         .route("/api/v1/auth/otp/verify", post(auth::otp_verify))
-        .route("/api/v1/auth/admin-factor", post(auth::admin_factor))
         .route("/api/v1/auth/password-login", post(auth::password_login))
         .route("/api/v1/auth/password-change", post(auth::password_change))
         .route("/api/v1/auth/refresh", post(auth::refresh))
@@ -436,7 +435,10 @@ pub fn router(state: AppState) -> Router {
             get(admin::designs_list).post(admin::create_design),
         )
         .route("/api/v1/admin/designs/{id}", patch(admin::update_design))
-        .route("/api/v1/admin/variants", get(admin::variants_list).post(admin::create_variant))
+        .route(
+            "/api/v1/admin/variants",
+            get(admin::variants_list).post(admin::create_variant),
+        )
         .route(
             "/api/v1/admin/users",
             get(admin::admin_users_list).post(admin_users::create_user),
@@ -555,7 +557,6 @@ async fn echo(
         ready,
         auth::otp_request,
         auth::otp_verify,
-        auth::admin_factor,
         auth::password_login,
         auth::password_change,
         auth::change_my_password,
@@ -681,7 +682,6 @@ async fn echo(
         auth::OtpRequest,
         auth::OtpVerify,
         auth::RefreshRequest,
-        auth::AdminFactorRequest,
         auth::PasswordLoginRequest,
         auth::PasswordChangeRequest,
         auth::MyPasswordRequest,

@@ -105,7 +105,6 @@ export async function sessionLogin(
   deps: BffDeps,
   credentials:
     | { challenge_id: string; code: string }
-    | { factor_token: string; pin: string }
     | { login_id: string; password: string }
     | { change_token: string; new_password: string },
 ): Promise<SessionOutcome> {
@@ -114,9 +113,7 @@ export async function sessionLogin(
       ? ['/api/v1/auth/otp/verify', { challenge_id: credentials.challenge_id, code: credentials.code }]
       : 'login_id' in credentials
         ? ['/api/v1/auth/password-login', { login_id: credentials.login_id, password: credentials.password }]
-        : 'change_token' in credentials
-          ? ['/api/v1/auth/password-change', { change_token: credentials.change_token, new_password: credentials.new_password }]
-          : ['/api/v1/auth/admin-factor', { factor_token: credentials.factor_token, pin: credentials.pin }];
+        : ['/api/v1/auth/password-change', { change_token: credentials.change_token, new_password: credentials.new_password }];
   const upstream = await call(deps, path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -130,19 +127,9 @@ export async function sessionLogin(
   const tokens = value as {
     access_token?: string;
     refresh_token?: string;
-    admin_factor_required?: boolean;
-    factor_token?: string;
     password_change_required?: boolean;
     change_token?: string;
   };
-  // Second-factor step required: relay the factor challenge (not a session).
-  if (tokens.admin_factor_required === true && typeof tokens.factor_token === 'string') {
-    return {
-      status: 200,
-      body: { ok: true, admin_factor_required: true, factor_token: tokens.factor_token },
-      cookies: [],
-    };
-  }
   // Forced first-login change: relay the one-shot change token, set no cookies.
   if (tokens.password_change_required === true && typeof tokens.change_token === 'string') {
     return {

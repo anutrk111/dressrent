@@ -32,9 +32,6 @@ export function requestOtp(baseUrl: string, mobile: string) {
 export function verifyOtp(baseUrl: string, challengeId: string, code: string) {
   return post<TokenResponse>(baseUrl, '/api/v1/auth/otp/verify', { challenge_id: challengeId, code });
 }
-export function adminFactor(baseUrl: string, factorToken: string, pin: string) {
-  return post<TokenResponse>(baseUrl, '/api/v1/auth/admin-factor', { factor_token: factorToken, pin });
-}
 export function refreshSession(baseUrl: string, refreshToken: string) {
   return post<TokenResponse>(baseUrl, '/api/v1/auth/refresh', { refresh_token: refreshToken });
 }

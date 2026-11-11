@@ -1013,22 +1013,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/admin-factor": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["admin_factor"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -2006,10 +1990,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        AdminFactorRequest: {
-            factor_token: string;
-            pin: string;
-        };
         AdminUserBinding: {
             /** Format: uuid */
             city_id?: string | null;
@@ -3137,9 +3117,7 @@ export interface components {
         };
         TokenResponse: {
             access_token: string;
-            admin_factor_required: boolean;
             change_token?: string | null;
-            factor_token?: string | null;
             password_change_required: boolean;
             refresh_token: string;
             /** Format: uuid */
@@ -4880,37 +4858,6 @@ export interface operations {
         };
         requestBody?: never;
         responses: never;
-    };
-    admin_factor: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminFactorRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenResponse"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
     };
     logout: {
         parameters: {

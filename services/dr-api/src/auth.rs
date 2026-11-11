@@ -30,11 +30,6 @@ pub struct PasswordLoginRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
-pub struct AdminFactorRequest {
-    pub factor_token: String,
-    pub pin: String,
-}
-#[derive(Deserialize, ToSchema)]
 pub struct PasswordChangeRequest {
     pub change_token: String,
     pub new_password: String,
@@ -55,8 +50,6 @@ pub struct TokenResponse {
     pub access_token: String,
     pub refresh_token: String,
     pub user_id: Uuid,
-    pub admin_factor_required: bool,
-    pub factor_token: Option<String>,
     pub password_change_required: bool,
     pub change_token: Option<String>,
     pub request_id: Uuid,
@@ -83,8 +76,6 @@ async fn issue_tokens(state: &AppState, user: Uuid, id: RequestId) -> Result<Res
         access_token: token::sign_access(&state.signing_key, user),
         refresh_token: session.refresh_token,
         user_id: user,
-        admin_factor_required: false,
-        factor_token: None,
         password_change_required: false,
         change_token: None,
         request_id: id.0,
@@ -162,76 +153,9 @@ pub async fn otp_verify(
         Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     };
     if is_admin {
-        // Stronger admin login: OTP first factor, provisioned PIN second factor.
-        return Json(TokenResponse {
-            access_token: String::new(),
-            refresh_token: String::new(),
-            user_id,
-            admin_factor_required: true,
-            factor_token: Some(token::sign_factor(
-                &state.signing_key,
-                user_id,
-                body.challenge_id,
-            )),
-            password_change_required: false,
-            change_token: None,
-            request_id: id.0,
-        })
-        .into_response();
-    }
-    match issue_tokens(&state, user_id, id).await {
-        Ok(r) => r,
-        Err(r) => r,
-    }
-}
-
-#[utoipa::path(post, path = "/api/v1/auth/admin-factor", request_body = AdminFactorRequest,
-    responses((status = 200, body = TokenResponse), (status = 401, body = ApiError)))]
-pub async fn admin_factor(
-    State(state): State<AppState>,
-    Extension(id): Extension<RequestId>,
-    Json(body): Json<AdminFactorRequest>,
-) -> Response {
-    let Some((user_id, challenge)) = token::verify_factor(&state.signing_key, &body.factor_token)
-    else {
-        return err("FACTOR_INVALID", StatusCode::UNAUTHORIZED, id);
-    };
-    match identity::admin_factor_begin_attempt(&state.pool, user_id, challenge).await {
-        Ok(identity::FactorGate::Proceed) => {}
-        Ok(identity::FactorGate::Locked) => {
-            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'auth.admin_factor_locked',$2,'{}')")
-                .bind(user_id)
-                .bind(challenge)
-                .execute(&state.pool)
-                .await;
-            return err("FACTOR_LOCKED", StatusCode::TOO_MANY_REQUESTS, id);
-        }
-        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
-    }
-    let stored: Option<Vec<u8>> = match sqlx::query_scalar(
-        "SELECT admin_pin_hash FROM users WHERE id=$1 AND is_admin AND status='ACTIVE'",
-    )
-    .bind(user_id)
-    .fetch_optional(&state.pool)
-    .await
-    {
-        Ok(v) => v.flatten(),
-        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
-    };
-    let Some(hash) = stored else {
-        return err("ADMIN_NOT_PROVISIONED", StatusCode::FORBIDDEN, id);
-    };
-    if !dr_persistence::crypto::ct_eq(
-        &hash,
-        &identity::admin_pin_hash(&state.signing_key, &body.pin).await,
-    ) {
-        return err("FACTOR_INVALID", StatusCode::UNAUTHORIZED, id);
-    }
-    // One session per factor challenge: concurrent/replayed correct PINs lose.
-    match identity::admin_factor_consume(&state.pool, challenge).await {
-        Ok(true) => {}
-        Ok(false) => return err("FACTOR_INVALID", StatusCode::UNAUTHORIZED, id),
-        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+        // Staff/admin accounts authenticate with login ID + password only;
+        // OTP verify must not mint a session for them.
+        return err("PASSWORD_LOGIN_REQUIRED", StatusCode::FORBIDDEN, id);
     }
     match issue_tokens(&state, user_id, id).await {
         Ok(r) => r,
@@ -251,8 +175,6 @@ pub async fn refresh(
             access_token: token::sign_access(&state.signing_key, session.user_id),
             refresh_token: session.refresh_token,
             user_id: session.user_id,
-            admin_factor_required: false,
-            factor_token: None,
             password_change_required: false,
             change_token: None,
             request_id: id.0,
@@ -339,8 +261,6 @@ pub async fn password_login(
             access_token: String::new(),
             refresh_token: String::new(),
             user_id: user,
-            admin_factor_required: false,
-            factor_token: None,
             password_change_required: true,
             change_token: Some(token::sign_pw_change(&state.signing_key, user, pwv)),
             request_id: id.0,

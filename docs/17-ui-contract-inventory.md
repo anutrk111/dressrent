@@ -46,7 +46,6 @@ Auth column legend — **pub** = no auth; **auth** = `AuthUser`; **scope(X)** = 
 | --- | --- | --- | --- | --- |
 | 1 | POST /api/v1/auth/otp/request | auth::otp_request | pub | natural (challenge row/rate limits) |
 | 2 | POST /api/v1/auth/otp/verify | auth::otp_verify | pub | natural (single atomic consume) |
-| 3 | POST /api/v1/auth/admin-factor | auth::admin_factor | pub | natural |
 | 4 | POST /api/v1/auth/refresh | auth::refresh | pub (refresh token) | natural (rotation+family revoke) |
 | 5 | POST /api/v1/auth/logout | auth::logout | pub | natural |
 | 6 | GET /api/v1/me | auth::me | auth | read |
@@ -113,7 +112,7 @@ Auth column legend — **pub** = no auth; **auth** = `AuthUser`; **scope(X)** = 
 
 ### 2.1 Verified authorization facts (R3-C03 evidence)
 
-- `has_permission` (`dr-persistence/src/access.rs`): `role_bindings` × `role_permissions`, with `(rb.city_id IS NULL OR =city)` and `(rb.boutique_id IS NULL OR =boutique)` — NULL scope = global grant. **`is_admin` is NOT consulted** — it only gates the admin-factor flow and is a UI signal. There is no built-in super-admin bypass; a Super Admin needs explicit global role_bindings for every permission used. New admin list endpoints must therefore (a) call `require_permission` and (b) scope queries in SQL by the binding's city/boutique — current `require_permission` takes city/boutique params but callers pass None, so city-scoped grants currently behave as global for those permissions. **Marked as conflict C-2 in §9.**
+- `has_permission` (`dr-persistence/src/access.rs`): `role_bindings` × `role_permissions`, with `(rb.city_id IS NULL OR =city)` and `(rb.boutique_id IS NULL OR =boutique)` — NULL scope = global grant. **`is_admin` is NOT consulted** — it is a UI signal (staff gate moved to password login). There is no built-in super-admin bypass; a Super Admin needs explicit global role_bindings for every permission used. New admin list endpoints must therefore (a) call `require_permission` and (b) scope queries in SQL by the binding's city/boutique — current `require_permission` takes city/boutique params but callers pass None, so city-scoped grants currently behave as global for those permissions. **Marked as conflict C-2 in §9.**
 - Ownership patterns: `orders.user_id`, `media_assets.owner`, `partner_profiles.owner_user_id`, `boutique_memberships.scopes` (+`is_boutique_owner`), `staff_tasks.assigned_to`, agreement access via partner/boutique membership SQL.
 - Self-service reads (`me/orders`, `me/staff-tasks`, `me/partner`) are already row-scoped in SQL.
 - `get_catalog` is **public** (no auth) — verify intended exposure vs `docs/06` before admin reuse.
@@ -283,7 +282,7 @@ Customer: `GET /me/notifications`, customer-visible per-item settlement/deductio
 ### C1 — Permission contract
 
 - `AuthUser` → `require_permission(user, permission, city, boutique)` → `has_permission` (role_bindings×role_permissions; NULL scope = global).
-- `is_admin` = admin-factor gate + UI signal only; **never** treated as authorization. Super Admin = explicit global role_bindings (provisioned, audited); no code bypass — any proposed bypass is a security design change needing approval + tests (R3-C03).
+- `is_admin` = UI signal only; **never** treated as authorization. Super Admin = explicit global role_bindings (provisioned, audited); no code bypass — any proposed bypass is a security design change needing approval + tests (R3-C03).
 - Every new list endpoint: `require_permission` + SQL-level scope filtering (city/boutique bound to the binding). Ownership (order.user_id, media.owner, partner owner_user_id, boutique membership scopes, task assigned_to) is checked per resource, never inferred.
 - Denied semantics: 401 unauthenticated, 403 authenticated-but-denied, 404 for non-existent-or-ownership-hidden resources (existing handlers use 404 for owner-mismatch on media/orders to avoid enumeration — keep consistent).
 - Negative tests mandatory per endpoint: no auth, wrong scope, cross-city, cross-boutique, unassigned staff, revoked member (AT-48 pattern).

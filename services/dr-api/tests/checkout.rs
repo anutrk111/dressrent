@@ -499,38 +499,16 @@ async fn p4_refund_cap(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let pin_hash = dr_persistence::crypto::hmac_sha256(
-        b"test-signing-key-32-bytes-padded!!",
-        b"admin-pin:4321",
-    );
-    sqlx::query("UPDATE users SET admin_pin_hash=$1 WHERE id=$2")
-        .bind(&pin_hash[..])
-        .bind(staff)
-        .execute(&pool)
+    let login = "t.9960000099".to_string();
+    dr_persistence::identity::set_credentials(&pool, staff, &login, "Correct-Horse-9")
         .await
         .unwrap();
-    let (_, ch) = call(
-        &app,
-        "POST",
-        "/api/v1/auth/otp/request",
-        None,
-        &json!({"mobile": "+919960000099"}).to_string(),
-    )
-    .await;
-    let (_, body) = call(
-        &app,
-        "POST",
-        "/api/v1/auth/otp/verify",
-        None,
-        &json!({"challenge_id": ch["challenge_id"], "code": "123456"}).to_string(),
-    )
-    .await;
     let (_, t) = call(
         &app,
         "POST",
-        "/api/v1/auth/admin-factor",
+        "/api/v1/auth/password-login",
         None,
-        &json!({"factor_token": body["factor_token"], "pin": "4321"}).to_string(),
+        &json!({"login_id": login, "password": "Correct-Horse-9"}).to_string(),
     )
     .await;
     let staff_token = t["access_token"].as_str().unwrap().to_owned();
