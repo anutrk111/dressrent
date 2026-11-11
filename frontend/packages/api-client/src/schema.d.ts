@@ -2234,6 +2234,7 @@ export interface components {
         GrantRoleRequest: {
             /** Format: uuid */
             city_id?: string | null;
+            /** @description Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values. */
             reason?: string | null;
             role_key: string;
         };
@@ -2910,6 +2911,7 @@ export interface components {
             rental_start: string;
         };
         RevokeBindingRequest: {
+            /** @description Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values. */
             reason?: string | null;
         };
         RoleBindingRow: {

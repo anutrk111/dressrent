@@ -47,12 +47,16 @@ pub struct SuspendRequest {
 }
 #[derive(Deserialize, ToSchema)]
 pub struct RevokeBindingRequest {
+    /// Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values.
+    #[schema(max_length = 500)]
     pub reason: Option<String>,
 }
 #[derive(Deserialize, ToSchema)]
 pub struct GrantRoleRequest {
     pub role_key: String,
     pub city_id: Option<Uuid>,
+    /// Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values.
+    #[schema(max_length = 500)]
     pub reason: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
@@ -67,11 +71,22 @@ pub struct BindingResponse {
     pub request_id: Uuid,
 }
 
-const MAX_REASON_LEN: usize = 500;
+/// Audit-reason limit, counted in Unicode scalar values (`chars().count()`),
+/// not bytes — so multi-byte characters count once each.
+const MAX_REASON_CHARS: usize = 500;
 
-fn check_reason(reason: Option<&str>, id: RequestId) -> Option<Response> {
+/// Trim a caller-supplied reason; empty-after-trim becomes `None`.
+fn normalize_reason(reason: Option<&str>) -> Option<String> {
     reason
-        .is_some_and(|r| r.len() > MAX_REASON_LEN)
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .map(String::from)
+}
+
+fn check_reason_len(reason: &Option<String>, id: RequestId) -> Option<Response> {
+    reason
+        .as_ref()
+        .is_some_and(|r| r.chars().count() > MAX_REASON_CHARS)
         .then(|| err("REASON_TOO_LONG", StatusCode::UNPROCESSABLE_ENTITY, id))
 }
 
@@ -290,13 +305,17 @@ pub async fn grant_role(
     if let Err(r) = gate(&state, user, id).await {
         return r;
     }
+    let reason = normalize_reason(body.reason.as_deref());
+    if let Some(r) = check_reason_len(&reason, id) {
+        return r;
+    }
     match user_admin::grant_role(
         &state.pool,
         user.0,
         target,
         &body.role_key,
         body.city_id,
-        body.reason.as_deref(),
+        reason.as_deref(),
     )
     .await
     {
@@ -321,8 +340,8 @@ pub async fn revoke_binding(
     Path(binding_id): Path<Uuid>,
     body: Option<Json<RevokeBindingRequest>>,
 ) -> Response {
-    let reason = body.and_then(|b| b.0.reason);
-    if let Some(r) = check_reason(reason.as_deref(), id) {
+    let reason = normalize_reason(body.and_then(|b| b.0.reason).as_deref());
+    if let Some(r) = check_reason_len(&reason, id) {
         return r;
     }
     if let Err(r) = gate(&state, user, id).await {
@@ -331,5 +350,40 @@ pub async fn revoke_binding(
     match user_admin::revoke_binding(&state.pool, user.0, binding_id, reason.as_deref()).await {
         Ok(()) => Json(json!({"ok":true,"request_id":id.0})).into_response(),
         Err(e) => map(e, id),
+    }
+}
+
+#[cfg(test)]
+mod reason_tests {
+    use super::*;
+
+    #[test]
+    fn empty_and_whitespace_normalize_to_none() {
+        assert_eq!(normalize_reason(None), None);
+        assert_eq!(normalize_reason(Some("")), None);
+        assert_eq!(normalize_reason(Some("   \t\n  ")), None);
+    }
+
+    #[test]
+    fn trims_and_keeps_reason() {
+        assert_eq!(
+            normalize_reason(Some("  staffing coverage  ")),
+            Some("staffing coverage".to_string())
+        );
+    }
+
+    #[test]
+    fn limit_counts_unicode_scalars() {
+        // 500 ASCII chars accepted
+        let exact = "x".repeat(500);
+        assert!(check_reason_len(&Some(exact), RequestId(Uuid::nil())).is_none());
+        // 501 rejected
+        let over = "x".repeat(501);
+        assert!(check_reason_len(&Some(over), RequestId(Uuid::nil())).is_some());
+        // 500 multi-byte chars still accepted — counted as chars, not bytes
+        let unicode = "é".repeat(500);
+        assert!(check_reason_len(&Some(unicode), RequestId(Uuid::nil())).is_none());
+        let unicode_over = "é".repeat(501);
+        assert!(check_reason_len(&Some(unicode_over), RequestId(Uuid::nil())).is_some());
     }
 }

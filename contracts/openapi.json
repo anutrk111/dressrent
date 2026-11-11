@@ -4301,7 +4301,9 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values.",
+            "maxLength": 500
           },
           "role_key": {
             "type": "string"
@@ -6525,7 +6527,9 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values.",
+            "maxLength": 500
           }
         }
       },
