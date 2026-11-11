@@ -1,5 +1,5 @@
 use crate::error::{ApiError, ApiResult};
-use crate::models::{BookingRow, CreateOrder, DepositRow, OrderDetail, OrderRow};
+use crate::models::{BookingRow, CreateOrder, DepositRow, OrderRow};
 use axum::{
     extract::{Path, Query, State},
     Json,
@@ -10,26 +10,6 @@ use sha2::Digest;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-fn order_from_row(r: &sqlx::postgres::PgRow, name: &str, phone: &str, address: &str, city: &str) -> OrderRow {
-    OrderRow {
-        id: r.get("id"),
-        order_number: r.get("order_number"),
-        customer_name: Some(name.to_string()),
-        phone: Some(phone.to_string()),
-        subtotal_rental_paise: r.get("subtotal_rental_paise"),
-        security_deposit_total_paise: r.get("security_deposit_total_paise"),
-        discount_paise: r.get("discount_paise"),
-        delivery_fee_paise: r.get("delivery_fee_paise"),
-        grand_total_paise: r.get("grand_total_paise"),
-        payment_method: r.get("payment_method"),
-        payment_status: r.get("payment_status"),
-        order_status: r.get("order_status"),
-        address: Some(address.to_string()),
-        city: Some(city.to_string()),
-        created_at: r.get("created_at"),
-    }
-}
-
 pub async fn create_order(
     State(pool): State<PgPool>,
     Json(body): Json<CreateOrder>,
@@ -39,13 +19,17 @@ pub async fn create_order(
         return Err(ApiError::bad_request("order must contain 1-10 items"));
     }
     if body.customer_name.trim().is_empty() || body.phone.trim().len() < 8 {
-        return Err(ApiError::bad_request("customer name and phone are required"));
+        return Err(ApiError::bad_request(
+            "customer name and phone are required",
+        ));
     }
     if ![4, 8].contains(&body.rental_days) {
         return Err(ApiError::bad_request("rental_days must be 4 or 8"));
     }
     if body.event_date < Utc::now().date_naive() + Duration::days(2) {
-        return Err(ApiError::bad_request("event date must be at least 2 days ahead"));
+        return Err(ApiError::bad_request(
+            "event date must be at least 2 days ahead",
+        ));
     }
     let phone = body.phone.trim().to_string();
     // rate limit: max 5 orders per phone per hour
@@ -57,7 +41,9 @@ pub async fn create_order(
     .fetch_one(&pool)
     .await?;
     if recent >= 5 {
-        return Err(ApiError::conflict("too many orders from this phone — try again later"));
+        return Err(ApiError::conflict(
+            "too many orders from this phone — try again later",
+        ));
     }
     let email = body
         .email
@@ -94,6 +80,7 @@ pub async fn create_order(
     let mut tx = pool.begin().await?;
 
     // Validate outfits + pick inventory units
+    #[allow(dead_code)]
     struct Line {
         outfit_id: Uuid,
         name: String,
@@ -133,7 +120,10 @@ pub async fn create_order(
         .fetch_optional(&mut *tx)
         .await?;
         let unit_id = unit_id.ok_or_else(|| {
-            ApiError::conflict(format!("size {} is not available for this outfit", item.size))
+            ApiError::conflict(format!(
+                "size {} is not available for this outfit",
+                item.size
+            ))
         })?;
         subtotal += price;
         deposit_total += dep;
@@ -150,35 +140,43 @@ pub async fn create_order(
     // coupon validation (optional) — subtotal now known
     let mut discount_paise = 0i64;
     let mut coupon_code_used: Option<String> = None;
-    if let Some(raw) = body.coupon_code.as_deref().map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty()) {
+    if let Some(raw) = body
+        .coupon_code
+        .as_deref()
+        .map(|c| c.trim().to_uppercase())
+        .filter(|c| !c.is_empty())
+    {
         let row = sqlx::query(
             "SELECT id,discount_type,discount_value,min_order_paise,max_discount_paise,current_uses_count,total_usage_limit,is_active,valid_from,valid_until
              FROM coupons WHERE code=$1 FOR UPDATE",
         ).bind(&raw).fetch_optional(&mut *tx).await?
          .ok_or_else(|| ApiError::bad_request("invalid coupon code"))?;
         let today = Utc::now().date_naive();
-        if !row.get::<bool,_>("is_active")
-            || today < row.get::<NaiveDate,_>("valid_from")
-            || today > row.get::<NaiveDate,_>("valid_until")
-            || row.get::<i32,_>("current_uses_count") >= row.get::<i32,_>("total_usage_limit") {
+        if !row.get::<bool, _>("is_active")
+            || today < row.get::<NaiveDate, _>("valid_from")
+            || today > row.get::<NaiveDate, _>("valid_until")
+            || row.get::<i32, _>("current_uses_count") >= row.get::<i32, _>("total_usage_limit")
+        {
             return Err(ApiError::bad_request("coupon is not valid"));
         }
-        if subtotal < row.get::<i64,_>("min_order_paise") {
+        if subtotal < row.get::<i64, _>("min_order_paise") {
             return Err(ApiError::bad_request("order below coupon minimum"));
         }
-        discount_paise = match row.get::<String,_>("discount_type").as_str() {
-            "PERCENTAGE" => subtotal * i64::from(row.get::<i32,_>("discount_value")) / 100,
-            "FLAT_AMOUNT" => i64::from(row.get::<i32,_>("discount_value")),
+        discount_paise = match row.get::<String, _>("discount_type").as_str() {
+            "PERCENTAGE" => subtotal * i64::from(row.get::<i32, _>("discount_value")) / 100,
+            "FLAT_AMOUNT" => i64::from(row.get::<i32, _>("discount_value")),
             "WAIVE_DEPOSIT" => 0,
             _ => 0,
         };
-        if let Some(cap) = row.get::<Option<i64>,_>("max_discount_paise") {
+        if let Some(cap) = row.get::<Option<i64>, _>("max_discount_paise") {
             discount_paise = discount_paise.min(cap);
         }
         discount_paise = discount_paise.min(subtotal);
         coupon_code_used = Some(raw);
         sqlx::query("UPDATE coupons SET current_uses_count=current_uses_count+1 WHERE id=$1")
-            .bind(row.get::<Uuid,_>("id")).execute(&mut *tx).await?;
+            .bind(row.get::<Uuid, _>("id"))
+            .execute(&mut *tx)
+            .await?;
     }
 
     let order_number = format!(
@@ -384,14 +382,23 @@ pub async fn order_lookup(
         return Err(ApiError::bad_request("order number and phone are required"));
     }
     // rate limit: 10 lookups per phone per hour
-    static LOOKUP_ATTEMPTS: std::sync::OnceLock<tokio::sync::Mutex<std::collections::HashMap<String,(u32,std::time::Instant)>>> = std::sync::OnceLock::new();
-    let attempts = LOOKUP_ATTEMPTS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
+    static LOOKUP_ATTEMPTS: std::sync::OnceLock<
+        tokio::sync::Mutex<std::collections::HashMap<String, (u32, std::time::Instant)>>,
+    > = std::sync::OnceLock::new();
+    let attempts =
+        LOOKUP_ATTEMPTS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
     {
         let mut m = attempts.lock().await;
-        let e = m.entry(phone.to_string()).or_insert((0, std::time::Instant::now()));
-        if e.1.elapsed().as_secs() > 3600 { *e = (0, std::time::Instant::now()); }
+        let e = m
+            .entry(phone.to_string())
+            .or_insert((0, std::time::Instant::now()));
+        if e.1.elapsed().as_secs() > 3600 {
+            *e = (0, std::time::Instant::now());
+        }
         e.0 += 1;
-        if e.0 > 10 { return Err(ApiError::conflict("too many lookups — try again later")); }
+        if e.0 > 10 {
+            return Err(ApiError::conflict("too many lookups — try again later"));
+        }
     }
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT o.id FROM orders o JOIN users u ON u.id=o.customer_id
@@ -409,7 +416,10 @@ pub async fn order_lookup(
             let mut tx = pool.begin().await?;
             let access_token = format!("outfix_ot_{}", uuid::Uuid::new_v4().simple());
             sqlx::query("UPDATE orders SET access_token_hash=$2 WHERE id=$1")
-                .bind(id).bind(token_hash(&access_token)).execute(&mut *tx).await?;
+                .bind(id)
+                .bind(token_hash(&access_token))
+                .execute(&mut *tx)
+                .await?;
             tx.commit().await?;
             Ok(Json(json!({"order_id": id, "access_token": access_token})))
         }
@@ -428,11 +438,17 @@ pub async fn cancel_own_order(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
-    if token.is_empty() { return Err(ApiError::not_found()); }
+    if token.is_empty() {
+        return Err(ApiError::not_found());
+    }
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
         "SELECT o.order_status,o.access_token_hash FROM orders o WHERE o.id=$1 FOR UPDATE",
-    ).bind(id).fetch_optional(&mut *tx).await?.ok_or_else(ApiError::not_found)?;
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
     let stored: Option<String> = row.get("access_token_hash");
     match stored {
         Some(h) if h == token_hash(&token) => {}
@@ -440,10 +456,18 @@ pub async fn cancel_own_order(
     }
     let status: String = row.get("order_status");
     if status != "CONFIRMED" {
-        return Err(ApiError::conflict(format!("cannot cancel order in {status} state")));
+        return Err(ApiError::conflict(format!(
+            "cannot cancel order in {status} state"
+        )));
     }
-    sqlx::query("UPDATE orders SET order_status='CANCELLED' WHERE id=$1").bind(id).execute(&mut *tx).await?;
-    sqlx::query("UPDATE rental_bookings SET booking_status='CANCELLED' WHERE order_id=$1").bind(id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE orders SET order_status='CANCELLED' WHERE id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE rental_bookings SET booking_status='CANCELLED' WHERE order_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("UPDATE security_deposits SET refund_status='REFUND_QUEUED' WHERE order_id=$1 AND refund_status='HELD'").bind(id).execute(&mut *tx).await?;
     sqlx::query(
         "UPDATE inventory_units iu SET lifecycle_status='AVAILABLE'
@@ -457,41 +481,64 @@ pub async fn validate_coupon(
     State(pool): State<PgPool>,
     Json(body): Json<serde_json::Value>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let code = body.get("code").and_then(|v| v.as_str()).unwrap_or("").trim().to_uppercase();
-    let subtotal: i64 = body.get("subtotal_paise").and_then(|v| v.as_i64()).unwrap_or(0);
-    if code.is_empty() { return Err(ApiError::bad_request("code required")); }
+    let code = body
+        .get("code")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_uppercase();
+    let subtotal: i64 = body
+        .get("subtotal_paise")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    if code.is_empty() {
+        return Err(ApiError::bad_request("code required"));
+    }
     let row = sqlx::query(
         "SELECT discount_type,discount_value,min_order_paise,max_discount_paise,current_uses_count,total_usage_limit,is_active,valid_from,valid_until
          FROM coupons WHERE code=$1",
     ).bind(&code).fetch_optional(&pool).await?
      .ok_or_else(|| ApiError::bad_request("invalid coupon code"))?;
     let today = Utc::now().date_naive();
-    if !row.get::<bool,_>("is_active")
-        || today < row.get::<NaiveDate,_>("valid_from")
-        || today > row.get::<NaiveDate,_>("valid_until")
-        || row.get::<i32,_>("current_uses_count") >= row.get::<i32,_>("total_usage_limit") {
+    if !row.get::<bool, _>("is_active")
+        || today < row.get::<NaiveDate, _>("valid_from")
+        || today > row.get::<NaiveDate, _>("valid_until")
+        || row.get::<i32, _>("current_uses_count") >= row.get::<i32, _>("total_usage_limit")
+    {
         return Err(ApiError::bad_request("coupon is not valid"));
     }
-    if subtotal < row.get::<i64,_>("min_order_paise") {
+    if subtotal < row.get::<i64, _>("min_order_paise") {
         return Err(ApiError::bad_request("order below coupon minimum"));
     }
-    let mut disc = match row.get::<String,_>("discount_type").as_str() {
-        "PERCENTAGE" => subtotal * i64::from(row.get::<i32,_>("discount_value")) / 100,
-        "FLAT_AMOUNT" => i64::from(row.get::<i32,_>("discount_value")),
+    let mut disc = match row.get::<String, _>("discount_type").as_str() {
+        "PERCENTAGE" => subtotal * i64::from(row.get::<i32, _>("discount_value")) / 100,
+        "FLAT_AMOUNT" => i64::from(row.get::<i32, _>("discount_value")),
         _ => 0,
     };
-    if let Some(cap) = row.get::<Option<i64>,_>("max_discount_paise") { disc = disc.min(cap); }
+    if let Some(cap) = row.get::<Option<i64>, _>("max_discount_paise") {
+        disc = disc.min(cap);
+    }
     disc = disc.min(subtotal);
-    Ok(Json(json!({"code": code, "discount_paise": disc, "discount_type": row.get::<String,_>("discount_type")})))
+    Ok(Json(
+        json!({"code": code, "discount_paise": disc, "discount_type": row.get::<String,_>("discount_type")}),
+    ))
 }
 
 pub async fn submit_review(
     State(pool): State<PgPool>,
     Json(body): Json<serde_json::Value>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let order_id = body.get("order_id").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok())
+    let order_id = body
+        .get("order_id")
+        .and_then(|v| v.as_str())
+        .and_then(|s| Uuid::parse_str(s).ok())
         .ok_or_else(|| ApiError::bad_request("order_id required"))?;
-    let phone = body.get("phone").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let phone = body
+        .get("phone")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let rating = body.get("rating").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
     if phone.len() < 8 || !(1..=5).contains(&rating) {
         return Err(ApiError::bad_request("phone and rating 1-5 required"));
@@ -502,9 +549,15 @@ pub async fn submit_review(
          JOIN rental_bookings rb ON rb.order_id=o.id
          JOIN inventory_units iu ON iu.id=rb.inventory_unit_id
          WHERE o.id=$1 LIMIT 1",
-    ).bind(order_id).fetch_optional(&pool).await?.ok_or_else(ApiError::not_found)?;
-    if row.get::<String,_>("phone") != phone { return Err(ApiError::unauthorized()); }
-    if row.get::<String,_>("order_status") != "COMPLETED" {
+    )
+    .bind(order_id)
+    .fetch_optional(&pool)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+    if row.get::<String, _>("phone") != phone {
+        return Err(ApiError::unauthorized());
+    }
+    if row.get::<String, _>("order_status") != "COMPLETED" {
         return Err(ApiError::conflict("reviews open after order completion"));
     }
     let rid: Uuid = sqlx::query_scalar(
@@ -518,4 +571,156 @@ pub async fn submit_review(
      .bind(body.get("fit").and_then(|v| v.as_str()))
      .fetch_one(&pool).await?;
     Ok(Json(json!({"id": rid, "status": "pending moderation"})))
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+
+    async fn test_pool() -> Option<PgPool> {
+        let url = std::env::var("DATABASE_URL_TEST").ok()?;
+        let p = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .ok()?;
+        sqlx::migrate!("../../db/outfix-migrations")
+            .run(&p)
+            .await
+            .ok()?;
+        Some(p)
+    }
+
+    fn req_with_token(token: Option<&str>) -> Request<Body> {
+        let mut b = Request::builder().method("GET").uri("/x");
+        if let Some(t) = token {
+            b = b.header("x-order-token", t);
+        }
+        b.body(Body::empty()).unwrap()
+    }
+
+    fn th(t: &str) -> String {
+        token_hash(t)
+    }
+
+    struct Fx {
+        order_id: Uuid,
+        legacy_id: Uuid,
+        token: String,
+    }
+
+    async fn fixture(pool: &PgPool) -> Fx {
+        let n = Uuid::new_v4().simple().to_string();
+        let uid: Uuid = sqlx::query_scalar(
+            "INSERT INTO users (email,phone,password_hash,full_name) VALUES ($1,$2,'x','T') RETURNING id",
+        ).bind(format!("t{n}@x.com")).bind(format!("9{}", &n[..9])).fetch_one(pool).await.unwrap();
+        let aid: Uuid = sqlx::query_scalar(
+            "INSERT INTO user_addresses (user_id,recipient_name,phone,street_address,city,state,pincode,is_default) VALUES ($1,'T','9','1 St','Delhi','DL','110001',true) RETURNING id",
+        ).bind(uid).fetch_one(pool).await.unwrap();
+        let cid: Uuid =
+            sqlx::query_scalar("INSERT INTO categories (name,slug) VALUES ($1,$2) RETURNING id")
+                .bind(format!("Cat{n}"))
+                .bind(format!("cat-{n}"))
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        let _oid: Uuid = sqlx::query_scalar(
+            "INSERT INTO outfits (category_id,name,slug,sku_code,gender,rental_price_4day_paise,rental_price_8day_paise,retail_price_paise,security_deposit_paise,status) VALUES ($1,'TO',$2,$3,'Womens',10000,15000,50000,5000,'PUBLISHED') RETURNING id",
+        ).bind(cid).bind(format!("to-{n}")).bind(format!("sku-{n}")).fetch_one(pool).await.unwrap();
+        let mk = |hash: Option<String>, suffix: String| {
+            let pool = pool.clone();
+            let (uid, aid, n) = (uid, aid, n.clone());
+            async move {
+                sqlx::query_scalar::<_, Uuid>(
+                    "INSERT INTO orders (order_number,customer_id,shipping_address_id,subtotal_rental_paise,security_deposit_total_paise,grand_total_paise,payment_method,payment_status,order_status,access_token_hash) VALUES ($1,$2,$3,10000,5000,15000,'DEMO','PAID','CONFIRMED',$4) RETURNING id",
+                ).bind(format!("TST-{n}-{suffix}")).bind(uid).bind(aid).bind(hash).fetch_one(&pool).await.unwrap()
+            }
+        };
+        let token = format!("outfix_ot_{}", Uuid::new_v4().simple());
+        let order_id = mk(Some(th(&token)), "a".to_string()).await;
+        let legacy_id = mk(None, "b".to_string()).await;
+        Fx {
+            order_id,
+            legacy_id,
+            token,
+        }
+    }
+
+    #[tokio::test]
+    async fn detail_requires_token_and_denies_legacy() {
+        let Some(pool) = test_pool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let fx = fixture(&pool).await;
+        let st = State(pool.clone());
+        assert!(
+            order_detail(st.clone(), Path(fx.order_id), req_with_token(None))
+                .await
+                .is_err()
+        );
+        assert!(order_detail(
+            st.clone(),
+            Path(fx.order_id),
+            req_with_token(Some("outfix_ot_wrong"))
+        )
+        .await
+        .is_err());
+        assert!(order_detail(
+            st.clone(),
+            Path(fx.order_id),
+            req_with_token(Some(&fx.token))
+        )
+        .await
+        .is_ok());
+        // legacy NULL-hash order: denied even with a valid-format token
+        assert!(order_detail(
+            st.clone(),
+            Path(fx.legacy_id),
+            req_with_token(Some(&fx.token))
+        )
+        .await
+        .is_err());
+        // query param must not authenticate — header only
+        let r = order_detail(
+            st.clone(),
+            Path(fx.order_id),
+            Request::builder()
+                .method("GET")
+                .uri(&format!("/x?access_token={}", fx.token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert!(r.is_err());
+    }
+
+    #[tokio::test]
+    async fn cancel_requires_valid_token() {
+        let Some(pool) = test_pool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let fx = fixture(&pool).await;
+        let st = State(pool.clone());
+        assert!(
+            cancel_own_order(st.clone(), Path(fx.order_id), req_with_token(None))
+                .await
+                .is_err()
+        );
+        assert!(
+            cancel_own_order(st.clone(), Path(fx.order_id), req_with_token(Some("bad")))
+                .await
+                .is_err()
+        );
+        assert!(cancel_own_order(
+            st.clone(),
+            Path(fx.legacy_id),
+            req_with_token(Some(&fx.token))
+        )
+        .await
+        .is_err());
+    }
 }

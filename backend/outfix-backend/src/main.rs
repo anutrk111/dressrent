@@ -7,7 +7,6 @@ mod orders;
 mod seed;
 
 use axum::{routing::get, Router};
-use sqlx::PgPool;
 use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::EnvFilter;
 
@@ -23,7 +22,8 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(8788);
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL required");
-    check_secrets(std::env::var("OUTFIX_ENV").ok().as_deref());
+    check_secrets(std::env::var("OUTFIX_ENV").ok().as_deref())
+        .unwrap_or_else(|e| panic!("secret guard: {e}"));
 
     let pool = db::connect(&database_url)
         .await
@@ -36,15 +36,32 @@ async fn main() {
         .route("/api/v1/catalog", get(catalog::catalog))
         .route("/api/v1/categories", get(catalog::categories))
         .route("/api/v1/products/:slug", get(catalog::product_by_slug))
-        .route("/api/v1/products/:slug/reviews", get(catalog::product_reviews))
-        .route("/api/v1/reviews", axum::routing::post(orders::submit_review))
+        .route(
+            "/api/v1/products/:slug/reviews",
+            get(catalog::product_reviews),
+        )
+        .route(
+            "/api/v1/reviews",
+            axum::routing::post(orders::submit_review),
+        )
         .route("/api/v1/orders", axum::routing::post(orders::create_order))
-        .route("/api/v1/coupons/validate", axum::routing::post(orders::validate_coupon))
+        .route(
+            "/api/v1/coupons/validate",
+            axum::routing::post(orders::validate_coupon),
+        )
         .route("/api/v1/orders/lookup", get(orders::order_lookup))
         .route("/api/v1/orders/:id", get(orders::order_detail))
-        .route("/api/v1/orders/:id/cancel", axum::routing::post(orders::cancel_own_order))
+        .route(
+            "/api/v1/orders/:id/cancel",
+            axum::routing::post(orders::cancel_own_order),
+        )
         .merge(admin::admin_router(pool.clone()))
-        .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any))
+        .layer(
+            CorsLayer::new()
+                .allow_origin(Any)
+                .allow_methods(Any)
+                .allow_headers(Any),
+        )
         .with_state(pool);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
@@ -63,10 +80,28 @@ fn check_secrets(outfix_env: Option<&str>) -> Result<(), String> {
     if is_dev {
         return Ok(());
     }
-    let placeholders = ["change-me", "outfix-dev", "outfix-admin", "dev-secret", "example"];
+    let placeholders = [
+        "change-me",
+        "outfix-dev",
+        "outfix-admin",
+        "dev-secret",
+        "example",
+    ];
     let jwt = std::env::var("JWT_SECRET").unwrap_or_default();
     if jwt.len() < 32 {
         return Err("JWT_SECRET missing or shorter than 32 chars".into());
+    }
+    // reject low-entropy secrets: must be cryptographically random.
+    // repeated-char runs and <8 distinct chars are obvious non-random values.
+    let distinct: std::collections::HashSet<char> = jwt.chars().collect();
+    if distinct.len() < 8 {
+        return Err(
+            "JWT_SECRET has too few distinct characters — use a cryptographically random value"
+                .into(),
+        );
+    }
+    if jwt.chars().all(|c| c == jwt.chars().next().unwrap()) {
+        return Err("JWT_SECRET is a single repeated character".into());
     }
     if placeholders.iter().any(|p| jwt.contains(p)) {
         return Err("JWT_SECRET matches a documented placeholder".into());
@@ -87,8 +122,11 @@ fn check_secrets(outfix_env: Option<&str>) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn missing_env_is_production() {
+        let _g = ENV_LOCK.lock().unwrap();
         std::env::remove_var("JWT_SECRET");
         std::env::remove_var("OUTFIX_ADMIN_ID");
         std::env::remove_var("OUTFIX_ADMIN_KEY");
@@ -107,11 +145,15 @@ mod tests {
 
     #[test]
     fn placeholders_rejected() {
+        let _g = ENV_LOCK.lock().unwrap();
         for env in [None, Some("production")] {
             std::env::set_var("JWT_SECRET", "change-me-32-bytes-minimum!!");
             std::env::set_var("OUTFIX_ADMIN_ID", "admin");
             std::env::set_var("OUTFIX_ADMIN_KEY", "change-me");
-            assert!(check_secrets(env).is_err(), "placeholder accepted for {env:?}");
+            assert!(
+                check_secrets(env).is_err(),
+                "placeholder accepted for {env:?}"
+            );
         }
         std::env::remove_var("JWT_SECRET");
         std::env::remove_var("OUTFIX_ADMIN_ID");
@@ -120,11 +162,17 @@ mod tests {
 
     #[test]
     fn weak_jwt_rejected() {
+        let _g = ENV_LOCK.lock().unwrap();
         std::env::set_var("JWT_SECRET", "short");
         std::env::set_var("OUTFIX_ADMIN_ID", "ops-admin");
         std::env::set_var("OUTFIX_ADMIN_KEY", "strong-admin-pass-123");
         assert!(check_secrets(Some("production")).is_err());
         std::env::set_var("JWT_SECRET", "a".repeat(40).as_str());
+        assert!(
+            check_secrets(Some("production")).is_err(),
+            "repeated-char JWT accepted"
+        );
+        std::env::set_var("JWT_SECRET", "xK9#mQ2$vL8@nP4&hJ7*wR5!tY3(uI6Z9");
         assert!(check_secrets(Some("production")).is_ok());
         std::env::remove_var("JWT_SECRET");
         std::env::remove_var("OUTFIX_ADMIN_ID");

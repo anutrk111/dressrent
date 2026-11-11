@@ -71,7 +71,10 @@ pub async fn catalog(
         push("lower(o.color_primary)=lower($X)", color.clone());
     }
     if let Some(needle) = &q.q {
-        push("(o.name ILIKE '%'||$X||'%' OR o.description ILIKE '%'||$X||'%')", needle.clone());
+        push(
+            "(o.name ILIKE '%'||$X||'%' OR o.description ILIKE '%'||$X||'%')",
+            needle.clone(),
+        );
     }
     if let Some(maxp) = q.max_price_paise {
         sql.push_str(&format!(" AND o.rental_price_4day_paise<={maxp}"));
@@ -163,7 +166,12 @@ pub async fn product_detail(
     .bind(id)
     .fetch_all(&pool)
     .await?;
-    Ok(Json(ProductDetail { outfit, images, available_sizes, occasions: vec![] }))
+    Ok(Json(ProductDetail {
+        outfit,
+        images,
+        available_sizes,
+        occasions: vec![],
+    }))
 }
 
 pub async fn product_reviews(
@@ -171,24 +179,36 @@ pub async fn product_reviews(
     Path(slug): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let outfit_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM outfits WHERE slug=$1")
-        .bind(&slug).fetch_optional(&pool).await?;
+        .bind(&slug)
+        .fetch_optional(&pool)
+        .await?;
     let outfit_id = outfit_id.ok_or_else(ApiError::not_found)?;
     let rows = sqlx::query(
         "SELECT rating,review_title,review_body,occasion_type,fit_feedback,created_at
          FROM reviews WHERE outfit_id=$1 AND is_published ORDER BY created_at DESC LIMIT 50",
-    ).bind(outfit_id).fetch_all(&pool).await?;
+    )
+    .bind(outfit_id)
+    .fetch_all(&pool)
+    .await?;
     let avg: Option<f64> = sqlx::query_scalar(
         "SELECT avg(rating)::float FROM reviews WHERE outfit_id=$1 AND is_published",
-    ).bind(outfit_id).fetch_one(&pool).await?;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM reviews WHERE outfit_id=$1 AND is_published",
-    ).bind(outfit_id).fetch_one(&pool).await?;
+    )
+    .bind(outfit_id)
+    .fetch_one(&pool)
+    .await?;
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM reviews WHERE outfit_id=$1 AND is_published")
+            .bind(outfit_id)
+            .fetch_one(&pool)
+            .await?;
     let items: Vec<serde_json::Value> = rows.iter().map(|r| json!({
         "rating": r.get::<i32,_>("rating"), "title": r.get::<Option<String>,_>("review_title"),
         "body": r.get::<Option<String>,_>("review_body"), "occasion": r.get::<Option<String>,_>("occasion_type"),
         "fit": r.get::<Option<String>,_>("fit_feedback"), "at": r.get::<chrono::DateTime<Utc>,_>("created_at"),
     })).collect();
-    Ok(Json(json!({"reviews": items, "avg_rating": avg, "count": count})))
+    Ok(Json(
+        json!({"reviews": items, "avg_rating": avg, "count": count}),
+    ))
 }
 
 pub async fn product_by_slug(
