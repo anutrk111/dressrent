@@ -18,6 +18,7 @@ pub struct Category {
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
+#[allow(dead_code)]
 pub struct Outfit {
     pub id: Uuid,
     pub name: String,
@@ -70,6 +71,7 @@ pub struct CatalogQuery {
 // ---------- orders ----------
 
 #[derive(Debug, Deserialize)]
+#[allow(dead_code)]
 pub struct OrderItemIn {
     pub outfit_id: Uuid,
     pub size: String,
@@ -125,14 +127,6 @@ pub struct BookingRow {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct OrderDetail {
-    #[serde(flatten)]
-    pub order: OrderRow,
-    pub items: Vec<BookingRow>,
-    pub deposits: Vec<DepositRow>,
-}
-
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct DepositRow {
     pub id: Uuid,
@@ -164,6 +158,7 @@ pub struct AdminLoginResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[allow(dead_code)]
 pub struct AdminProductIn {
     pub name: String,
     pub category_slug: String,

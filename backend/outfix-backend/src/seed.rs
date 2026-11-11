@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct SeedCategory {
     id: String,
     name: String,
@@ -18,6 +19,7 @@ struct SeedCategory {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct SeedProduct {
     id: String,
     name: String,
@@ -54,14 +56,13 @@ struct SeedProduct {
 }
 
 #[derive(Deserialize, Clone)]
+#[allow(dead_code)]
 struct SeedSize {
     name: String,
     inventory: Option<i32>,
     #[serde(rename = "type")]
     size_type: Option<String>,
 }
-
-
 
 fn read_seed(name: &str) -> serde_json::Value {
     let path = format!("{}/seed-data/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -122,7 +123,11 @@ pub async fn seed_if_empty(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut cities: Vec<String> = cfg
         .get("cities")
         .and_then(|c| c.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     if cities.is_empty() {
         cities = cfg
@@ -139,10 +144,12 @@ pub async fn seed_if_empty(pool: &PgPool) -> Result<(), sqlx::Error> {
         cities = vec!["New Delhi".into(), "Mumbai".into(), "Bangalore".into()];
     }
     for city in &cities {
-        sqlx::query("INSERT INTO operating_cities (name,state) VALUES ($1,'India') ON CONFLICT DO NOTHING")
-            .bind(city)
-            .execute(pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO operating_cities (name,state) VALUES ($1,'India') ON CONFLICT DO NOTHING",
+        )
+        .bind(city)
+        .execute(pool)
+        .await?;
     }
 
     // products
@@ -152,7 +159,11 @@ pub async fn seed_if_empty(pool: &PgPool) -> Result<(), sqlx::Error> {
     for p in &products {
         let cat_id = cat_map
             .get(&p.category_id)
-            .or_else(|| p.category_slug.as_ref().and_then(|s| cat_map.get(&format!("slug:{s}"))))
+            .or_else(|| {
+                p.category_slug
+                    .as_ref()
+                    .and_then(|s| cat_map.get(&format!("slug:{s}")))
+            })
             .copied();
         let Some(cat_id) = cat_id else {
             tracing::warn!(product = %p.name, "skipping product with unknown category");
@@ -161,10 +172,20 @@ pub async fn seed_if_empty(pool: &PgPool) -> Result<(), sqlx::Error> {
         let rent4 = p.rental_price.unwrap_or(0);
         let rent8 = (rent4 as f64 * 1.5).round() as i64;
         let retail = p.mrp.unwrap_or(rent4 * 30);
-        let deposit = p.security_amount.unwrap_or((retail as f64 * 0.2).round() as i64).max(50_000);
-        let base_slug = if p.slug.is_empty() { slugify(&p.name) } else { p.slug.clone() };
+        let deposit = p
+            .security_amount
+            .unwrap_or((retail as f64 * 0.2).round() as i64)
+            .max(50_000);
+        let base_slug = if p.slug.is_empty() {
+            slugify(&p.name)
+        } else {
+            p.slug.clone()
+        };
         let slug = format!("{}-{}", base_slug, &p.id[p.id.len().saturating_sub(6)..]);
-        let sku = p.sku.clone().unwrap_or_else(|| format!("OUT-{}", &p.id[p.id.len().saturating_sub(6)..]));
+        let sku = p
+            .sku
+            .clone()
+            .unwrap_or_else(|| format!("OUT-{}", &p.id[p.id.len().saturating_sub(6)..]));
         // Specimen demo: publish the full extracted catalog regardless of the
         // source app's stock flag (14/16 were flagged unavailable in the snapshot).
         let _ = p.is_available;
@@ -178,7 +199,11 @@ pub async fn seed_if_empty(pool: &PgPool) -> Result<(), sqlx::Error> {
              ON CONFLICT (slug) DO NOTHING RETURNING id",
         )
         .bind(cat_id)
-        .bind(if let Some(f) = &p.full_name { f.as_str() } else { p.name.as_str() })
+        .bind(if let Some(f) = &p.full_name {
+            f.as_str()
+        } else {
+            p.name.as_str()
+        })
         .bind(&slug)
         .bind(&sku)
         .bind(&p.description)

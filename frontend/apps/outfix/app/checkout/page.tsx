@@ -35,6 +35,7 @@ export default function CheckoutPage() {
       });
       setOrderDays(f.days);
       clear();
+      await fetch('/api/order-session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order_id: r.order_id, token: r.access_token }) });
       router.push(`/orders/${r.order_id}?placed=1`);
     } catch (e2) { setErr(e2 instanceof Error ? e2.message : 'order failed'); setBusy(false); }
   }

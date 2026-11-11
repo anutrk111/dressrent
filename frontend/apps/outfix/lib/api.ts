@@ -78,9 +78,9 @@ export const api = {
   },
   categories: () => req<{ categories: Category[] }>('/api/v1/categories'),
   product: (slug: string) => req<ProductDetail>(`/api/v1/products/${slug}`),
-  cancelMyOrder: (id: string, phone: string) =>
-    req<{ id: string; status: string }>(`/api/v1/orders/${id}/cancel`, {
-      method: 'POST', body: JSON.stringify({ phone }),
+  cancelMyOrder: (id: string) =>
+    req<{ id: string; status: string }>('/api/order-cancel', {
+      method: 'POST', body: JSON.stringify({ order_id: id }),
     }),
   productReviews: (slug: string) => req<{ reviews: Review[]; avg_rating: number | null; count: number }>(`/api/v1/products/${slug}/reviews`),
   submitReview: (body: { order_id: string; phone: string; rating: number; title?: string; body?: string; occasion?: string; fit?: string }) =>
@@ -90,11 +90,12 @@ export const api = {
       method: 'POST', body: JSON.stringify({ code, subtotal_paise }),
     }),
   lookupOrder: (number: string, phone: string) =>
-    req<{ order_id: string }>(`/api/v1/orders/lookup?${new URLSearchParams({ number, phone })}`),
+    req<{ order_id: string; access_token: string }>(`/api/v1/orders/lookup?${new URLSearchParams({ number, phone })}`),
   createOrder: (body: CreateOrderBody) =>
-    req<{ order_id: string; order_number: string; grand_total_paise: number; demo: boolean }>(
+    req<{ order_id: string; order_number: string; grand_total_paise: number; demo: boolean; access_token: string }>(
       '/api/v1/orders', { method: 'POST', body: JSON.stringify(body) }),
-  order: (id: string) => req<OrderDetail>(`/api/v1/orders/${id}`),
+  order: (id: string, token?: string) =>
+    req<OrderDetail>(`/api/v1/orders/${id}`, token ? { headers: { 'x-order-token': token } } : undefined),
 };
 
 const TOKEN_KEY = 'outfix_admin_token';
