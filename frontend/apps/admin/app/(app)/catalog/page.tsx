@@ -1,19 +1,20 @@
 'use client';
-import { createUnit, createUnitBlock, createVariant, decidePublication, getAdminListing, getListingApplication, getUnit, listAdminListings, listListingApplications, listUnits, updateListingState, updateUnit } from '@dressrent/api-client';
-import type { AdminListing, AdminListingDetail, ListingApplication, ListingApplicationDetail, Unit, UnitDetail } from '@dressrent/api-client';
-import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Column, DataTable, DateTimeText, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, FormField, IdChip, Input, MoneyText, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
+import { createUnit, createUnitBlock, createVariant, decidePublication, getAdminListing, getListingApplication, getUnit, listAdminListings, listListingApplications, listUnits, listVariants, updateListingState, updateUnit } from '@dressrent/api-client';
+import type { AdminListing, AdminListingDetail, ListingApplication, ListingApplicationDetail, Unit, UnitDetail, Variant } from '@dressrent/api-client';
+import { AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogRoot, AlertDialogTitle, AlertDialogTrigger, Badge, Button, Column, DataTable, DateTimeText, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, FormField, IdChip, Input, MoneyText, PageHeader, SelectContent, SelectItem, SelectRoot, SelectViewport, SelectTrigger, SelectValue, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
 
 export default function Catalog() {
   const [listings, setListings] = useState<AdminListing[] | null>(null);
   const [units, setUnits] = useState<Unit[] | null>(null);
+  const [variants, setVariants] = useState<Variant[]>([]);
   const [pending, setPending] = useState<ListingApplication[] | null>(null);
   const [error, setError] = useState('');
   const load = useCallback(() => {
     setError('');
-    void Promise.all([listAdminListings(BFF, ''), listUnits(BFF, ''), listListingApplications(BFF, '', 'APPROVAL_PENDING')])
-      .then(([l, u, a]) => { setListings(l.listings); setUnits(u.units); setPending(a.applications); })
+    void Promise.all([listAdminListings(BFF, ''), listUnits(BFF, ''), listListingApplications(BFF, '', 'APPROVAL_PENDING'), listVariants(BFF, '')])
+      .then(([l, u, a, v]) => { setListings(l.listings); setUnits(u.units); setPending(a.applications); setVariants(v.variants); })
       .catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
   }, []);
   useEffect(() => load(), [load]);
@@ -35,7 +36,8 @@ export default function Catalog() {
   ];
   const [unitDetail, setUnitDetail] = useState<UnitDetail | null | 'loading'>(null);
   const [adding, setAdding] = useState<'variant' | 'unit' | null>(null);
-  const [addForm, setAddForm] = useState({ listing: '', size: '', serial: '', variant: '' });
+  const [addForm, setAddForm] = useState({ listing: '', size: '', serial: '', variant: '', bust: '', waist: '', hip: '', length: '' });
+  const [addBusy, setAddBusy] = useState(false);
   const [blockForm, setBlockForm] = useState({ range: '', reason: '' });
   const openUnit = (id: string) => {
     setUnitDetail('loading');
@@ -98,8 +100,8 @@ export default function Catalog() {
         </TabsContent>
         <TabsContent value="units">
           <div className="mb-3 flex gap-2">
-            <Button size="sm" variant="secondary" onClick={() => { setAdding('variant'); setAddForm({ listing: '', size: '', serial: '', variant: '' }); }}>+ Variant</Button>
-            <Button size="sm" onClick={() => { setAdding('unit'); setAddForm({ listing: '', size: '', serial: '', variant: '' }); }}>+ Unit</Button>
+            <Button size="sm" variant="secondary" onClick={() => { setAdding('variant'); setAddForm({ listing: '', size: '', serial: '', variant: '', bust: '', waist: '', hip: '', length: '' }); }}>+ Variant</Button>
+            <Button size="sm" onClick={() => { setAdding('unit'); setAddForm({ listing: '', size: '', serial: '', variant: '', bust: '', waist: '', hip: '', length: '' }); }}>+ Unit</Button>
           </div>
           <DataTable columns={unitCols} rows={units} loading={units === null && !error} rowKey={(u) => u.id}
             empty={{ title: 'No units', hint: 'Physical units are added after supplier intake.' }} />
@@ -144,23 +146,53 @@ export default function Catalog() {
           <DialogHeader><DialogTitle>{adding === 'variant' ? 'Add size variant' : 'Admit garment unit'}</DialogTitle><DialogDescription>{adding === 'variant' ? 'A variant defines the listing\'s size options.' : 'Each physical unit gets a unique serial.'}</DialogDescription></DialogHeader>
           {adding === 'variant' ? (
             <>
-              <FormField label="Listing id"><Input value={addForm.listing} onChange={(e) => setAddForm({ ...addForm, listing: e.target.value })} /></FormField>
-              <FormField label="Size label"><Input value={addForm.size} onChange={(e) => setAddForm({ ...addForm, size: e.target.value })} placeholder="M" /></FormField>
+              <FormField label="Listing">
+                <SelectRoot value={addForm.listing} onValueChange={(v) => setAddForm({ ...addForm, listing: v })}>
+                  <SelectTrigger><SelectValue placeholder="Select listing" /></SelectTrigger>
+                  <SelectContent><SelectViewport>
+                    {(listings ?? []).filter((l) => l.publication_state !== 'EXPIRED_DELISTED').map((l) => (
+                      <SelectItem key={l.id} value={l.id}>Listing {l.id.slice(0, 8)}… · {l.publication_state}</SelectItem>
+                    ))}
+                  </SelectViewport></SelectContent>
+                </SelectRoot>
+              </FormField>
+              <FormField label="Size label"><Input value={addForm.size} onChange={(e) => setAddForm({ ...addForm, size: e.target.value })} placeholder="e.g. M, 34, One Size" maxLength={40} /></FormField>
+              <div className="grid grid-cols-2 gap-2">
+                {([['bust', 'Bust (cm)'], ['waist', 'Waist (cm)'], ['hip', 'Hip (cm)'], ['length', 'Length (cm)']] as const).map(([k, lbl]) => (
+                  <FormField key={k} label={lbl}><Input inputMode="numeric" value={addForm[k]} onChange={(e) => setAddForm({ ...addForm, [k]: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="—" /></FormField>
+                ))}
+              </div>
             </>
           ) : (
             <>
-              <FormField label="Variant id"><Input value={addForm.variant} onChange={(e) => setAddForm({ ...addForm, variant: e.target.value })} /></FormField>
-              <FormField label="Serial"><Input value={addForm.serial} onChange={(e) => setAddForm({ ...addForm, serial: e.target.value })} /></FormField>
+              <FormField label="Variant">
+                <SelectRoot value={addForm.variant} onValueChange={(v) => setAddForm({ ...addForm, variant: v })}>
+                  <SelectTrigger><SelectValue placeholder="Select variant" /></SelectTrigger>
+                  <SelectContent><SelectViewport>
+                    {variants.map((v) => (
+                      <SelectItem key={v.id} value={v.id}>Size {v.size_label} · listing {v.listing_id.slice(0, 8)}…</SelectItem>
+                    ))}
+                  </SelectViewport></SelectContent>
+                </SelectRoot>
+              </FormField>
+              <FormField label="Serial"><Input value={addForm.serial} onChange={(e) => setAddForm({ ...addForm, serial: e.target.value })} placeholder="Unique barcode/serial" maxLength={80} /></FormField>
             </>
           )}
           <DialogFooter>
             <Button variant="secondary" onClick={() => setAdding(null)}>Cancel</Button>
-            <Button onClick={() => {
-              const p = adding === 'variant'
-                ? createVariant(BFF, '', { listing_id: addForm.listing, size_label: addForm.size, measurements: {} })
-                : createUnit(BFF, '', { variant_id: addForm.variant, serial: addForm.serial });
-              void p.then(() => { toast.success('Created'); setAdding(null); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'));
-            }}>Create</Button>
+            <Button loading={addBusy} disabled={adding === 'variant' ? (!addForm.listing || addForm.size.trim() === '') : (!addForm.variant || addForm.serial.trim() === '')}
+              onClick={() => {
+                setAddBusy(true);
+                const measurements = Object.fromEntries(
+                  (['bust', 'waist', 'hip', 'length'] as const)
+                    .filter((k) => addForm[k].trim() !== '')
+                    .map((k) => [k, Number(addForm[k])]),
+                );
+                const p = adding === 'variant'
+                  ? createVariant(BFF, '', { listing_id: addForm.listing, size_label: addForm.size.trim(), measurements })
+                  : createUnit(BFF, '', { variant_id: addForm.variant, serial: addForm.serial.trim() });
+                void p.then(() => { toast.success('Created'); setAdding(null); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED')).finally(() => setAddBusy(false));
+              }}>Create</Button>
           </DialogFooter>
         </DialogContent>
       </DialogRoot>
