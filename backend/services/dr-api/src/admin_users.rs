@@ -331,7 +331,7 @@ pub async fn grant_role(
     }
 }
 
-#[utoipa::path(delete, path = "/api/v1/admin/role-bindings/{binding_id}", request_body = RevokeBindingRequest,
+#[utoipa::path(delete, path = "/api/v1/admin/role-bindings/{binding_id}", request_body = Option<RevokeBindingRequest>,
     responses((status = 200), (status = 401, body = ApiError), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn revoke_binding(
     State(state): State<AppState>,

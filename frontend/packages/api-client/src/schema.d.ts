@@ -4210,9 +4210,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["RevokeBindingRequest"];
+                "application/json": null | components["schemas"]["RevokeBindingRequest"];
             };
         };
         responses: {
