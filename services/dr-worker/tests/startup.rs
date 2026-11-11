@@ -20,6 +20,7 @@ fn check(changes: &[(&str, &str)]) -> Output {
     ] {
         command.env(key, "production-shaped-test-secret-32-characters");
     }
+    command.env("INTEGRATIONS_ENCRYPTION_KEY", "0123456789abcdef".repeat(4));
     for (key, value) in changes {
         command.env(key, value);
     }
@@ -34,6 +35,8 @@ fn p0_startup_guard_process_violations() {
         ("ENABLE_TEST_ROUTES", "true", "TEST_ROUTES"),
         ("GATEWAY_KEY", "", "MISSING_SECRET"),
         ("ENABLED_ACTIONS", "checkout", "UNCONFIRMED_ACTION"),
+        ("INTEGRATIONS_ENCRYPTION_KEY", "", "MISSING_SECRET"),
+        ("INTEGRATIONS_ENCRYPTION_KEY", "weak", "WEAK_ENCRYPTION_KEY"),
     ];
     for (key, value, code) in cases {
         let result = check(&[(key, value)]);

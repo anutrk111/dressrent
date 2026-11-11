@@ -47,12 +47,13 @@ test('login: server-side OTP exchange sets cookies, never returns tokens', async
   assert.equal(log[0].key, 'POST /api/v1/auth/otp/verify');   // exchange ran server-side
 });
 
-test('login: admin-factor challenge relays factor_token, no cookies', async () => {
+test('login: staff OTP verify rejection propagates 403, no cookies', async () => {
   const deps = { apiUrl: API, fetchImpl: stubFetch({
-    'POST /api/v1/auth/otp/verify': { body: { admin_factor_required: true, factor_token: 'fx' } },
+    'POST /api/v1/auth/otp/verify': { status: 403, body: { code: 'PASSWORD_LOGIN_REQUIRED' } },
   }) };
   const r = await sessionLogin(deps, { challenge_id: 'c1', code: '123456' });
-  assert.equal(r.body.factor_token, 'fx');
+  assert.equal(r.status, 403);
+  assert.equal(r.body.code, 'PASSWORD_LOGIN_REQUIRED');
   assert.equal(r.cookies.length, 0);
 });
 
@@ -67,10 +68,10 @@ test('login: bad OTP propagates 401 with no cookies', async () => {
 
 test('login: expired access token from backend rejected (token validation)', async () => {
   const deps = { apiUrl: API, fetchImpl: stubFetch({
-    'POST /api/v1/auth/admin-factor': { body: { access_token: tok(NOW - 5), refresh_token: 'rt' } },
+    'POST /api/v1/auth/otp/verify': { body: { access_token: tok(NOW - 5), refresh_token: 'rt' } },
     'GET /api/v1/me': { body: { is_admin: true } },
   }) };
-  const r = await sessionLogin(deps, { factor_token: 'f', pin: '0000' });
+  const r = await sessionLogin(deps, { challenge_id: 'c', code: '1' });
   assert.equal(r.status, 401);
   assert.equal(r.body.code, 'TOKEN_EXPIRED');
   assert.equal(r.cookies.length, 0);

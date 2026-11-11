@@ -541,6 +541,7 @@ pub async fn publication_decision(
     application: Uuid,
     reviewer: Uuid,
     approve: bool,
+    reason: Option<&str>,
 ) -> Result<Option<Uuid>, CatalogError> {
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
@@ -556,6 +557,13 @@ pub async fn publication_decision(
     if !approve {
         sqlx::query("UPDATE listing_applications SET state='REJECTED' WHERE id=$1")
             .bind(application)
+            .execute(&mut *tx)
+            .await?;
+        let payload = serde_json::json!({"approve":false,"reason":reason});
+        sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.publication',$2,$3)")
+            .bind(reviewer)
+            .bind(application)
+            .bind(payload)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -602,9 +610,11 @@ pub async fn publication_decision(
         .bind(application)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.publication',$2,'{\"approve\":true}')")
+    let payload = serde_json::json!({"approve":true});
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.publication',$2,$3)")
         .bind(reviewer)
         .bind(listing)
+        .bind(payload)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

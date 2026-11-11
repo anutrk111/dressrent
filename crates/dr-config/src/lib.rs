@@ -96,6 +96,13 @@ impl Config {
         if self.required("TOKEN_SIGNING_KEY")?.len() < 32 {
             return Err(ConfigError("WEAK_SIGNING_KEY"));
         }
+        let encryption = self.required("INTEGRATIONS_ENCRYPTION_KEY")?;
+        if encryption.len() != 64 || !encryption.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(ConfigError("WEAK_ENCRYPTION_KEY"));
+        }
+        if encryption == self.required("TOKEN_SIGNING_KEY")? {
+            return Err(ConfigError("ENCRYPTION_KEY_REUSED"));
+        }
         if self.enabled("FEATURE_TRYON")? {
             self.required("TRYON_KEY")?;
         }
@@ -169,6 +176,10 @@ mod tests {
                 "production-shaped-test-value-with-32-chars".into(),
             );
         }
+        v.insert(
+            "INTEGRATIONS_ENCRYPTION_KEY".into(),
+            "0123456789abcdef".repeat(4),
+        );
         v
     }
     #[test]
@@ -187,12 +198,34 @@ mod tests {
                 "DEVELOPMENT_SECRET",
             ),
             ("ENABLED_ACTIONS", "checkout", "UNCONFIRMED_ACTION"),
+            ("INTEGRATIONS_ENCRYPTION_KEY", "", "MISSING_SECRET"),
+            (
+                "INTEGRATIONS_ENCRYPTION_KEY",
+                "short",
+                "WEAK_ENCRYPTION_KEY",
+            ),
+            (
+                "INTEGRATIONS_ENCRYPTION_KEY",
+                "not-hex-but-long-enough-padded-to-64-chars-0000000000",
+                "WEAK_ENCRYPTION_KEY",
+            ),
+            (
+                "INTEGRATIONS_ENCRYPTION_KEY",
+                "production-shaped-test-value-with-32-chars",
+                "WEAK_ENCRYPTION_KEY",
+            ),
         ] {
             let mut v = valid();
             v.insert(key.into(), val.into());
             assert_eq!(Config::parse(v, false).err().unwrap().0, code);
         }
         assert_eq!(Config::parse(valid(), true).err().unwrap().0, "TEST_ROUTES");
+        let mut v = valid();
+        v.insert("TOKEN_SIGNING_KEY".into(), "0123456789abcdef".repeat(4));
+        assert_eq!(
+            Config::parse(v, false).err().unwrap().0,
+            "ENCRYPTION_KEY_REUSED"
+        );
     }
     #[test]
     fn p0_redaction_nested_fields() {

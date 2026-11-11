@@ -46,26 +46,6 @@ pub fn verify_access(key: &[u8], token: &str) -> Option<Uuid> {
     decode_claims(key, token, "access").map(|c| c.sub)
 }
 
-/// Short-lived token proving the first OTP factor passed for an admin login.
-pub fn sign_factor(key: &[u8], user: Uuid, challenge: Uuid) -> String {
-    let now = chrono::Utc::now().timestamp();
-    let claims = Claims {
-        sub: user,
-        iat: now,
-        exp: now + 300,
-        jti: challenge,
-        typ: "admin_factor".into(),
-        pwv: None,
-    };
-    let payload = b64url(&serde_json::to_vec(&claims).expect("claims serialize"));
-    let sig = b64url(&hmac_sha256(key, payload.as_bytes()));
-    format!("{payload}.{sig}")
-}
-
-pub fn verify_factor(key: &[u8], token: &str) -> Option<(Uuid, Uuid)> {
-    decode_claims(key, token, "admin_factor").map(|c| (c.sub, c.jti))
-}
-
 /// Ten-minute token authorising exactly one forced password change. `pwv`
 /// is the password_updated_at epoch at issue time; the change endpoint
 /// rejects the token once the stored version differs, so it is single-use.

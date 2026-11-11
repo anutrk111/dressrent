@@ -152,19 +152,13 @@ async fn p1_refresh_reuse(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn p1_admin_second_factor(pool: PgPool) {
-    // Provision an admin with a PIN matching the test signing key.
-    let pin_hash = dr_persistence::crypto::hmac_sha256(
-        b"test-signing-key-32-bytes-padded!!",
-        b"admin-pin:4321",
-    );
-    sqlx::query(
-        "INSERT INTO users (mobile,is_admin,admin_pin_hash) VALUES ('+919898000004',true,$1)",
-    )
-    .bind(&pin_hash[..])
-    .execute(&pool)
-    .await
-    .unwrap();
+async fn p1_admin_otp_verify_rejected_password_login_required(pool: PgPool) {
+    // Staff/admin accounts authenticate with login ID + password only;
+    // OTP verify must not mint a session for them.
+    sqlx::query("INSERT INTO users (mobile,is_admin) VALUES ('+919898000004',true)")
+        .execute(&pool)
+        .await
+        .unwrap();
     let app = app(&pool);
     let (_, challenge) = call(
         &app,
@@ -182,29 +176,8 @@ async fn p1_admin_second_factor(pool: PgPool) {
         &json!({"challenge_id": challenge["challenge_id"], "code": "123456"}).to_string(),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["admin_factor_required"], true);
-    assert!(body["access_token"].as_str().unwrap().is_empty());
-    let factor = body["factor_token"].as_str().unwrap();
-    let (status, _) = call(
-        &app,
-        "POST",
-        "/api/v1/auth/admin-factor",
-        None,
-        &json!({"factor_token": factor, "pin": "9999"}).to_string(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, tokens) = call(
-        &app,
-        "POST",
-        "/api/v1/auth/admin-factor",
-        None,
-        &json!({"factor_token": factor, "pin": "4321"}).to_string(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(!tokens["access_token"].as_str().unwrap().is_empty());
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["code"], "PASSWORD_LOGIN_REQUIRED");
 }
 
 struct Fixture {
@@ -557,114 +530,6 @@ async fn p1_media_private(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-}
-
-async fn admin_factor_token(pool: &PgPool, app: &axum::Router, mobile: &str) -> String {
-    let pin_hash = dr_persistence::crypto::hmac_sha256(
-        b"test-signing-key-32-bytes-padded!!",
-        b"admin-pin:4321",
-    );
-    sqlx::query("INSERT INTO users (mobile,is_admin,admin_pin_hash) VALUES ($1,true,$2) ON CONFLICT (mobile) DO NOTHING")
-        .bind(mobile)
-        .bind(&pin_hash[..])
-        .execute(pool)
-        .await
-        .unwrap();
-    let (_, challenge) = call(
-        app,
-        "POST",
-        "/api/v1/auth/otp/request",
-        None,
-        &json!({"mobile":mobile}).to_string(),
-    )
-    .await;
-    let (_, body) = call(
-        app,
-        "POST",
-        "/api/v1/auth/otp/verify",
-        None,
-        &json!({"challenge_id": challenge["challenge_id"], "code": "123456"}).to_string(),
-    )
-    .await;
-    body["factor_token"].as_str().unwrap().to_owned()
-}
-
-#[sqlx::test(migrations = "../../db/migrations")]
-async fn p0_03_pin_locks_after_five_wrong_even_if_then_correct(pool: PgPool) {
-    let app = app(&pool);
-    let factor = admin_factor_token(&pool, &app, "+919898000011").await;
-    for _ in 0..5 {
-        let (s, _) = call(
-            &app,
-            "POST",
-            "/api/v1/auth/admin-factor",
-            None,
-            &json!({"factor_token": factor, "pin": "0000"}).to_string(),
-        )
-        .await;
-        assert_eq!(s, StatusCode::UNAUTHORIZED);
-    }
-    let (s, b) = call(
-        &app,
-        "POST",
-        "/api/v1/auth/admin-factor",
-        None,
-        &json!({"factor_token": factor, "pin": "4321"}).to_string(),
-    )
-    .await;
-    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{b}");
-    let locked: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM audit_events WHERE event_type='auth.admin_factor_locked'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!(locked >= 1, "lockout is audited");
-}
-
-#[sqlx::test(migrations = "../../db/migrations")]
-async fn p0_03_factor_is_one_time_replay_rejected(pool: PgPool) {
-    let app = app(&pool);
-    let factor = admin_factor_token(&pool, &app, "+919898000012").await;
-    let body = json!({"factor_token": factor, "pin": "4321"}).to_string();
-    let (s1, _) = call(&app, "POST", "/api/v1/auth/admin-factor", None, &body).await;
-    assert_eq!(s1, StatusCode::OK);
-    let (s2, _) = call(&app, "POST", "/api/v1/auth/admin-factor", None, &body).await;
-    assert!(
-        matches!(s2, StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS),
-        "replay must not mint a 2nd session: {s2}"
-    );
-    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id=(SELECT id FROM users WHERE mobile='+919898000012')")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(sessions, 1);
-}
-
-#[sqlx::test(migrations = "../../db/migrations")]
-async fn p0_03_concurrent_correct_pin_single_session(pool: PgPool) {
-    let app = app(&pool);
-    let factor = admin_factor_token(&pool, &app, "+919898000013").await;
-    let body = json!({"factor_token": factor, "pin": "4321"}).to_string();
-    let mut set = tokio::task::JoinSet::new();
-    for _ in 0..6 {
-        let (a, b) = (app.clone(), body.clone());
-        set.spawn(async move {
-            call(&a, "POST", "/api/v1/auth/admin-factor", None, &b)
-                .await
-                .0
-        });
-    }
-    let mut ok = 0;
-    while let Some(r) = set.join_next().await {
-        if r.unwrap() == StatusCode::OK {
-            ok += 1;
-        }
-    }
-    assert_eq!(
-        ok, 1,
-        "exactly one concurrent PIN verification may issue a session"
-    );
 }
 
 async fn full_login(app: &axum::Router, mobile: &str) -> (String, String) {

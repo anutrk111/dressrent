@@ -1,4 +1,8 @@
-use dr_api::{ApiDoc, AppState};
+use dr_api::{ApiDoc, AppState, integrations::IntegrationsRuntime};
+use dr_integrations::secret_box::Keyring;
+use dr_integrations::settings::{self, Category};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use utoipa::OpenApi;
 
 #[tokio::main]
@@ -28,7 +32,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !matches!(
         command.as_str(),
-        "serve" | "migrate" | "check-invariants" | "set-password"
+        "serve" | "migrate" | "check-invariants" | "rotate-integrations-key" | "set-password"
     ) {
         return Err("UNKNOWN_COMMAND".into());
     }
@@ -72,9 +76,96 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
+    if command == "rotate-integrations-key" {
+        let keyring = integration_keyring(&config)?
+            .filter(|k| k.previous.is_some())
+            .ok_or("INTEGRATION_KEY_PREVIOUS_MISSING")?;
+        let rotated = dr_persistence::integrations::rotate_key(&pool, &keyring.current.0, |row| {
+            let aad =
+                dr_integrations::secret_box::aad(&row.category, &row.provider, &row.environment);
+            let plain = keyring
+                .open(
+                    row.key_id.as_deref().unwrap_or_default(),
+                    row.secret_nonce
+                        .as_deref()
+                        .and_then(|n| <&[u8; 12]>::try_from(n).ok())
+                        .unwrap_or(&[0u8; 12]),
+                    row.secret_ciphertext.as_deref().unwrap_or_default(),
+                    &aad,
+                )
+                .map_err(|_| "INTEGRATION_SECRET_UNREADABLE")?;
+            let sealed = keyring.seal(&aad, &plain);
+            Ok::<_, &'static str>((sealed.nonce.to_vec(), sealed.ciphertext, sealed.key_id))
+        })
+        .await
+        .map_err(|_| "INTEGRATION_KEY_ROTATION_FAILED")?;
+        println!("{}", serde_json::json!({"rotated": rotated}));
+        return Ok(());
+    }
     dr_integrations::validate_registry(
         ["OTP", "STORAGE", "PAYMENT", "PAYOUT", "WHATSAPP", "TRYON"].map(|p| config.adapter(p)),
     )?;
+    let release_env = config.production || config.get("APP_ENV") == Some("staging");
+    let keyring = integration_keyring(&config)?;
+    // Every enabled saved config must decrypt and validate at startup; a
+    // corrupt or tampered row fails the boot rather than failing later.
+    let mut loaded = BTreeMap::new();
+    let rows = dr_persistence::integrations::list(&pool).await?;
+    for row in &rows {
+        if !row.enabled {
+            continue;
+        }
+        let (Some(keyring), Some(category)) =
+            (keyring.as_ref(), Category::from_upper(&row.category))
+        else {
+            eprintln!("INTEGRATION_CONFIG_UNREADABLE");
+            return Err("INTEGRATION_CONFIG_UNREADABLE".into());
+        };
+        let secrets = keyring
+            .open_map(
+                row.key_id.as_deref(),
+                row.secret_nonce.as_deref(),
+                row.secret_ciphertext.as_deref(),
+                &dr_integrations::secret_box::aad(&row.category, &row.provider, &row.environment),
+            )
+            .map_err(|_| {
+                eprintln!("INTEGRATION_CONFIG_UNREADABLE");
+                "INTEGRATION_CONFIG_UNREADABLE"
+            })?;
+        settings::validate(
+            category,
+            &row.provider,
+            &row.environment,
+            &row.settings,
+            &secrets,
+            release_env,
+        )
+        .map_err(|_| {
+            eprintln!("INTEGRATION_CONFIG_INVALID");
+            "INTEGRATION_CONFIG_INVALID"
+        })?;
+        loaded.insert(category, row.revision);
+    }
+    if release_env {
+        let summaries: Vec<settings::RowSummary> = rows
+            .iter()
+            .filter_map(|r| {
+                Some(settings::RowSummary {
+                    category: Category::from_upper(&r.category)?,
+                    provider: r.provider.clone(),
+                    environment: settings::Environment::from_upper(&r.environment)?,
+                    status: r.status.clone(),
+                    enabled: r.enabled,
+                    revision: r.revision,
+                    verified_revision: r.verified_revision,
+                })
+            })
+            .collect();
+        if let Err(code) = settings::release_ready(&summaries, config.enabled("FEATURE_TRYON")?) {
+            eprintln!("{code}");
+            return Err(code.into());
+        }
+    }
     let redis = redis::Client::open(config.required("REDIS_URL")?)?;
     // Only mock adapters exist in P1; real adapters are validated at build time
     // by validate_registry and wired here when implemented.
@@ -93,6 +184,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         webhook_secret: config
             .get("GATEWAY_WEBHOOK_SECRET")
             .map(|v| v.as_bytes().to_vec().into()),
+        integrations: Arc::new(IntegrationsRuntime {
+            keyring,
+            transport: Arc::new(dr_integrations::probe::HttpTransport::new()),
+            release_env,
+            adapters: Category::ALL
+                .into_iter()
+                .map(|c| (c, config.adapter(c.as_str()).to_owned()))
+                .collect(),
+            loaded,
+        }),
     });
     let listener =
         tokio::net::TcpListener::bind(config.get("API_ADDR").unwrap_or("127.0.0.1:8787")).await?;
@@ -101,6 +202,32 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())
+}
+/// Build the integration keyring from env; None when no key is configured
+/// (development), which degrades writes/tests to ENCRYPTION_KEY_UNAVAILABLE.
+fn integration_keyring(
+    config: &dr_config::Config,
+) -> Result<Option<Keyring>, Box<dyn std::error::Error>> {
+    let Some(hex) = config.get("INTEGRATIONS_ENCRYPTION_KEY") else {
+        return Ok(None);
+    };
+    let id = config.get("INTEGRATIONS_ENCRYPTION_KEY_ID").unwrap_or("k1");
+    let previous = config.get("INTEGRATIONS_ENCRYPTION_KEY_PREVIOUS").map(|h| {
+        (
+            config
+                .get("INTEGRATIONS_ENCRYPTION_KEY_PREVIOUS_ID")
+                .unwrap_or("k0")
+                .to_owned(),
+            h.to_owned(),
+        )
+    });
+    let keyring = Keyring::from_hex(
+        id,
+        hex,
+        previous.as_ref().map(|(pid, h)| (pid.as_str(), h.as_str())),
+    )
+    .map_err(|_| "WEAK_ENCRYPTION_KEY")?;
+    Ok(Some(keyring))
 }
 async fn shutdown() {
     #[cfg(unix)]

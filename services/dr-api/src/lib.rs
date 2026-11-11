@@ -8,6 +8,7 @@ pub mod boutiques;
 pub mod catalog;
 pub mod checkout;
 pub mod idem;
+pub mod integrations;
 pub mod media;
 pub mod notifications;
 pub mod ops;
@@ -39,6 +40,7 @@ pub struct AppState {
     pub otp_fixed_code: Option<String>,
     /// Gateway webhook signing secret. None => webhook endpoint fails closed.
     pub webhook_secret: Option<Arc<[u8]>>,
+    pub integrations: Arc<integrations::IntegrationsRuntime>,
 }
 
 /// Test-only webhook secret; production requires GATEWAY_WEBHOOK_SECRET and
@@ -57,7 +59,19 @@ impl AppState {
             storage: provider,
             otp_fixed_code: Some("123456".into()),
             webhook_secret: Some(TEST_WEBHOOK_SECRET.to_vec().into()),
+            integrations: integrations::IntegrationsRuntime::for_tests(),
         }
+    }
+    /// Test construction with a chosen probe transport / release mode.
+    pub fn for_tests_with(
+        pool: PgPool,
+        transport: Arc<dyn dr_integrations::probe::Transport>,
+        release_env: bool,
+    ) -> Self {
+        let mut state = Self::for_tests(pool);
+        state.integrations =
+            integrations::IntegrationsRuntime::for_tests_with(transport, release_env);
+        state
     }
 }
 #[derive(Clone, Copy)]
@@ -74,6 +88,23 @@ pub struct ApiError {
     pub request_id: Uuid,
 }
 impl ApiError {
+    pub fn with_fields(
+        code: &str,
+        status: StatusCode,
+        fields: serde_json::Value,
+        id: RequestId,
+    ) -> Response {
+        (
+            status,
+            Json(Self {
+                code: code.into(),
+                message: code.into(),
+                fields,
+                request_id: id.0,
+            }),
+        )
+            .into_response()
+    }
     pub fn response(code: &str, status: StatusCode, id: RequestId) -> Response {
         (
             status,
@@ -152,7 +183,6 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(ready))
         .route("/api/v1/auth/otp/request", post(auth::otp_request))
         .route("/api/v1/auth/otp/verify", post(auth::otp_verify))
-        .route("/api/v1/auth/admin-factor", post(auth::admin_factor))
         .route("/api/v1/auth/password-login", post(auth::password_login))
         .route("/api/v1/auth/password-change", post(auth::password_change))
         .route("/api/v1/auth/refresh", post(auth::refresh))
@@ -332,6 +362,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/slots/{id}", patch(admin::set_slot_capacity))
         .route("/api/v1/admin/ops-reviews", get(admin::list_ops_reviews))
         .route("/api/v1/admin/metrics", get(admin::metrics))
+        .route("/api/v1/admin/ops-overview", get(admin::ops_overview))
         .route("/api/v1/admin/staff-tasks", get(admin::staff_tasks))
         .route("/api/v1/admin/staff", get(admin::staff_directory))
         .route("/api/v1/admin/cleaning-jobs", get(admin::cleaning_jobs))
@@ -438,6 +469,25 @@ pub fn router(state: AppState) -> Router {
             get(admin::role_bindings_list),
         )
         .route("/api/v1/admin/roles", get(admin::roles_list))
+        .route("/api/v1/admin/audit-events", get(admin::audit_events_list))
+        .route(
+            "/api/v1/admin/integrations",
+            get(integrations::list_integrations),
+        )
+        .route(
+            "/api/v1/admin/integrations/{category}",
+            get(integrations::get_integration)
+                .put(integrations::put_integration)
+                .delete(integrations::delete_integration),
+        )
+        .route(
+            "/api/v1/admin/integrations/{category}/test",
+            post(integrations::test_integration),
+        )
+        .route(
+            "/api/v1/admin/integrations/{category}/enablement",
+            post(integrations::set_enablement),
+        )
         .route("/api/v1/admin/analytics/overview", get(analytics::overview))
         .route("/api/v1/admin/analytics/revenue", get(analytics::revenue))
         .route("/api/v1/admin/analytics/bookings", get(analytics::bookings))
@@ -447,7 +497,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/admin/analytics/funnel", get(analytics::funnel))
         .route("/api/v1/admin/analytics/partners", get(analytics::partners))
-        .route("/api/v1/admin/audit-events", get(admin::audit_events_list))
         .route(
             "/api/v1/admin/idempotency-records",
             get(admin::idempotency_records_list),
@@ -508,7 +557,6 @@ async fn echo(
         ready,
         auth::otp_request,
         auth::otp_verify,
-        auth::admin_factor,
         auth::password_login,
         auth::password_change,
         auth::change_my_password,
@@ -573,6 +621,7 @@ async fn echo(
         admin::list_ops_reviews,
         admin::resolve_ops_review,
         admin::metrics,
+        admin::ops_overview,
         admin::staff_tasks,
         admin::staff_directory,
         admin::cleaning_jobs,
@@ -605,6 +654,12 @@ async fn echo(
         admin::role_bindings_list,
         admin::roles_list,
         admin::audit_events_list,
+        integrations::list_integrations,
+        integrations::get_integration,
+        integrations::put_integration,
+        integrations::delete_integration,
+        integrations::test_integration,
+        integrations::set_enablement,
         admin::idempotency_records_list,
         admin_users::create_user,
         admin_users::update_user,
@@ -627,7 +682,6 @@ async fn echo(
         auth::OtpRequest,
         auth::OtpVerify,
         auth::RefreshRequest,
-        auth::AdminFactorRequest,
         auth::PasswordLoginRequest,
         auth::PasswordChangeRequest,
         auth::MyPasswordRequest,
@@ -643,6 +697,7 @@ async fn echo(
         admin::SlotTemplateUpdate,
         admin::SlotCapacityRequest,
         admin::OpsMetricsResponse,
+        admin::OpsOverviewResponse,
         admin::StaffTasksResponse,
         admin::StaffDirectoryResponse,
         admin::CleaningJobsResponse,
@@ -722,7 +777,21 @@ async fn echo(
         settlement::SettlementResponse,
         notifications::NotifyRequest,
         notifications::TryonRequest,
-        notifications::TryonResponse
+        notifications::TryonResponse,
+        integrations::IntegrationView,
+        integrations::IntegrationsListResponse,
+        integrations::IntegrationResponse,
+        integrations::IntegrationUpsert,
+        integrations::IntegrationTestResponse,
+        integrations::EnablementRequest,
+        integrations::RuntimeView,
+        integrations::SecretView,
+        dr_integrations::settings::Category,
+        dr_integrations::settings::Environment,
+        dr_integrations::settings::FieldKind,
+        dr_integrations::settings::FieldSpec,
+        dr_integrations::settings::ProviderSpec,
+        dr_integrations::settings::Mode
     ))
 )]
 pub struct ApiDoc;

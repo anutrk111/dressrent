@@ -575,3 +575,54 @@ async fn admin_listing_lifecycle_and_taxonomy(pool: PgPool) {
         Err(dr_persistence::admin_ops::AdminError::InvalidState)
     ));
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cr2_ops_overview_scoped_and_shaped(pool: PgPool) {
+    let app = app(&pool);
+    let tok = admin(&app, &pool).await;
+    let (s, body) = call(&app, "GET", "/api/v1/admin/ops-overview", Some(&tok), "{}").await;
+    assert_eq!(s, StatusCode::OK);
+    let o = &body["overview"];
+    for key in [
+        "generated_at",
+        "upcoming_deliveries",
+        "pickup_backlog",
+        "overdue_tasks",
+        "cleaning_open",
+        "identity_pending",
+        "expiring_commitments",
+        "pending_renewals",
+    ] {
+        assert!(o.get(key).is_some(), "missing {key}");
+    }
+    assert!(o["upcoming_deliveries"].is_array());
+    assert!(o["identity_pending"].is_i64() || o["identity_pending"].is_u64());
+    // Non-admin customer token is rejected.
+    let who = user(&pool).await;
+    let mobile: String = sqlx::query_scalar("SELECT mobile FROM users WHERE id=$1")
+        .bind(who)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (_, ch) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/otp/request",
+        None,
+        &json!({"mobile": mobile}).to_string(),
+    )
+    .await;
+    let (_, t) = call(
+        &app,
+        "POST",
+        "/api/v1/auth/otp/verify",
+        None,
+        &json!({"challenge_id": ch["challenge_id"], "code": "123456"}).to_string(),
+    )
+    .await;
+    let ctok = t["access_token"].as_str().unwrap();
+    let (s, _) = call(&app, "GET", "/api/v1/admin/ops-overview", Some(ctok), "{}").await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = call(&app, "GET", "/api/v1/admin/ops-overview", None, "{}").await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}

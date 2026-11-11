@@ -19,7 +19,7 @@
 
 - OTP rate limiting is database-authoritative (challenge count per mobile per window); Redis is not required for correctness.
 - OTP codes are never logged or returned; OTP_FIXED_CODE is development-only and rejected by startup guard G2.
-- Admin login requires a second factor (provisioned PIN hash) after OTP.
+- Admin/staff login is login ID + password only (single factor — recorded decision; do not describe as multi-factor).
 - Mock ObjectStore supports put/get/delete in memory only; real S3 adapter and presigned PUT remain BLOCKED pending sandbox credentials. Upload/download URLs are HMAC-signed API paths in mock mode.
 - Image validation is magic-byte sniffing; full re-encode is deferred to the real storage adapter work.
 - Refresh sessions rotate with family revocation on reuse; OTP consumption is a single atomic conditional update.

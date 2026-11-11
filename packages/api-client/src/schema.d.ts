@@ -277,6 +277,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All five categories (NOT_CONFIGURED placeholders included) plus the
+         *     provider catalog.
+         */
+        get: operations["list_integrations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/{category}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_integration"];
+        /**
+         * Create or replace a category configuration. Secrets are encrypted at rest;
+         *     changing provider or environment drops all previously stored secrets.
+         */
+        put: operations["put_integration"];
+        post?: never;
+        delete: operations["delete_integration"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/{category}/enablement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["set_enablement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/{category}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the read-only probe. The request happens outside any transaction;
+         *     results are applied only when the row is unchanged since the test began.
+         */
+        post: operations["test_integration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/listing-applications": {
         parameters: {
             query?: never;
@@ -371,6 +447,26 @@ export interface paths {
         };
         /** Valuation desk: offers issued against applications. */
         get: operations["offers_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ops-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operational overview feed: deliveries, pickup backlog, cleaning delays,
+         *     overdue tasks, identity backlog age, expiring commitments, pending renewals.
+         */
+        get: operations["ops_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -911,22 +1007,6 @@ export interface paths {
         get: operations["current_agreement"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/admin-factor": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["admin_factor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1910,10 +1990,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        AdminFactorRequest: {
-            factor_token: string;
-            pin: string;
-        };
         AdminUserBinding: {
             /** Format: uuid */
             city_id?: string | null;
@@ -1995,13 +2071,8 @@ export interface components {
             reason: string;
         };
         CatalogEntry: {
-            category: string;
-            /** Format: int64 */
-            deposit_paise: number;
-            /** Format: uuid */
-            listing_id: string;
-            /** Format: int64 */
-            rent_paise: number;
+            category: components["schemas"]["Category"];
+            providers: components["schemas"]["ProviderSpec"][];
         };
         CatalogResponse: {
             items: components["schemas"]["CatalogEntry"][];
@@ -2013,6 +2084,8 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        /** @enum {string} */
+        Category: "PAYMENT" | "PAYOUT" | "WHATSAPP" | "STORAGE" | "TRYON" | "OTP";
         CategoryRow: {
             /** Format: uuid */
             id: string;
@@ -2126,8 +2199,23 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        EnablementRequest: {
+            confirm_live?: boolean | null;
+            enabled: boolean;
+        };
+        /** @enum {string} */
+        Environment: "DEVELOPMENT" | "SANDBOX" | "LIVE";
         EvidenceRequest: {
             evidence: string[];
+        };
+        /** @enum {string} */
+        FieldKind: "TEXT" | "URL" | "BOOL" | "IDENTIFIER" | "SECRET";
+        FieldSpec: {
+            hint?: string | null;
+            key: string;
+            kind: components["schemas"]["FieldKind"];
+            label: string;
+            required: boolean;
         };
         FinalizeResponse: {
             /** Format: uuid */
@@ -2217,6 +2305,66 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        IntegrationResponse: {
+            integration: components["schemas"]["IntegrationView"];
+            /** Format: uuid */
+            request_id: string;
+        };
+        IntegrationTestResponse: {
+            integration: components["schemas"]["IntegrationView"];
+            /** Format: uuid */
+            request_id: string;
+            test: components["schemas"]["TestResult"];
+        };
+        IntegrationUpsert: {
+            environment: string;
+            /** Format: int64 */
+            expected_revision?: number | null;
+            provider: string;
+            /** @description key omitted = keep, string = replace, null = remove. */
+            secrets?: {
+                [key: string]: string | null;
+            };
+            settings?: {
+                [key: string]: string;
+            };
+        };
+        IntegrationView: {
+            category: components["schemas"]["Category"];
+            /** Format: date-time */
+            created_at?: string | null;
+            enabled: boolean;
+            environment?: null | components["schemas"]["Environment"];
+            /** Format: date-time */
+            last_test_at?: string | null;
+            last_test_code?: string | null;
+            last_test_message?: string | null;
+            mode: components["schemas"]["Mode"];
+            provider?: string | null;
+            /** Format: int64 */
+            revision?: number | null;
+            runtime: components["schemas"]["RuntimeView"];
+            /** @description One entry per IDENTIFIER/SECRET field of the provider spec. */
+            secrets: components["schemas"]["SecretView"][];
+            /** @description Non-secret settings only. */
+            settings: {
+                [key: string]: string;
+            };
+            /** @description NOT_CONFIGURED | CONFIGURED_UNTESTED | TESTING | VERIFIED | ERROR */
+            status: string;
+            /** Format: date-time */
+            updated_at?: string | null;
+            /** Format: uuid */
+            updated_by?: string | null;
+            /** Format: int64 */
+            verified_revision?: number | null;
+        };
+        IntegrationsListResponse: {
+            catalog: components["schemas"]["CatalogEntry"][];
+            integrations: components["schemas"]["IntegrationView"][];
+            /** Format: uuid */
+            request_id: string;
+        };
         ListingApplicationRequest: {
             /** Format: uuid */
             category_id: string;
@@ -2293,6 +2441,8 @@ export interface components {
             request_id: string;
             revoked: boolean;
         };
+        /** @enum {string} */
+        Mode: "NONE" | "MOCK" | "DEVELOPMENT" | "SANDBOX" | "LIVE_UNVERIFIED" | "LIVE_VERIFIED";
         MyPasswordRequest: {
             current_password: string;
             new_password: string;
@@ -2393,6 +2543,34 @@ export interface components {
             /** Format: int64 */
             tasks_due_today: number;
         };
+        /**
+         * @description Operational overview feed for the admin dashboard (docs/06). Counts and
+         *     references only — no customer identity data or address snapshots.
+         */
+        OpsOverview: {
+            /** @description Cleaning jobs still open. */
+            cleaning_open: components["schemas"]["OverviewCleaning"][];
+            /** @description ACTIVE listing commitments ending within 14 days (or already past). */
+            expiring_commitments: components["schemas"]["OverviewCommitment"][];
+            /** Format: date-time */
+            generated_at: string;
+            /** Format: date-time */
+            identity_oldest_pending_at?: string | null;
+            /** Format: int64 */
+            identity_pending: number;
+            /** @description Open/in-progress staff tasks past their visit slot or older than 24h. */
+            overdue_tasks: components["schemas"]["OverviewTask"][];
+            pending_renewals: components["schemas"]["OverviewRenewal"][];
+            /** @description PICKUP visits whose slot already ended without completion. */
+            pickup_backlog: components["schemas"]["OverviewVisit"][];
+            /** @description DELIVERY visits scheduled in the future. */
+            upcoming_deliveries: components["schemas"]["OverviewVisit"][];
+        };
+        OpsOverviewResponse: {
+            overview: components["schemas"]["OpsOverview"];
+            /** Format: uuid */
+            request_id: string;
+        };
         OrderItemView: {
             /** Format: int64 */
             deposit_paise: number;
@@ -2436,6 +2614,60 @@ export interface components {
             /** Format: uuid */
             challenge_id: string;
             code: string;
+        };
+        OverviewCleaning: {
+            cleaner_name: string;
+            /** Format: date-time */
+            dispatched_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            items: number;
+            state: string;
+        };
+        OverviewCommitment: {
+            /** Format: date-time */
+            end_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            listing_id: string;
+        };
+        OverviewRenewal: {
+            /** Format: uuid */
+            commitment_id: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            requested_at: string;
+            state: string;
+        };
+        OverviewTask: {
+            /** Format: uuid */
+            assigned_to?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            state: string;
+            /** Format: date-time */
+            visit_starts_at?: string | null;
+        };
+        OverviewVisit: {
+            city_name?: string | null;
+            /** Format: date-time */
+            ends_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            item_refcount: number;
+            kind: string;
+            /** Format: date-time */
+            starts_at: string;
+            state: string;
         };
         Pagination: {
             /** Format: int32 */
@@ -2557,8 +2789,19 @@ export interface components {
             request_id: string;
             versions: components["schemas"]["PolicyVersionRow"][];
         };
+        ProviderSpec: {
+            candidate: boolean;
+            environments: components["schemas"]["Environment"][];
+            fields: components["schemas"]["FieldSpec"][];
+            key: string;
+            label: string;
+            note?: string | null;
+            testable: boolean;
+        };
         PublicationDecision: {
             approve: boolean;
+            /** @description Required when rejecting; recorded in the audit payload only. */
+            reason?: string | null;
         };
         QuoteItemBody: {
             delivery_pincode?: string | null;
@@ -2697,6 +2940,20 @@ export interface components {
             /** Format: uuid */
             request_id: string;
             roles: components["schemas"]["RoleRow"][];
+        };
+        RuntimeView: {
+            /** @description Always false today: real provider adapters are not implemented. */
+            active: boolean;
+            adapter: string;
+            /** Format: int64 */
+            loaded_revision?: number | null;
+            message: string;
+            restart_required: boolean;
+        };
+        SecretView: {
+            key: string;
+            masked?: string | null;
+            present: boolean;
         };
         SessionStatusResponse: {
             /** Format: uuid */
@@ -2851,11 +3108,16 @@ export interface components {
             /** Format: uuid */
             task_id: string;
         };
+        TestResult: {
+            code: string;
+            message: string;
+            mock: boolean;
+            status: string;
+            verified: boolean;
+        };
         TokenResponse: {
             access_token: string;
-            admin_factor_required: boolean;
             change_token?: string | null;
-            factor_token?: string | null;
             password_change_required: boolean;
             refresh_token: string;
             /** Format: uuid */
@@ -3493,6 +3755,128 @@ export interface operations {
             };
         };
     };
+    list_integrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationsListResponse"];
+                };
+            };
+        };
+    };
+    get_integration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationResponse"];
+                };
+            };
+        };
+    };
+    put_integration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationUpsert"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationResponse"];
+                };
+            };
+        };
+    };
+    delete_integration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationResponse"];
+                };
+            };
+        };
+    };
+    set_enablement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnablementRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationResponse"];
+                };
+            };
+        };
+    };
+    test_integration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationTestResponse"];
+                };
+            };
+        };
+    };
     listing_applications_list: {
         parameters: {
             query?: never;
@@ -3603,6 +3987,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OffersResponse"];
+                };
+            };
+        };
+    };
+    ops_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsOverviewResponse"];
                 };
             };
         };
@@ -4455,37 +4858,6 @@ export interface operations {
         };
         requestBody?: never;
         responses: never;
-    };
-    admin_factor: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminFactorRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenResponse"];
-                };
-            };
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
     };
     logout: {
         parameters: {

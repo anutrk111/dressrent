@@ -264,6 +264,33 @@ pub async fn metrics(
 }
 
 #[derive(serde::Serialize, ToSchema)]
+pub struct OpsOverviewResponse {
+    pub overview: admin_ops::OpsOverview,
+    pub request_id: Uuid,
+}
+
+/// Operational overview feed: deliveries, pickup backlog, cleaning delays,
+/// overdue tasks, identity backlog age, expiring commitments, pending renewals.
+#[utoipa::path(get, path = "/api/v1/admin/ops-overview", responses((status = 200, body = OpsOverviewResponse)))]
+pub async fn ops_overview(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "ops.assign", None, None, id).await {
+        return r;
+    }
+    match admin_ops::ops_overview(&state.pool).await {
+        Ok(o) => Json(OpsOverviewResponse {
+            overview: o,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[derive(serde::Serialize, ToSchema)]
 pub struct StaffTasksResponse {
     pub tasks: Vec<admin_ops::StaffTaskRow>,
     pub request_id: Uuid,

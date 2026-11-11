@@ -32,9 +32,6 @@ export function requestOtp(baseUrl: string, mobile: string) {
 export function verifyOtp(baseUrl: string, challengeId: string, code: string) {
   return post<TokenResponse>(baseUrl, '/api/v1/auth/otp/verify', { challenge_id: challengeId, code });
 }
-export function adminFactor(baseUrl: string, factorToken: string, pin: string) {
-  return post<TokenResponse>(baseUrl, '/api/v1/auth/admin-factor', { factor_token: factorToken, pin });
-}
 export function refreshSession(baseUrl: string, refreshToken: string) {
   return post<TokenResponse>(baseUrl, '/api/v1/auth/refresh', { refresh_token: refreshToken });
 }
@@ -198,6 +195,25 @@ export const getAgreement = (b: string, t: string, id: string) =>
 export interface OpsMetrics { open_reviews: number; recon_queue: number; pending_partner_applications: number; pending_identity_submissions: number; pending_listing_applications: number; tasks_due_today: number }
 export const getOpsMetrics = (b: string, t: string) => req<OpsMetrics>(b, 'GET', '/api/v1/admin/metrics', t);
 
+export type OpsOverviewVisit = components['schemas']['OverviewVisit'];
+export type OpsOverviewTask = components['schemas']['OverviewTask'];
+export type OpsOverviewCleaning = components['schemas']['OverviewCleaning'];
+export type OpsOverviewCommitment = components['schemas']['OverviewCommitment'];
+export type OpsOverviewRenewal = components['schemas']['OverviewRenewal'];
+export interface OpsOverview {
+  generated_at: string;
+  upcoming_deliveries: OpsOverviewVisit[];
+  pickup_backlog: OpsOverviewVisit[];
+  overdue_tasks: OpsOverviewTask[];
+  cleaning_open: OpsOverviewCleaning[];
+  identity_pending: number;
+  identity_oldest_pending_at: string | null;
+  expiring_commitments: OpsOverviewCommitment[];
+  pending_renewals: OpsOverviewRenewal[];
+}
+export interface OpsOverviewResponse { overview: OpsOverview; request_id: string }
+export const getOpsOverview = (b: string, t: string) => req<OpsOverviewResponse>(b, 'GET', '/api/v1/admin/ops-overview', t);
+
 export interface StaffTask { id: string; kind: string; state: string; order_item_id: string | null; unit_id: string | null; visit_id: string | null; assigned_to: string | null; notes: string | null; created_at: string }
 export interface StaffUser { id: string; mobile: string; display_name: string | null }
 export interface CleaningJob { id: string; cleaner_name: string; state: string; items: number; dispatched_at: string | null; returned_at: string | null }
@@ -256,8 +272,8 @@ export const updateUnit = (b: string, t: string, id: string, body: { readiness?:
 export const createUnitBlock = (b: string, t: string, unit: string, range: string, reason: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/units/${unit}/blocks`, t, { range, reason });
 export const getUnitCustody = (b: string, t: string, unit: string) => req<{ chain: { event: string; at: string; actor: string }[] }>(b, 'GET', `/api/v1/units/${unit}/custody`, t);
-export const decidePublication = (b: string, t: string, appId: string, approve: boolean) =>
-  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/publication-decisions`, t, { approve });
+export const decidePublication = (b: string, t: string, appId: string, approve: boolean, reason?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/publication-decisions`, t, { approve, ...(reason ? { reason } : {}) });
 
 export interface AdminCity { id: string; name: string; timezone: string; active: boolean }
 export interface Pincode { id: string; city_id: string; city_name: string; pincode: string; active: boolean }
@@ -473,3 +489,35 @@ export const getAnalyticsFunnel = (b: string, t: string, q: AnalyticsQuery) =>
   req<AnalyticsEnvelope<FunnelReport>>(b, 'GET', `/api/v1/admin/analytics/funnel${analyticsQs(q)}`, t);
 export const getAnalyticsPartners = (b: string, t: string, q: AnalyticsQuery) =>
   req<AnalyticsEnvelope<PartnerRow[]>>(b, 'GET', `/api/v1/admin/analytics/partners${analyticsQs(q)}`, t);
+
+// Integrations & providers (admin). Secret values are write-only: the API
+// returns masked hints only, and PUT semantics are keep/replace/remove.
+export type IntegrationView = components['schemas']['IntegrationView'];
+export type IntegrationRuntime = components['schemas']['RuntimeView'];
+export type IntegrationSecret = components['schemas']['SecretView'];
+export type IntegrationProvider = components['schemas']['ProviderSpec'];
+export type IntegrationField = components['schemas']['FieldSpec'];
+export type IntegrationTestResult = components['schemas']['TestResult'];
+export interface IntegrationCatalogEntry { category: components['schemas']['Category']; providers: IntegrationProvider[] }
+export interface IntegrationsResponse { integrations: IntegrationView[]; catalog: IntegrationCatalogEntry[]; request_id: string }
+export interface IntegrationResponse { integration: IntegrationView; request_id: string }
+export interface IntegrationTestResponse { integration: IntegrationView; test: IntegrationTestResult; request_id: string }
+export interface IntegrationUpsertBody {
+  provider: string;
+  environment: string;
+  settings?: Record<string, string>;
+  secrets?: Record<string, string | null>;
+  expected_revision?: number | null;
+}
+export const listIntegrations = (b: string, t: string) =>
+  req<IntegrationsResponse>(b, 'GET', '/api/v1/admin/integrations', t);
+export const getIntegration = (b: string, t: string, category: string) =>
+  req<IntegrationResponse>(b, 'GET', `/api/v1/admin/integrations/${category}`, t);
+export const upsertIntegration = (b: string, t: string, category: string, body: IntegrationUpsertBody) =>
+  req<IntegrationResponse>(b, 'PUT', `/api/v1/admin/integrations/${category}`, t, body);
+export const deleteIntegration = (b: string, t: string, category: string) =>
+  req<IntegrationResponse>(b, 'DELETE', `/api/v1/admin/integrations/${category}`, t);
+export const testIntegration = (b: string, t: string, category: string) =>
+  req<IntegrationTestResponse>(b, 'POST', `/api/v1/admin/integrations/${category}/test`, t, {});
+export const setIntegrationEnabled = (b: string, t: string, category: string, enabled: boolean, confirmLive = false) =>
+  req<IntegrationResponse>(b, 'POST', `/api/v1/admin/integrations/${category}/enablement`, t, { enabled, confirm_live: confirmLive });

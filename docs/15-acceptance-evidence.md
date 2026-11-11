@@ -78,7 +78,7 @@ Release gate: **NO-GO** — Phase C evidence incomplete (14 GAP + 1 provider BLO
 | --- | --- | --- |
 | Backend/Web/Mobile token contract (backend `payload.sig`, clients required 3-segment JWT) | `decodeExp` parses the real 2-segment token; fixtures use real shape | `api-client` 29/29, `mobile` 41/41 (`decodeExp accepts the real backend two-segment token…`) |
 | OTP brute-force (failed-attempt increment rolled back) | autocommit increment, cap in WHERE, `ct_eq`, per-mobile advisory lock | `otp_security` 6/6 (durable attempts, 20 concurrent guesses ≤5, single concurrent success, flood ≤5) |
-| Admin PIN unlimited attempts / reusable factor | `admin_factor_attempts` (0815): per-challenge cap, per-user lockout, one-time consume, audited | `identity::p0_03_*` 3 tests |
+| Admin PIN second factor removed | Password-only staff login per updated AGENTS.md; `admin_factor_attempts` (0815) retained for history only | `password_login.rs` lockout/race tests |
 | Suspended users keep access | per-request ACTIVE check in `AuthUser`; refresh revokes family | `identity::p0_04_*` 3 tests |
 | Delivery without approved identity | CUSTOMER handover gated at OTP issue and in-tx completion | `cr2_staff_otp::p0_05::*` 5 tests + `at_24_custody_chain` |
 

@@ -11,7 +11,7 @@ const SECURE = process.env.NODE_ENV === 'production';
 const OPTS = { httpOnly: true, sameSite: 'lax' as const, secure: SECURE, path: '/' };
 
 // POST /api/session — server-side credential exchange: accepts the OTP
-// challenge+code or admin factor+pin, exchanges them with the backend,
+// challenge+code or login ID + password, exchanges them with the backend,
 // validates the resulting token, and stores it in httpOnly cookies. The
 // access token never reaches browser JavaScript.
 export async function POST(req: Request) {
@@ -25,8 +25,6 @@ export async function POST(req: Request) {
   const creds =
     typeof b.challenge_id === 'string' && typeof b.code === 'string'
       ? { challenge_id: b.challenge_id, code: b.code }
-      : typeof b.factor_token === 'string' && typeof b.pin === 'string'
-        ? { factor_token: b.factor_token, pin: b.pin }
         : typeof b.login_id === 'string' && typeof b.password === 'string'
           ? { login_id: b.login_id, password: b.password }
           : typeof b.change_token === 'string' && typeof b.new_password === 'string'

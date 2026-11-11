@@ -98,54 +98,30 @@ async fn upload_media(app: &axum::Router, token: &str, purpose: &str) -> String 
 }
 
 async fn admin_token(pool: &PgPool, app: &axum::Router, mobile: &str) -> String {
-    sqlx::query("INSERT INTO users (mobile,is_admin) VALUES ($1,true)")
-        .bind(mobile)
+    let id: Uuid =
+        sqlx::query_scalar("INSERT INTO users (mobile,is_admin) VALUES ($1,true) RETURNING id")
+            .bind(mobile)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO role_bindings (user_id,role_key) VALUES ($1,'ADMIN')")
+        .bind(id)
         .execute(pool)
         .await
         .unwrap();
-    // Admin token must bypass second factor in tests: issue via pin provisioning.
-    let pin_hash = dr_persistence::crypto::hmac_sha256(
-        b"test-signing-key-32-bytes-padded!!",
-        b"admin-pin:4321",
-    );
-    sqlx::query("UPDATE users SET admin_pin_hash=$1 WHERE mobile=$2")
-        .bind(&pin_hash[..])
-        .bind(mobile)
-        .execute(pool)
+    let login = format!("t.{}", &mobile[3..]);
+    dr_persistence::identity::set_credentials(pool, id, &login, "Correct-Horse-9")
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO role_bindings (user_id,role_key) SELECT id,'ADMIN' FROM users WHERE mobile=$1",
-    )
-    .bind(mobile)
-    .execute(pool)
-    .await
-    .unwrap();
-    let (_, ch) = call(
+    let (_, t) = call(
         app,
         "POST",
-        "/api/v1/auth/otp/request",
+        "/api/v1/auth/password-login",
         None,
-        &json!({"mobile": mobile}).to_string(),
+        &json!({"login_id": login, "password": "Correct-Horse-9"}).to_string(),
     )
     .await;
-    let (_, body) = call(
-        app,
-        "POST",
-        "/api/v1/auth/otp/verify",
-        None,
-        &json!({"challenge_id": ch["challenge_id"], "code": "123456"}).to_string(),
-    )
-    .await;
-    let (_, tokens) = call(
-        app,
-        "POST",
-        "/api/v1/auth/admin-factor",
-        None,
-        &json!({"factor_token": body["factor_token"], "pin": "4321"}).to_string(),
-    )
-    .await;
-    tokens["access_token"].as_str().unwrap().to_owned()
+    t["access_token"].as_str().unwrap().to_owned()
 }
 
 fn _unused() {}

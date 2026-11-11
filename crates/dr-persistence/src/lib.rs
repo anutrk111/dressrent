@@ -7,6 +7,7 @@ pub mod checkout;
 pub mod crypto;
 pub mod idempotency;
 pub mod identity;
+pub mod integrations;
 pub mod invariants;
 pub mod media;
 pub mod notifications;
