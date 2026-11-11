@@ -346,8 +346,8 @@ export const reactivateUser = (b: string, t: string, id: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/admin/users/${id}/reactivate`, t, {});
 export const grantRole = (b: string, t: string, id: string, grant: UserGrant) =>
   req<{ binding_id: string }>(b, 'POST', `/api/v1/admin/users/${id}/roles`, t, grant);
-export const revokeRoleBinding = (b: string, t: string, bindingId: string, reason?: string) =>
-  req<Record<string, unknown>>(b, 'DELETE', `/api/v1/admin/role-bindings/${bindingId}${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`, t, {});
+export const revokeRoleBinding = (b: string, t: string, bindingId: string, body?: { reason?: string }) =>
+  req<Record<string, unknown>>(b, 'DELETE', `/api/v1/admin/role-bindings/${bindingId}`, t, body ?? {});
 export const changeMyPassword = (b: string, t: string, currentPassword: string, newPassword: string) =>
   req<TokenResponse>(b, 'POST', '/api/v1/me/password', t, { current_password: currentPassword, new_password: newPassword });
 

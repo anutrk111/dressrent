@@ -279,6 +279,7 @@ function ManageRolesSheet({
     try {
       await fn();
       toast.success(done);
+      setReason('');
       onChanged();
     } catch (e) {
       setError(MESSAGES[code(e)] ?? `Failed (${code(e)})`);
@@ -303,7 +304,7 @@ function ManageRolesSheet({
               <Button size="sm" variant="ghost" loading={busy}
                 onClick={() => {
                   if (!window.confirm(`Revoke ${b.role_key}${b.city_name ? ` (${b.city_name})` : ''} from ${user.display_name ?? user.mobile}?`)) return;
-                  void act(() => revokeRoleBinding(BFF, '', b.id, reason.trim() || undefined), 'Grant removed');
+                  void act(() => revokeRoleBinding(BFF, '', b.id, reason.trim() ? { reason: reason.trim() } : {}), 'Grant removed');
                 }}>
                 Remove
               </Button>
@@ -318,7 +319,7 @@ function ManageRolesSheet({
               {roles.map((r) => <SelectItem key={r.key} value={r.key}>{r.key}</SelectItem>)}
             </SelectViewport></SelectContent>
           </SelectRoot>
-          <Input placeholder="Reason (recorded in audit)" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <Input placeholder="Reason (recorded in audit, max 500)" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           <SelectRoot value={city} onValueChange={setCity}>
             <SelectTrigger><SelectValue placeholder="Scope" /></SelectTrigger>
             <SelectContent><SelectViewport>
@@ -327,13 +328,13 @@ function ManageRolesSheet({
             </SelectViewport></SelectContent>
           </SelectRoot>
           <Button variant="secondary" disabled={!role} loading={busy}
-            onClick={() => void act(
-              () => {
-                if (!window.confirm(`Grant ${role}${city === GLOBAL ? ' (GLOBAL)' : ''} to ${user.display_name ?? user.mobile}?`)) return Promise.reject(new Error('cancelled'));
-                return grantRole(BFF, '', user.id, { role_key: role, ...(city === GLOBAL ? {} : { city_id: city }), ...(reason.trim() ? { reason: reason.trim() } : {}) } as UserGrant);
-              },
-              'Grant added',
-            )}>
+            onClick={() => {
+              if (!window.confirm(`Grant ${role}${city === GLOBAL ? ' (GLOBAL)' : ''} to ${user.display_name ?? user.mobile}?`)) return;
+              void act(
+                () => grantRole(BFF, '', user.id, { role_key: role, ...(city === GLOBAL ? {} : { city_id: city }), ...(reason.trim() ? { reason: reason.trim() } : {}) } as UserGrant),
+                'Grant added',
+              );
+            }}>
             Add grant
           </Button>
         </div>

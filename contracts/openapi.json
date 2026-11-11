@@ -1340,6 +1340,16 @@
           "admin_users"
         ],
         "operationId": "revoke_binding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeBindingRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": ""
@@ -4287,6 +4297,12 @@
             ],
             "format": "uuid"
           },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "role_key": {
             "type": "string"
           }
@@ -6502,6 +6518,17 @@
           }
         }
       },
+      "RevokeBindingRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "RoleBindingRow": {
         "type": "object",
         "required": [
@@ -6577,7 +6604,8 @@
           "key",
           "description",
           "permission_count",
-          "member_count"
+          "member_count",
+          "permission_keys"
         ],
         "properties": {
           "description": {
@@ -6593,6 +6621,12 @@
           "permission_count": {
             "type": "integer",
             "format": "int64"
+          },
+          "permission_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

@@ -8,7 +8,7 @@ use crate::{
 };
 use axum::{
     Extension, Json,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -46,6 +46,10 @@ pub struct SuspendRequest {
     pub reason: Option<String>,
 }
 #[derive(Deserialize, ToSchema)]
+pub struct RevokeBindingRequest {
+    pub reason: Option<String>,
+}
+#[derive(Deserialize, ToSchema)]
 pub struct GrantRoleRequest {
     pub role_key: String,
     pub city_id: Option<Uuid>,
@@ -61,6 +65,14 @@ pub struct CreatedUserResponse {
 pub struct BindingResponse {
     pub binding_id: Uuid,
     pub request_id: Uuid,
+}
+
+const MAX_REASON_LEN: usize = 500;
+
+fn check_reason(reason: Option<&str>, id: RequestId) -> Option<Response> {
+    reason
+        .is_some_and(|r| r.len() > MAX_REASON_LEN)
+        .then(|| err("REASON_TOO_LONG", StatusCode::UNPROCESSABLE_ENTITY, id))
 }
 
 fn err(code: &str, status: StatusCode, id: RequestId) -> Response {
@@ -300,20 +312,23 @@ pub async fn grant_role(
     }
 }
 
-#[utoipa::path(delete, path = "/api/v1/admin/role-bindings/{binding_id}",
+#[utoipa::path(delete, path = "/api/v1/admin/role-bindings/{binding_id}", request_body = RevokeBindingRequest,
     responses((status = 200), (status = 401, body = ApiError), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn revoke_binding(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
     user: AuthUser,
     Path(binding_id): Path<Uuid>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
+    body: Option<Json<RevokeBindingRequest>>,
 ) -> Response {
-    let reason = q.get("reason").map(String::as_str);
+    let reason = body.and_then(|b| b.0.reason);
+    if let Some(r) = check_reason(reason.as_deref(), id) {
+        return r;
+    }
     if let Err(r) = gate(&state, user, id).await {
         return r;
     }
-    match user_admin::revoke_binding(&state.pool, user.0, binding_id, reason).await {
+    match user_admin::revoke_binding(&state.pool, user.0, binding_id, reason.as_deref()).await {
         Ok(()) => Json(json!({"ok":true,"request_id":id.0})).into_response(),
         Err(e) => map(e, id),
     }
