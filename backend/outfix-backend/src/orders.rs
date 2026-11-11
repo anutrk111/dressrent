@@ -6,6 +6,7 @@ use axum::{
 };
 use chrono::{Duration, NaiveDate, Utc};
 use serde_json::json;
+use sha2::Digest;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -189,10 +190,13 @@ pub async fn create_order(
         .payment_method
         .clone()
         .unwrap_or_else(|| "DEMO_UPI".to_string());
+    // order access token (returned once, stored hashed)
+    let access_token = format!("outfix_ot_{}", uuid::Uuid::new_v4().simple());
+    let token_hash = format!("{:x}", sha2::Sha256::digest(access_token.as_bytes()));
     let order_id: Uuid = sqlx::query_scalar(
         "INSERT INTO orders (order_number,customer_id,shipping_address_id,subtotal_rental_paise,
-            security_deposit_total_paise,discount_paise,grand_total_paise,payment_method,payment_status,order_status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PAID','CONFIRMED') RETURNING id",
+            security_deposit_total_paise,discount_paise,grand_total_paise,payment_method,payment_status,order_status,access_token_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PAID','CONFIRMED',$9) RETURNING id",
     )
     .bind(&order_number)
     .bind(user_id)
@@ -202,6 +206,7 @@ pub async fn create_order(
     .bind(discount_paise)
     .bind(subtotal - discount_paise + deposit_total)
     .bind(&payment_method)
+    .bind(&token_hash)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -263,20 +268,26 @@ pub async fn create_order(
         "grand_total_paise": subtotal - discount_paise + deposit_total,
         "discount_paise": discount_paise,
         "coupon_code": coupon_code_used,
+        "access_token": access_token,
         "payment_status": "PAID",
         "demo": true,
     })))
 }
 
+fn token_hash(t: &str) -> String {
+    format!("{:x}", sha2::Sha256::digest(t.as_bytes()))
+}
+
 pub async fn order_detail(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let row = sqlx::query(
         "SELECT o.id,o.order_number,u.full_name AS customer_name,u.phone,
             o.subtotal_rental_paise,o.security_deposit_total_paise,o.discount_paise,o.delivery_fee_paise,
             o.grand_total_paise,o.payment_method,o.payment_status,o.order_status,
-            a.street_address AS address,a.city,o.created_at
+            a.street_address AS address,a.city,o.created_at,o.access_token_hash
          FROM orders o
          JOIN users u ON u.id=o.customer_id
          JOIN user_addresses a ON a.id=o.shipping_address_id
@@ -286,6 +297,13 @@ pub async fn order_detail(
     .fetch_optional(&pool)
     .await?
     .ok_or_else(ApiError::not_found)?;
+    // PII gate: orders with an access token require it; generic 404 otherwise
+    if let Some(h) = row.get::<Option<String>,_>("access_token_hash") {
+        let t = q.get("access_token").cloned().unwrap_or_default();
+        if token_hash(&t) != h {
+            return Err(ApiError::not_found());
+        }
+    }
 
     let order = OrderRow {
         id: row.get("id"),
@@ -355,6 +373,16 @@ pub async fn order_lookup(
     if number.is_empty() || phone.len() < 8 {
         return Err(ApiError::bad_request("order number and phone are required"));
     }
+    // rate limit: 10 lookups per phone per hour
+    static LOOKUP_ATTEMPTS: std::sync::OnceLock<tokio::sync::Mutex<std::collections::HashMap<String,(u32,std::time::Instant)>>> = std::sync::OnceLock::new();
+    let attempts = LOOKUP_ATTEMPTS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
+    {
+        let mut m = attempts.lock().await;
+        let e = m.entry(phone.to_string()).or_insert((0, std::time::Instant::now()));
+        if e.1.elapsed().as_secs() > 3600 { *e = (0, std::time::Instant::now()); }
+        e.0 += 1;
+        if e.0 > 10 { return Err(ApiError::conflict("too many lookups — try again later")); }
+    }
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT o.id FROM orders o JOIN users u ON u.id=o.customer_id
          WHERE o.order_number=$1 AND u.phone=$2",
@@ -364,7 +392,13 @@ pub async fn order_lookup(
     .fetch_optional(&pool)
     .await?;
     match id {
-        Some(id) => Ok(Json(json!({"order_id": id}))),
+        Some(id) => {
+            // issue fresh access token (phone+number verified)
+            let access_token = format!("outfix_ot_{}", uuid::Uuid::new_v4().simple());
+            let _ = sqlx::query("UPDATE orders SET access_token_hash=$2 WHERE id=$1")
+                .bind(id).bind(token_hash(&access_token)).execute(&pool).await;
+            Ok(Json(json!({"order_id": id, "access_token": access_token})))
+        }
         None => Err(ApiError::not_found()),
     }
 }
@@ -374,14 +408,15 @@ pub async fn cancel_own_order(
     Path(id): Path<Uuid>,
     Json(body): Json<serde_json::Value>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let phone = body.get("phone").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-    if phone.len() < 8 { return Err(ApiError::bad_request("phone required")); }
+    let token = body.get("access_token").and_then(|v| v.as_str()).unwrap_or("");
+    if token.is_empty() { return Err(ApiError::bad_request("access_token required")); }
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
-        "SELECT o.order_status,u.phone FROM orders o JOIN users u ON u.id=o.customer_id WHERE o.id=$1 FOR UPDATE OF o",
+        "SELECT o.order_status,o.access_token_hash FROM orders o WHERE o.id=$1 FOR UPDATE",
     ).bind(id).fetch_optional(&mut *tx).await?.ok_or_else(ApiError::not_found)?;
-    if row.get::<String,_>("phone") != phone {
-        return Err(ApiError::unauthorized());
+    let stored: Option<String> = row.get("access_token_hash");
+    if stored.as_deref() != Some(token_hash(token).as_str()) {
+        return Err(ApiError::not_found());
     }
     let status: String = row.get("order_status");
     if status != "CONFIRMED" {

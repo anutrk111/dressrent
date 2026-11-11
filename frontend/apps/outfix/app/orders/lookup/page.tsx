@@ -15,7 +15,7 @@ export default function OrderLookup() {
     setErr(''); setBusy(true);
     try {
       const r = await api.lookupOrder(number.trim(), phone.trim());
-      router.push(`/orders/${r.order_id}`);
+      router.push(`/orders/${r.order_id}?t=${encodeURIComponent(r.access_token)}`);
     } catch {
       setErr('No order found with that number and phone. Check both and try again.');
     } finally { setBusy(false); }

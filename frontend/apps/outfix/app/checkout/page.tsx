@@ -35,7 +35,7 @@ export default function CheckoutPage() {
       });
       setOrderDays(f.days);
       clear();
-      router.push(`/orders/${r.order_id}?placed=1`);
+      router.push(`/orders/${r.order_id}?placed=1&t=${encodeURIComponent(r.access_token)}`);
     } catch (e2) { setErr(e2 instanceof Error ? e2.message : 'order failed'); setBusy(false); }
   }
 

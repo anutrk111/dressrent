@@ -33,9 +33,7 @@ struct Claims {
 }
 
 fn jwt_secret() -> Vec<u8> {
-    std::env::var("JWT_SECRET")
-        .unwrap_or_else(|_| "outfix-dev-secret-change-me".to_string())
-        .into_bytes()
+    std::env::var("JWT_SECRET").expect("JWT_SECRET required").into_bytes()
 }
 
 fn sign_token() -> String {
@@ -70,8 +68,8 @@ pub async fn login(
             .and_then(|h| Argon2::default().verify_password(body.password.as_bytes(), &h).ok())
             .is_some()
     } else {
-        let expected_id = std::env::var("OUTFIX_ADMIN_ID").unwrap_or_else(|_| "admin".into());
-        let expected_pw = std::env::var("OUTFIX_ADMIN_KEY").unwrap_or_else(|_| "outfix-admin".into());
+        let expected_id = std::env::var("OUTFIX_ADMIN_ID").expect("OUTFIX_ADMIN_ID required");
+        let expected_pw = std::env::var("OUTFIX_ADMIN_KEY").expect("OUTFIX_ADMIN_KEY required");
         body.login_id == expected_id && body.password == expected_pw
     };
     if !password_ok {
@@ -813,7 +811,7 @@ pub async fn change_password(
         Some(h) => PasswordHash::new(&h).ok()
             .and_then(|ph| Argon2::default().verify_password(current.as_bytes(), &ph).ok()).is_some(),
         None => {
-            let expected_pw = std::env::var("OUTFIX_ADMIN_KEY").unwrap_or_else(|_| "outfix-admin".into());
+            let expected_pw = std::env::var("OUTFIX_ADMIN_KEY").expect("OUTFIX_ADMIN_KEY required");
             current == expected_pw
         }
     };

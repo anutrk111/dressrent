@@ -23,6 +23,17 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(8788);
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL required");
+    // secret guard: no placeholder/missing secrets outside development
+    let is_dev = std::env::var("OUTFIX_ENV").unwrap_or_else(|_| "development".into()) == "development";
+    if !is_dev {
+        for (k, placeholder) in [
+            ("JWT_SECRET", "outfix-dev"),
+            ("OUTFIX_ADMIN_KEY", "outfix-admin"),
+        ] {
+            let v = std::env::var(k).unwrap_or_default();
+            assert!(!v.is_empty() && !v.contains(placeholder), "{k} missing or set to documented placeholder — refusing to start outside development");
+        }
+    }
 
     let pool = db::connect(&database_url)
         .await
