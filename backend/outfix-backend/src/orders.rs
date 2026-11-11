@@ -278,11 +278,20 @@ fn token_hash(t: &str) -> String {
     format!("{:x}", sha2::Sha256::digest(t.as_bytes()))
 }
 
+fn order_token_from(req: &axum::http::Request<axum::body::Body>) -> String {
+    req.headers()
+        .get("x-order-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string()
+}
+
 pub async fn order_detail(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+    req: axum::http::Request<axum::body::Body>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    let token = order_token_from(&req);
     let row = sqlx::query(
         "SELECT o.id,o.order_number,u.full_name AS customer_name,u.phone,
             o.subtotal_rental_paise,o.security_deposit_total_paise,o.discount_paise,o.delivery_fee_paise,
@@ -297,12 +306,13 @@ pub async fn order_detail(
     .fetch_optional(&pool)
     .await?
     .ok_or_else(ApiError::not_found)?;
-    // PII gate: orders with an access token require it; generic 404 otherwise
-    if let Some(h) = row.get::<Option<String>,_>("access_token_hash") {
-        let t = q.get("access_token").cloned().unwrap_or_default();
-        if token_hash(&t) != h {
-            return Err(ApiError::not_found());
-        }
+    // PII gate: every order requires its access token. NULL hash (legacy
+    // orders) denies detail — recovery is via order lookup which issues a
+    // fresh token after order-number + phone verification.
+    let stored: Option<String> = row.get("access_token_hash");
+    match stored {
+        Some(h) if token_hash(&token) == h => {}
+        _ => return Err(ApiError::not_found()),
     }
 
     let order = OrderRow {
@@ -393,10 +403,14 @@ pub async fn order_lookup(
     .await?;
     match id {
         Some(id) => {
-            // issue fresh access token (phone+number verified)
+            // recovery flow: order number + phone match issues a fresh token.
+            // This is NOT OTP-verified ownership — it is a best-effort
+            // recovery gated by rate limiting and generic errors.
+            let mut tx = pool.begin().await?;
             let access_token = format!("outfix_ot_{}", uuid::Uuid::new_v4().simple());
-            let _ = sqlx::query("UPDATE orders SET access_token_hash=$2 WHERE id=$1")
-                .bind(id).bind(token_hash(&access_token)).execute(&pool).await;
+            sqlx::query("UPDATE orders SET access_token_hash=$2 WHERE id=$1")
+                .bind(id).bind(token_hash(&access_token)).execute(&mut *tx).await?;
+            tx.commit().await?;
             Ok(Json(json!({"order_id": id, "access_token": access_token})))
         }
         None => Err(ApiError::not_found()),
@@ -406,17 +420,23 @@ pub async fn order_lookup(
 pub async fn cancel_own_order(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    Json(body): Json<serde_json::Value>,
+    req: axum::http::Request<axum::body::Body>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let token = body.get("access_token").and_then(|v| v.as_str()).unwrap_or("");
-    if token.is_empty() { return Err(ApiError::bad_request("access_token required")); }
+    let token = req
+        .headers()
+        .get("x-order-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    if token.is_empty() { return Err(ApiError::not_found()); }
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
         "SELECT o.order_status,o.access_token_hash FROM orders o WHERE o.id=$1 FOR UPDATE",
     ).bind(id).fetch_optional(&mut *tx).await?.ok_or_else(ApiError::not_found)?;
     let stored: Option<String> = row.get("access_token_hash");
-    if stored.as_deref() != Some(token_hash(token).as_str()) {
-        return Err(ApiError::not_found());
+    match stored {
+        Some(h) if h == token_hash(&token) => {}
+        _ => return Err(ApiError::not_found()),
     }
     let status: String = row.get("order_status");
     if status != "CONFIRMED" {

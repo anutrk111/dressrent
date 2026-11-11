@@ -1,4 +1,5 @@
 import { api } from '../../../lib/api';
+import { cookies } from 'next/headers';
 import { inr, fmtDate } from '../../../lib/format';
 import { notFound } from 'next/navigation';
 import CancelOrderButton from '../../../components/cancel-order-button';
@@ -8,18 +9,19 @@ export const dynamic = 'force-dynamic';
 
 const FLOW = ['CONFIRMED', 'ALTERATION', 'DISPATCHED', 'DELIVERED', 'RETURN_DUE', 'QC', 'COMPLETED'];
 
-export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ placed?: string; t?: string }> }) {
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ placed?: string }> }) {
   const { id } = await params;
-  const { placed, t } = await searchParams;
+  const { placed } = await searchParams;
   let o;
-  try { o = await api.order(id, t); } catch { notFound(); }
+  const token = (await cookies()).get(`outfix_ot_${id}`)?.value;
+  try { o = await api.order(id, token); } catch { notFound(); }
   const idx = Math.max(0, FLOW.indexOf(o.order_status));
   return (
     <section className="section">
       {placed === '1' && <p className="success">Order placed — this is a demo; no payment was processed.</p>}
       <h1>Order {o.order_number}</h1>
       <p className="muted">Placed {fmtDate(o.created_at)} · {o.customer_name} · {o.city}</p>
-      <p><CancelOrderButton id={o.id} token={t ?? ''} status={o.order_status} />{' '}
+      <p><CancelOrderButton id={o.id} status={o.order_status} />{' '}
         {o.order_status === 'COMPLETED' && o.phone && <ReviewForm orderId={o.id} phone={o.phone} outfitName={o.items[0]?.outfit_name} />}</p>
       <div className="timeline">
         {FLOW.map((s, i) => (

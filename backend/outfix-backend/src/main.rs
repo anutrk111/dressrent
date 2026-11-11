@@ -23,17 +23,7 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(8788);
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL required");
-    // secret guard: no placeholder/missing secrets outside development
-    let is_dev = std::env::var("OUTFIX_ENV").unwrap_or_else(|_| "development".into()) == "development";
-    if !is_dev {
-        for (k, placeholder) in [
-            ("JWT_SECRET", "outfix-dev"),
-            ("OUTFIX_ADMIN_KEY", "outfix-admin"),
-        ] {
-            let v = std::env::var(k).unwrap_or_default();
-            assert!(!v.is_empty() && !v.contains(placeholder), "{k} missing or set to documented placeholder — refusing to start outside development");
-        }
-    }
+    check_secrets(std::env::var("OUTFIX_ENV").ok().as_deref());
 
     let pool = db::connect(&database_url)
         .await
@@ -62,4 +52,82 @@ async fn main() {
         .expect("bind failed");
     tracing::info!(port, "outfix backend listening");
     axum::serve(listener, app).await.expect("serve failed");
+}
+
+/// Fail-closed secret validation. Only an explicit development environment
+/// permits development-grade secrets; anything else (including unset or
+/// unrecognized OUTFIX_ENV) is treated as production.
+fn check_secrets(outfix_env: Option<&str>) -> Result<(), String> {
+    const DEV_ENVS: [&str; 3] = ["development", "dev", "local"];
+    let is_dev = outfix_env.map(|e| DEV_ENVS.contains(&e)).unwrap_or(false);
+    if is_dev {
+        return Ok(());
+    }
+    let placeholders = ["change-me", "outfix-dev", "outfix-admin", "dev-secret", "example"];
+    let jwt = std::env::var("JWT_SECRET").unwrap_or_default();
+    if jwt.len() < 32 {
+        return Err("JWT_SECRET missing or shorter than 32 chars".into());
+    }
+    if placeholders.iter().any(|p| jwt.contains(p)) {
+        return Err("JWT_SECRET matches a documented placeholder".into());
+    }
+    for k in ["OUTFIX_ADMIN_ID", "OUTFIX_ADMIN_KEY"] {
+        let v = std::env::var(k).unwrap_or_default();
+        if v.is_empty() {
+            return Err(format!("{k} is required outside development"));
+        }
+        if placeholders.iter().any(|p| v.contains(p)) {
+            return Err(format!("{k} matches a documented placeholder"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_env_is_production() {
+        std::env::remove_var("JWT_SECRET");
+        std::env::remove_var("OUTFIX_ADMIN_ID");
+        std::env::remove_var("OUTFIX_ADMIN_KEY");
+        assert!(check_secrets(None).is_err());
+        assert!(check_secrets(Some("staging")).is_err());
+        assert!(check_secrets(Some("production")).is_err());
+        assert!(check_secrets(Some("bogus")).is_err());
+    }
+
+    #[test]
+    fn explicit_dev_permits() {
+        assert!(check_secrets(Some("development")).is_ok());
+        assert!(check_secrets(Some("dev")).is_ok());
+        assert!(check_secrets(Some("local")).is_ok());
+    }
+
+    #[test]
+    fn placeholders_rejected() {
+        for env in [None, Some("production")] {
+            std::env::set_var("JWT_SECRET", "change-me-32-bytes-minimum!!");
+            std::env::set_var("OUTFIX_ADMIN_ID", "admin");
+            std::env::set_var("OUTFIX_ADMIN_KEY", "change-me");
+            assert!(check_secrets(env).is_err(), "placeholder accepted for {env:?}");
+        }
+        std::env::remove_var("JWT_SECRET");
+        std::env::remove_var("OUTFIX_ADMIN_ID");
+        std::env::remove_var("OUTFIX_ADMIN_KEY");
+    }
+
+    #[test]
+    fn weak_jwt_rejected() {
+        std::env::set_var("JWT_SECRET", "short");
+        std::env::set_var("OUTFIX_ADMIN_ID", "ops-admin");
+        std::env::set_var("OUTFIX_ADMIN_KEY", "strong-admin-pass-123");
+        assert!(check_secrets(Some("production")).is_err());
+        std::env::set_var("JWT_SECRET", "a".repeat(40).as_str());
+        assert!(check_secrets(Some("production")).is_ok());
+        std::env::remove_var("JWT_SECRET");
+        std::env::remove_var("OUTFIX_ADMIN_ID");
+        std::env::remove_var("OUTFIX_ADMIN_KEY");
+    }
 }
