@@ -402,3 +402,176 @@ async fn cr2_slot_template_create_and_disable(pool: PgPool) {
     .await;
     assert_eq!(s, StatusCode::CONFLICT);
 }
+
+/// get_listing_application returns the application with partner, category,
+/// evidence, valuations and offers — the publication-queue detail context.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn admin_listing_application_detail(pool: PgPool) {
+    let owner = common::user(&pool).await;
+    let partner: uuid::Uuid = sqlx::query_scalar("INSERT INTO partner_profiles (type,owner_user_id,display_name) VALUES ('INDIVIDUAL',$1,'Test Partner') RETURNING id")
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let category: uuid::Uuid = sqlx::query_scalar("SELECT id FROM categories LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let app: uuid::Uuid = sqlx::query_scalar("INSERT INTO listing_applications (partner_profile_id,category_id,submitted_by,state) VALUES ($1,$2,$3,'APPROVAL_PENDING') RETURNING id")
+        .bind(partner)
+        .bind(category)
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let detail = dr_persistence::admin_ops::get_listing_application(&pool, app)
+        .await
+        .unwrap()
+        .expect("application must resolve");
+    assert_eq!(detail.partner_profile_id, partner);
+    assert_eq!(detail.partner_display_name, "Test Partner");
+    assert_eq!(detail.state, "APPROVAL_PENDING");
+    assert!(!detail.category_name.is_empty());
+    // A missing application returns None, not an error.
+    assert!(
+        dr_persistence::admin_ops::get_listing_application(&pool, uuid::Uuid::new_v4())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Inventory management: variant/unit creation, override, detail.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn admin_inventory_management(pool: PgPool) {
+    let actor = common::user(&pool).await;
+    let unit_id = common::unit(&pool).await; // fixture: listing+variant+unit
+    let (variant, listing): (uuid::Uuid, uuid::Uuid) = sqlx::query_as(
+        "SELECT v.id,v.listing_id FROM garment_units u JOIN variants v ON v.id=u.variant_id WHERE u.id=$1",
+    )
+    .bind(unit_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // Create a second variant on the same listing.
+    let v2 = dr_persistence::admin_ops::create_variant(
+        &pool,
+        listing,
+        "L",
+        serde_json::json!({}),
+        actor,
+    )
+    .await
+    .unwrap();
+    // Duplicate size_label on the same listing conflicts.
+    assert!(matches!(
+        dr_persistence::admin_ops::create_variant(
+            &pool,
+            listing,
+            "L",
+            serde_json::json!({}),
+            actor
+        )
+        .await,
+        Err(dr_persistence::admin_ops::AdminError::InvalidState)
+    ));
+    // Admit a unit under the new variant.
+    let u2 = dr_persistence::admin_ops::create_unit(&pool, v2, "SN-TEST-2", actor)
+        .await
+        .unwrap();
+    assert_ne!(u2, unit_id);
+    // Serial uniqueness.
+    assert!(matches!(
+        dr_persistence::admin_ops::create_unit(&pool, v2, "SN-TEST-2", actor).await,
+        Err(dr_persistence::admin_ops::AdminError::InvalidState)
+    ));
+    // Readiness override.
+    dr_persistence::admin_ops::update_unit(&pool, u2, Some("READY"), None, actor)
+        .await
+        .unwrap();
+    // Invalid readiness rejected.
+    assert!(matches!(
+        dr_persistence::admin_ops::update_unit(&pool, u2, Some("NOT_A_STATE"), None, actor).await,
+        Err(dr_persistence::admin_ops::AdminError::InvalidState)
+    ));
+    // Detail resolves with variant/listing.
+    let detail = dr_persistence::admin_ops::get_unit_detail(&pool, u2)
+        .await
+        .unwrap()
+        .expect("unit resolves");
+    assert_eq!(detail.serial, "SN-TEST-2");
+    assert_eq!(detail.readiness, "READY");
+    assert_eq!(detail.listing_id, listing);
+    assert_eq!(v2, detail.variant_id);
+    let _ = variant;
+}
+
+/// Listing lifecycle + taxonomy: pause/resume/suspend, detail, category/design CRUD.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn admin_listing_lifecycle_and_taxonomy(pool: PgPool) {
+    let actor = common::user(&pool).await;
+    let unit_id = common::unit(&pool).await;
+    let listing: uuid::Uuid = sqlx::query_scalar(
+        "SELECT v.listing_id FROM garment_units u JOIN variants v ON v.id=u.variant_id WHERE u.id=$1",
+    )
+    .bind(unit_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // Pause then resume, then suspend.
+    assert_eq!(
+        dr_persistence::admin_ops::set_listing_state(&pool, listing, "PAUSE", actor)
+            .await
+            .unwrap(),
+        "PAUSED"
+    );
+    assert_eq!(
+        dr_persistence::admin_ops::set_listing_state(&pool, listing, "RESUME", actor)
+            .await
+            .unwrap(),
+        "ACTIVE"
+    );
+    assert_eq!(
+        dr_persistence::admin_ops::set_listing_state(&pool, listing, "SUSPEND", actor)
+            .await
+            .unwrap(),
+        "SUSPENDED"
+    );
+    // Invalid action rejected.
+    assert!(matches!(
+        dr_persistence::admin_ops::set_listing_state(&pool, listing, "NOPE", actor).await,
+        Err(dr_persistence::admin_ops::AdminError::InvalidState)
+    ));
+    // Detail resolves with rollup.
+    let d = dr_persistence::admin_ops::get_listing_detail(&pool, listing)
+        .await
+        .unwrap()
+        .expect("listing resolves");
+    assert_eq!(d.publication_state, "SUSPENDED");
+    assert_eq!(d.unit_count, 1);
+    // Taxonomy: category + design.
+    let cat = dr_persistence::admin_ops::create_category(
+        &pool,
+        "Bridal",
+        None,
+        serde_json::json!({"required_photos":4}),
+        actor,
+    )
+    .await
+    .unwrap();
+    let design = dr_persistence::admin_ops::create_design(&pool, cat, "Bridal One", actor)
+        .await
+        .unwrap();
+    assert_ne!(cat, design);
+    // Duplicate design name under same category conflicts.
+    assert!(matches!(
+        dr_persistence::admin_ops::create_design(&pool, cat, "Bridal One", actor).await,
+        Err(dr_persistence::admin_ops::AdminError::InvalidState)
+    ));
+    // Self-parent and cycle rejected on update.
+    assert!(matches!(
+        dr_persistence::admin_ops::update_category(&pool, cat, None, Some(Some(cat)), None, actor)
+            .await,
+        Err(dr_persistence::admin_ops::AdminError::InvalidState)
+    ));
+}

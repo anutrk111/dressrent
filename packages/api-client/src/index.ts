@@ -228,7 +228,10 @@ export const decideIdentity = (b: string, t: string, id: string, decision: strin
 
 export interface ListingApplication { id: string; partner_profile_id: string; category_id: string; submitted_by: string; state: string; revision: number; evidence_count: number; created_at: string }
 export interface Offer { id: string; application_id: string; version: number; rent_paise: number; deposit_paise: number; owner_share_bps: number; daily_late_paise: number; min_commitment_days: number; expires_at: string; state: string; created_at: string }
+export interface ValuationReport { id: string; application_id: string; version: number; valuation_paise: number; condition_report_id: string | null; created_by: string; created_at: string }
+export interface ListingApplicationDetail { id: string; partner_profile_id: string; partner_display_name: string; partner_type: string; category_id: string; category_name: string; submitted_by: string; state: string; revision: number; evidence: unknown[] | Record<string, unknown>; valuations: ValuationReport[]; offers: Offer[]; created_at: string }
 export const listListingApplications = (b: string, t: string, state?: string) => req<{ applications: ListingApplication[] }>(b, 'GET', `/api/v1/admin/listing-applications${state ? `?state=${state}` : ''}`, t);
+export const getListingApplication = (b: string, t: string, id: string) => req<{ application: ListingApplicationDetail }>(b, 'GET', `/api/v1/admin/listing-applications/${id}`, t);
 export const listOffers = (b: string, t: string, state?: string) => req<{ offers: Offer[] }>(b, 'GET', `/api/v1/admin/offers${state ? `?state=${state}` : ''}`, t);
 export const decideEvidence = (b: string, t: string, appId: string, decision: string, reason?: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/evidence-decisions`, t, { decision, ...(reason ? { reason } : {}) });
@@ -241,6 +244,18 @@ export interface AdminListing { id: string; application_id: string; partner_prof
 export interface Unit { id: string; variant_id: string; serial: string; custody: string; readiness: string; condition_revision: number; created_at: string }
 export const listAdminListings = (b: string, t: string, state?: string) => req<{ listings: AdminListing[] }>(b, 'GET', `/api/v1/admin/listings${state ? `?state=${state}` : ''}`, t);
 export const listUnits = (b: string, t: string, readiness?: string) => req<{ units: Unit[] }>(b, 'GET', `/api/v1/admin/units${readiness ? `?readiness=${readiness}` : ''}`, t);
+export interface UnitOccupancy { kind: string; state: string; occupied_range: string; holder_type: string }
+export interface UnitDetail { id: string; variant_id: string; listing_id: string; serial: string; custody: string; readiness: string; condition_revision: number; occupancy: UnitOccupancy[]; created_at: string }
+export const getUnit = (b: string, t: string, id: string) => req<{ unit: UnitDetail }>(b, 'GET', `/api/v1/admin/units/${id}`, t);
+export const createVariant = (b: string, t: string, body: { listing_id: string; size_label: string; measurements: Record<string, unknown> }) =>
+  req<{ variant_id: string }>(b, 'POST', '/api/v1/admin/variants', t, body);
+export const createUnit = (b: string, t: string, body: { variant_id: string; serial: string }) =>
+  req<{ unit_id: string }>(b, 'POST', '/api/v1/admin/units', t, body);
+export const updateUnit = (b: string, t: string, id: string, body: { readiness?: string; custody?: string }) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/units/${id}`, t, body);
+export const createUnitBlock = (b: string, t: string, unit: string, range: string, reason: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/units/${unit}/blocks`, t, { range, reason });
+export const getUnitCustody = (b: string, t: string, unit: string) => req<{ chain: { event: string; at: string; actor: string }[] }>(b, 'GET', `/api/v1/units/${unit}/custody`, t);
 export const decidePublication = (b: string, t: string, appId: string, approve: boolean) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${appId}/publication-decisions`, t, { approve });
 
@@ -276,6 +291,18 @@ export interface Category { id: string; parent_id: string | null; name: string; 
 export interface Design { id: string; category_id: string; category_name: string; name: string }
 export interface Variant { id: string; listing_id: string; size_label: string; measurements: Record<string, unknown> }
 export const listCategories = (b: string, t: string) => req<{ categories: Category[] }>(b, 'GET', '/api/v1/admin/categories', t);
+export const createCategory = (b: string, t: string, body: { name: string; parent_id?: string; measurement_rules: Record<string, unknown> }) =>
+  req<{ category_id: string }>(b, 'POST', '/api/v1/admin/categories', t, body);
+export const updateCategory = (b: string, t: string, id: string, body: { name?: string; parent_id?: string | null; measurement_rules?: Record<string, unknown> }) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/categories/${id}`, t, body);
+export const createDesign = (b: string, t: string, body: { category_id: string; name: string }) =>
+  req<{ design_id: string }>(b, 'POST', '/api/v1/admin/designs', t, body);
+export const updateDesign = (b: string, t: string, id: string, name: string) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/designs/${id}`, t, { name });
+export interface AdminListingDetail { id: string; application_id: string; partner_profile_id: string; partner_display_name: string; category_name: string; publication_state: string; rent_paise: number | null; deposit_paise: number | null; owner_share_bps: number | null; commitment_end: string | null; variant_count: number; unit_count: number; created_at: string }
+export const getAdminListing = (b: string, t: string, id: string) => req<{ listing: AdminListingDetail }>(b, 'GET', `/api/v1/admin/listings/${id}`, t);
+export const updateListingState = (b: string, t: string, id: string, action: 'PAUSE' | 'RESUME' | 'SUSPEND') =>
+  req<{ publication_state: string }>(b, 'PATCH', `/api/v1/admin/listings/${id}`, t, { action });
 export const listDesigns = (b: string, t: string) => req<{ designs: Design[] }>(b, 'GET', '/api/v1/admin/designs', t);
 export const listVariants = (b: string, t: string) => req<{ variants: Variant[] }>(b, 'GET', '/api/v1/admin/variants', t);
 

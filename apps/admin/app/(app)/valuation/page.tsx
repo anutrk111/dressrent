@@ -1,7 +1,7 @@
 'use client';
-import { decideEvidence, listListingApplications, listOffers } from '@dressrent/api-client';
-import type { ListingApplication, Offer } from '@dressrent/api-client';
-import { Button, Column, DataTable, DateTimeText, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, FormField, IdChip, Input, MoneyText, PageHeader, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
+import { createOffer, createValuation, decideEvidence, listAgreementVersions, listListingApplications, listOffers } from '@dressrent/api-client';
+import type { AgreementVersion, ListingApplication, Offer } from '@dressrent/api-client';
+import { Button, Column, DataTable, DateTimeText, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, FormField, IdChip, Input, MoneyText, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
 
@@ -14,10 +14,16 @@ export default function Valuation() {
   const [deciding, setDeciding] = useState<{ app: ListingApplication; decision: string } | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [valuing, setValuing] = useState<ListingApplication | null>(null);
+  const [valuationPaise, setValuationPaise] = useState('');
+  const [valuationMedia, setValuationMedia] = useState('');
+  const [offering, setOffering] = useState<ListingApplication | null>(null);
+  const [agreements, setAgreements] = useState<AgreementVersion[] | null>(null);
+  const [offer, setOffer] = useState({ rent: '', deposit: '', share: '50', late: '0', days: '30', agreement: '', ttl: '86400' });
   const load = useCallback(() => {
     setError('');
-    void Promise.all([listListingApplications(BFF, ''), listOffers(BFF, '')])
-      .then(([a, o]) => { setApps(a.applications); setOffers(o.offers); })
+    void Promise.all([listListingApplications(BFF, ''), listOffers(BFF, ''), listAgreementVersions(BFF, '')])
+      .then(([a, o, g]) => { setApps(a.applications); setOffers(o.offers); setAgreements(g.agreements.filter((x) => x.kind === 'SUPPLIER')); })
       .catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
   }, []);
   useEffect(() => load(), [load]);
@@ -34,6 +40,14 @@ export default function Valuation() {
         <Button size="sm" variant="secondary" onClick={() => { setDeciding({ app: a, decision: 'NEEDS_INFORMATION' }); setReason(''); }}>Request info</Button>
         <Button size="sm" variant="destructive" onClick={() => { setDeciding({ app: a, decision: 'REJECTED' }); setReason(''); }}>Reject</Button>
       </div>
+    ) : null },
+    { key: 'act2', header: 'Valuation / offer', cell: (a) => a.state === 'VALUATION_PENDING' ? (
+      <div className="flex gap-1">
+        <Button size="sm" onClick={() => { setValuing(a); setValuationPaise(''); setValuationMedia(''); }}>Record valuation</Button>
+        <Button size="sm" variant="secondary" onClick={() => { setOffering(a); setOffer({ rent: '', deposit: '', share: '50', late: '0', days: '30', agreement: agreements?.[0]?.id ?? '', ttl: '86400' }); }}>Create offer</Button>
+      </div>
+    ) : a.state === 'OFFERED' ? (
+      <Button size="sm" variant="secondary" onClick={() => { setOffering(a); setOffer({ rent: '', deposit: '', share: '50', late: '0', days: '30', agreement: agreements?.[0]?.id ?? '', ttl: '86400' }); }}>New offer version</Button>
     ) : null },
   ];
   const offerCols: Column<Offer>[] = [
@@ -87,6 +101,56 @@ export default function Valuation() {
                   .catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))
                   .finally(() => setBusy(false));
               }}>Confirm</Button>
+            </DialogFooter>
+          </DialogContent>
+        ) : null}
+      </DialogRoot>
+      <DialogRoot open={valuing !== null} onOpenChange={(o) => !o && setValuing(null)}>
+        {valuing ? (
+          <DialogContent>
+            <DialogHeader><DialogTitle>Record valuation</DialogTitle><DialogDescription>Valuation value in paise; evidence media ids are attached for audit.</DialogDescription></DialogHeader>
+            <FormField label="Valuation (paise)"><Input inputMode="numeric" value={valuationPaise} onChange={(e) => setValuationPaise(e.target.value)} /></FormField>
+            <FormField label="Media ids (comma-separated)"><Input value={valuationMedia} onChange={(e) => setValuationMedia(e.target.value)} placeholder="optional" /></FormField>
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => setValuing(null)}>Cancel</Button>
+              <Button loading={busy} disabled={!valuationPaise || Number(valuationPaise) < 0} onClick={() => {
+                setBusy(true);
+                void createValuation(BFF, '', valuing.id, { valuation_paise: Number(valuationPaise), media: valuationMedia.split(',').map((m) => m.trim()).filter(Boolean) })
+                  .then(() => { toast.success('Valuation recorded'); setValuing(null); load(); })
+                  .catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))
+                  .finally(() => setBusy(false));
+              }}>Record</Button>
+            </DialogFooter>
+          </DialogContent>
+        ) : null}
+      </DialogRoot>
+      <DialogRoot open={offering !== null} onOpenChange={(o) => !o && setOffering(null)}>
+        {offering ? (
+          <DialogContent>
+            <DialogHeader><DialogTitle>Create offer</DialogTitle><DialogDescription>Terms are immutable once issued — the owner must accept before publication.</DialogDescription></DialogHeader>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="Rent (paise)"><Input inputMode="numeric" value={offer.rent} onChange={(e) => setOffer({ ...offer, rent: e.target.value })} /></FormField>
+              <FormField label="Deposit (paise)"><Input inputMode="numeric" value={offer.deposit} onChange={(e) => setOffer({ ...offer, deposit: e.target.value })} /></FormField>
+              <FormField label="Owner share (%)"><Input inputMode="numeric" value={offer.share} onChange={(e) => setOffer({ ...offer, share: e.target.value })} /></FormField>
+              <FormField label="Late fee/day (paise)"><Input inputMode="numeric" value={offer.late} onChange={(e) => setOffer({ ...offer, late: e.target.value })} /></FormField>
+              <FormField label="Min commitment (days)"><Input inputMode="numeric" value={offer.days} onChange={(e) => setOffer({ ...offer, days: e.target.value })} /></FormField>
+              <FormField label="Offer TTL (secs)"><Input inputMode="numeric" value={offer.ttl} onChange={(e) => setOffer({ ...offer, ttl: e.target.value })} /></FormField>
+            </div>
+            <FormField label="Agreement">
+              <SelectRoot value={offer.agreement} onValueChange={(v) => setOffer({ ...offer, agreement: v })}>
+                <SelectTrigger><SelectValue placeholder="Supplier agreement" /></SelectTrigger>
+                <SelectContent>{(agreements ?? []).map((a) => <SelectItem key={a.id} value={a.id}>{a.version}</SelectItem>)}</SelectContent>
+              </SelectRoot>
+            </FormField>
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => setOffering(null)}>Cancel</Button>
+              <Button loading={busy} disabled={!offer.rent || !offer.deposit || !offer.agreement} onClick={() => {
+                setBusy(true);
+                void createOffer(BFF, '', offering.id, { rent_paise: Number(offer.rent), deposit_paise: Number(offer.deposit), owner_share_bps: Math.round(Number(offer.share) * 100), daily_late_paise: Number(offer.late), min_commitment_days: Number(offer.days), agreement_id: offer.agreement, ttl_secs: Number(offer.ttl) })
+                  .then(() => { toast.success('Offer issued'); setOffering(null); load(); })
+                  .catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED'))
+                  .finally(() => setBusy(false));
+              }}>Issue offer</Button>
             </DialogFooter>
           </DialogContent>
         ) : null}

@@ -352,9 +352,24 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/admin/ops-reviews/{id}/resolve",
             post(admin::resolve_ops_review),
         )
+        .route(
+            "/api/v1/admin/listing-applications/{id}",
+            get(admin::listing_application_detail),
+        )
         .route("/api/v1/admin/offers", get(admin::offers_list))
         .route("/api/v1/admin/listings", get(admin::listings_list))
-        .route("/api/v1/admin/units", get(admin::units_list))
+        .route(
+            "/api/v1/admin/listings/{id}",
+            get(admin::listing_detail).patch(admin::set_listing_state),
+        )
+        .route(
+            "/api/v1/admin/units",
+            get(admin::units_list).post(admin::create_unit),
+        )
+        .route(
+            "/api/v1/admin/units/{id}",
+            get(admin::unit_detail).patch(admin::update_unit),
+        )
         .route("/api/v1/admin/cities", get(admin::cities_list))
         .route("/api/v1/admin/pincodes", get(admin::pincodes_list))
         .route("/api/v1/admin/inspections", get(admin::inspections_list))
@@ -376,9 +391,23 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/admin/notification-templates",
             get(admin::notification_templates_list),
         )
-        .route("/api/v1/admin/categories", get(admin::categories_list))
-        .route("/api/v1/admin/designs", get(admin::designs_list))
-        .route("/api/v1/admin/variants", get(admin::variants_list))
+        .route(
+            "/api/v1/admin/categories",
+            get(admin::categories_list).post(admin::create_category),
+        )
+        .route(
+            "/api/v1/admin/categories/{id}",
+            patch(admin::update_category),
+        )
+        .route(
+            "/api/v1/admin/designs",
+            get(admin::designs_list).post(admin::create_design),
+        )
+        .route("/api/v1/admin/designs/{id}", patch(admin::update_design))
+        .route(
+            "/api/v1/admin/variants",
+            get(admin::variants_list).post(admin::create_variant),
+        )
         .route(
             "/api/v1/admin/users",
             get(admin::admin_users_list).post(admin_users::create_user),
