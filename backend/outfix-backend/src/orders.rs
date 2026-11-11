@@ -689,7 +689,7 @@ mod access_tests {
             Path(fx.order_id),
             Request::builder()
                 .method("GET")
-                .uri(&format!("/x?access_token={}", fx.token))
+                .uri(format!("/x?access_token={}", fx.token))
                 .body(Body::empty())
                 .unwrap(),
         )
