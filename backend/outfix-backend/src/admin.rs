@@ -1336,7 +1336,7 @@ pub async fn admin_user_update(
 #[cfg(test)]
 mod rbac_tests {
     use super::*;
-    use axum::extract::{Path, Query};
+    use axum::extract::Path;
     use axum::Extension;
 
     fn ctx(role: &str, login: &str) -> Extension<AdminCtx> {
@@ -1395,9 +1395,6 @@ mod rbac_tests {
             .await
             .is_err());
         // SUPPORT can create
-        let ok = Json(
-            json!({"login_id":format!("u{}","x".repeat(8)),"password":"password123","role":"FULFILLMENT","display_name":"Test"}),
-        );
         // login_id must be unique-ish; use uuid suffix
         let lid = format!("u{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let ok = Json(json!({"login_id":lid,"password":"password123","role":"FULFILLMENT"}));
