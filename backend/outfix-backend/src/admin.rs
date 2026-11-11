@@ -15,19 +15,22 @@ use serde_json::json;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-async fn audit(
-    pool: &PgPool,
+async fn audit<'a, E>(
+    ex: E,
     actor: &str,
     action: &str,
     entity: &str,
     id: &str,
     detail: serde_json::Value,
-) -> Result<(), ApiError> {
+) -> Result<(), ApiError>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
     sqlx::query(
         "INSERT INTO admin_audit_log (actor,action,entity_type,entity_id,detail) VALUES ($5,$1,$2,$3,$4)",
     )
     .bind(action).bind(entity).bind(id).bind(detail).bind(actor)
-    .execute(pool).await?;
+    .execute(ex).await?;
     Ok(())
 }
 
@@ -136,8 +139,14 @@ pub async fn login(
         use argon2::password_hash::rand_core::OsRng;
         let salt = argon2::password_hash::SaltString::generate(&mut OsRng);
         if let Ok(hash) = Argon2::default().hash_password(body.password.as_bytes(), &salt) {
-            let _ = sqlx::query("INSERT INTO admin_users (login_id,password_hash) VALUES ($1,$2) ON CONFLICT (login_id) DO NOTHING")
-                    .bind(&body.login_id).bind(hash.to_string()).execute(&pool).await;
+            let seed_role = if body.login_id == std::env::var("OUTFIX_ADMIN_ID").unwrap_or_default()
+            {
+                "SUPER_ADMIN"
+            } else {
+                "SUPPORT"
+            };
+            let _ = sqlx::query("INSERT INTO admin_users (login_id,password_hash,role) VALUES ($1,$2,$3) ON CONFLICT (login_id) DO NOTHING")
+                    .bind(&body.login_id).bind(hash.to_string()).bind(seed_role).execute(&pool).await;
         }
     }
     let exp = (Utc::now() + Duration::hours(12)).timestamp();
@@ -1293,8 +1302,9 @@ pub async fn admin_user_create(
     if !valid_role(role) {
         return Err(ApiError::bad_request("invalid role"));
     }
-    // only a Super Admin may create another Super Admin
-    if role == "SUPER_ADMIN" && ctx.role != "SUPER_ADMIN" {
+    // user creation always assigns a role — role assignment is
+    // SUPER_ADMIN-only regardless of users.manage
+    if ctx.role != "SUPER_ADMIN" {
         return Err(ApiError::forbidden());
     }
     use argon2::password_hash::rand_core::OsRng;
@@ -1303,12 +1313,14 @@ pub async fn admin_user_create(
         .hash_password(password.as_bytes(), &salt)
         .map_err(|_| ApiError::bad_request("hash failed"))?
         .to_string();
+    // user write + audit insert are atomic: audit failure rolls back
+    let mut tx = pool.begin().await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO admin_users (login_id,password_hash,role,display_name) VALUES ($1,$2,$3,$4) RETURNING id",
-    ).bind(&login_id).bind(hash).bind(role).bind(display).fetch_one(&pool).await
+    ).bind(&login_id).bind(hash).bind(role).bind(display).fetch_one(&mut *tx).await
      .map_err(|_| ApiError::conflict("login_id already exists"))?;
     audit(
-        &pool,
+        &mut *tx,
         &ctx.login_id,
         "admin.user_create",
         "admin_user",
@@ -1316,6 +1328,7 @@ pub async fn admin_user_create(
         json!({"login_id": login_id, "role": role, "by": ctx.login_id}),
     )
     .await?;
+    tx.commit().await?;
     Ok(Json(json!({"id": id})))
 }
 
@@ -1337,19 +1350,23 @@ pub async fn admin_user_update(
     if tlogin == ctx.login_id && (body.get("role").is_some() || body.get("is_active").is_some()) {
         return Err(ApiError::forbidden());
     }
-    // privileged-target guard: only Super Admin may modify a Super Admin
-    // account or assign the SUPER_ADMIN role
     let target_role: Option<String> =
         sqlx::query_scalar("SELECT role FROM admin_users WHERE id=$1")
             .bind(id)
             .fetch_one(&pool)
             .await?;
-    let touches_privileged = body.get("role").and_then(|v| v.as_str()) == Some("SUPER_ADMIN")
-        || body.get("is_active").is_some()
-        || target_role.as_deref() == Some("SUPER_ADMIN");
+    // role assignment is SUPER_ADMIN-only; non-super actors with
+    // users.manage may still suspend/reactivate ordinary accounts
+    if body.get("role").is_some() && ctx.role != "SUPER_ADMIN" {
+        return Err(ApiError::forbidden());
+    }
+    // privileged-target guard: only Super Admin may modify a Super Admin
+    let touches_privileged =
+        body.get("is_active").is_some() || target_role.as_deref() == Some("SUPER_ADMIN");
     if touches_privileged && ctx.role != "SUPER_ADMIN" {
         return Err(ApiError::forbidden());
     }
+    let mut tx = pool.begin().await?;
     if let Some(role) = body.get("role").and_then(|v| v.as_str()) {
         if !valid_role(role) {
             return Err(ApiError::bad_request("invalid role"));
@@ -1357,25 +1374,25 @@ pub async fn admin_user_update(
         sqlx::query("UPDATE admin_users SET role=$2,updated_at=now() WHERE id=$1")
             .bind(id)
             .bind(role)
-            .execute(&pool)
+            .execute(&mut *tx)
             .await?;
     }
     if let Some(act) = body.get("is_active").and_then(|v| v.as_bool()) {
         sqlx::query("UPDATE admin_users SET is_active=$2,updated_at=now() WHERE id=$1")
             .bind(id)
             .bind(act)
-            .execute(&pool)
+            .execute(&mut *tx)
             .await?;
     }
     if let Some(dn) = body.get("display_name").and_then(|v| v.as_str()) {
         sqlx::query("UPDATE admin_users SET display_name=$2,updated_at=now() WHERE id=$1")
             .bind(id)
             .bind(dn)
-            .execute(&pool)
+            .execute(&mut *tx)
             .await?;
     }
     audit(
-        &pool,
+        &mut *tx,
         &ctx.login_id,
         "admin.user_update",
         "admin_user",
@@ -1383,7 +1400,49 @@ pub async fn admin_user_update(
         json!({"target": tlogin, "by": ctx.login_id, "changes": body}),
     )
     .await?;
+    tx.commit().await?;
     Ok(Json(json!({"id": id})))
+}
+
+/// Fail-closed RBAC bootstrap. The env-configured OUTFIX_ADMIN_ID is the
+/// only account allowed SUPER_ADMIN; every other account is downgraded to
+/// least-privilege SUPPORT. Errors are propagated — never silently ignored.
+pub async fn ensure_bootstrap_admin(pool: &PgPool) -> Result<(), String> {
+    let bid = std::env::var("OUTFIX_ADMIN_ID")
+        .map_err(|_| "OUTFIX_ADMIN_ID is required for RBAC bootstrap".to_string())?;
+    if bid.trim().is_empty() {
+        return Err("OUTFIX_ADMIN_ID is empty".into());
+    }
+    sqlx::query("UPDATE admin_users SET role='SUPER_ADMIN' WHERE login_id=$1")
+        .bind(&bid)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("bootstrap promote failed: {e}"))?;
+    sqlx::query("UPDATE admin_users SET role='SUPPORT' WHERE role='SUPER_ADMIN' AND login_id<>$1")
+        .bind(&bid)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("bootstrap downgrade failed: {e}"))?;
+    // if any admin rows exist, the configured bootstrap must be SUPER_ADMIN
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_users")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| format!("bootstrap verify failed: {e}"))?;
+    if total > 0 {
+        let ok: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM admin_users WHERE login_id=$1 AND role='SUPER_ADMIN'",
+        )
+        .bind(&bid)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| format!("bootstrap verify failed: {e}"))?;
+        if ok == 0 {
+            return Err(format!(
+                "configured bootstrap admin '{bid}' is not SUPER_ADMIN — refusing unsafe state"
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1391,6 +1450,8 @@ mod rbac_tests {
     use super::*;
     use axum::extract::Path;
     use axum::Extension;
+
+    static DB_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn ctx(role: &str, login: &str) -> Extension<AdminCtx> {
         Extension(AdminCtx {
@@ -1436,6 +1497,7 @@ mod rbac_tests {
 
     #[tokio::test]
     async fn users_mgmt_denied_and_allowed() {
+        let _g = DB_LOCK.lock().await;
         let Some(pool) = tpool().await else {
             eprintln!("skip: DATABASE_URL_TEST");
             return;
@@ -1449,12 +1511,20 @@ mod rbac_tests {
         assert!(admin_user_create(st.clone(), ctx("FULFILLMENT", "f1"), bad)
             .await
             .is_err());
-        // SUPPORT can create
-        // login_id must be unique-ish; use uuid suffix
+        // SUPPORT cannot create — role assignment is SUPER_ADMIN-only
         let lid = format!("u{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let ok = Json(json!({"login_id":lid,"password":"password123","role":"FULFILLMENT"}));
-        let r = admin_user_create(st.clone(), ctx("SUPPORT", "sup1"), ok).await;
-        assert!(r.is_ok(), "create failed: {:?}", r.err());
+        assert!(admin_user_create(st.clone(), ctx("SUPPORT", "sup1"), ok)
+            .await
+            .is_err());
+        // SUPER_ADMIN can create
+        let lid2 = format!("v{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let ok2 = Json(json!({"login_id":lid2,"password":"password123","role":"FULFILLMENT"}));
+        assert!(
+            admin_user_create(st.clone(), ctx("SUPER_ADMIN", "root"), ok2)
+                .await
+                .is_ok()
+        );
         // invalid role rejected even for SUPPORT
         let badrole = Json(
             json!({"login_id":format!("z{}",&uuid::Uuid::new_v4().simple().to_string()[..8]),"password":"password123","role":"SUPERUSER"}),
@@ -1472,6 +1542,7 @@ mod rbac_tests {
 
     #[tokio::test]
     async fn self_escalation_blocked() {
+        let _g = DB_LOCK.lock().await;
         let Some(pool) = tpool().await else {
             eprintln!("skip: DATABASE_URL_TEST");
             return;
@@ -1480,7 +1551,7 @@ mod rbac_tests {
         let lid = format!("se{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let r = admin_user_create(
             st.clone(),
-            ctx("SUPPORT", "sup2"),
+            ctx("SUPER_ADMIN", "root2"),
             Json(json!({"login_id":lid,"password":"password123","role":"FULFILLMENT"})),
         )
         .await
@@ -1494,7 +1565,7 @@ mod rbac_tests {
         // different actor CAN change role
         let body2 = Json(json!({"role":"OPERATIONS"}));
         assert!(
-            admin_user_update(st.clone(), ctx("SUPPORT", "sup3"), Path(uid), body2)
+            admin_user_update(st.clone(), ctx("SUPER_ADMIN", "root3"), Path(uid), body2)
                 .await
                 .is_ok()
         );
@@ -1509,6 +1580,7 @@ mod rbac_tests {
 
     #[tokio::test]
     async fn super_admin_assignment_restricted() {
+        let _g = DB_LOCK.lock().await;
         let Some(pool) = tpool().await else {
             eprintln!("skip: DATABASE_URL_TEST");
             return;
@@ -1525,7 +1597,7 @@ mod rbac_tests {
         let lid2 = format!("sb{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let r = admin_user_create(
             st.clone(),
-            ctx("SUPPORT", "sup9"),
+            ctx("SUPER_ADMIN", "root4"),
             Json(json!({"login_id":lid2,"password":"password123","role":"FULFILLMENT"})),
         )
         .await
@@ -1551,6 +1623,7 @@ mod rbac_tests {
 
     #[tokio::test]
     async fn default_role_is_not_super_admin() {
+        let _g = DB_LOCK.lock().await;
         let Some(pool) = tpool().await else {
             eprintln!("skip: DATABASE_URL_TEST");
             return;
@@ -1570,6 +1643,7 @@ mod rbac_tests {
 
     #[tokio::test]
     async fn catalog_read_and_sensitive_views() {
+        let _g = DB_LOCK.lock().await;
         let Some(pool) = tpool().await else {
             eprintln!("skip: DATABASE_URL_TEST");
             return;
@@ -1597,5 +1671,75 @@ mod rbac_tests {
         let r_fin = dashboard(st.clone(), ctx("FINANCE", "fin1")).await.unwrap();
         assert_eq!(r_sup.0["kpis"]["revenue_paise"].as_i64().unwrap(), 0);
         assert!(r_fin.0["kpis"]["revenue_paise"].as_i64().unwrap() >= 0);
+    }
+
+    #[tokio::test]
+    async fn audit_failure_rolls_back_user_create() {
+        let _g = DB_LOCK.lock().await;
+        let Some(pool) = tpool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let st = State(pool.clone());
+        let lid = format!("ar{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        // force audit insert to fail
+        sqlx::query(
+            "ALTER TABLE admin_audit_log ADD CONSTRAINT audit_fail_test CHECK (false) NOT VALID",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let r = admin_user_create(
+            st.clone(),
+            ctx("SUPER_ADMIN", "root5"),
+            Json(json!({"login_id":lid,"password":"password123","role":"FULFILLMENT"})),
+        )
+        .await;
+        assert!(r.is_err(), "create succeeded despite audit failure");
+        sqlx::query("ALTER TABLE admin_audit_log DROP CONSTRAINT audit_fail_test")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // mutation must NOT have persisted
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_users WHERE login_id=$1")
+            .bind(&lid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "user persisted despite audit failure");
+    }
+
+    #[tokio::test]
+    async fn bootstrap_admin_ensure() {
+        let _g = DB_LOCK.lock().await;
+        let Some(pool) = tpool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let bid = format!("boot{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let other = format!("oth{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        std::env::set_var("OUTFIX_ADMIN_ID", &bid);
+        // bootstrap row exists as SUPPORT; another SUPER_ADMIN exists
+        sqlx::query("INSERT INTO admin_users (login_id,password_hash,role) VALUES ($1,'x','SUPPORT'),($2,'x','SUPER_ADMIN')")
+            .bind(&bid).bind(&other).execute(&pool).await.unwrap();
+        ensure_bootstrap_admin(&pool).await.unwrap();
+        let roles: Vec<(String, String)> =
+            sqlx::query_as("SELECT login_id,role FROM admin_users WHERE login_id=ANY($1)")
+                .bind(vec![bid.clone(), other.clone()])
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let get = |l: &str| {
+            roles
+                .iter()
+                .find(|(k, _)| k == l)
+                .map(|(_, r)| r.clone())
+                .unwrap()
+        };
+        assert_eq!(get(&bid), "SUPER_ADMIN");
+        assert_eq!(get(&other), "SUPPORT");
+        // missing env -> error
+        std::env::remove_var("OUTFIX_ADMIN_ID");
+        assert!(ensure_bootstrap_admin(&pool).await.is_err());
     }
 }

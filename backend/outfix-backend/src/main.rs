@@ -44,6 +44,9 @@ async fn main() {
         .await;
     }
     seed::seed_if_empty(&pool).await.expect("seed failed");
+    admin::ensure_bootstrap_admin(&pool)
+        .await
+        .expect("RBAC bootstrap failed");
 
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
