@@ -15,6 +15,7 @@ const NAV = [
   { href: '/admin/reviews', label: 'Reviews', icon: '★' },
   { href: '/admin/alterations', label: 'Alterations', icon: '✂' },
   { href: '/admin/password', label: 'Password', icon: '🔑' },
+  { href: '/admin/users', label: 'Users', icon: '◉' },
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
