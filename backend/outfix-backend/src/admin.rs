@@ -15,12 +15,20 @@ use serde_json::json;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-async fn audit(pool: &PgPool, action: &str, entity: &str, id: &str, detail: serde_json::Value) {
-    let _ = sqlx::query(
-        "INSERT INTO admin_audit_log (actor,action,entity_type,entity_id,detail) VALUES ('admin',$1,$2,$3,$4)",
+async fn audit(
+    pool: &PgPool,
+    actor: &str,
+    action: &str,
+    entity: &str,
+    id: &str,
+    detail: serde_json::Value,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "INSERT INTO admin_audit_log (actor,action,entity_type,entity_id,detail) VALUES ($5,$1,$2,$3,$4)",
     )
-    .bind(action).bind(entity).bind(id).bind(detail)
-    .execute(pool).await;
+    .bind(action).bind(entity).bind(id).bind(detail).bind(actor)
+    .execute(pool).await?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -171,6 +179,7 @@ pub async fn auth_middleware(
     let perms = role_permissions(&role);
     req.extensions_mut().insert(AdminCtx {
         login_id: token.claims.sub.clone(),
+        role,
         permissions: perms,
     });
     Ok(next.run(req).await)
@@ -179,6 +188,7 @@ pub async fn auth_middleware(
 #[derive(Clone)]
 pub struct AdminCtx {
     pub login_id: String,
+    pub role: String,
     pub permissions: Vec<&'static str>,
 }
 
@@ -192,9 +202,11 @@ fn role_permissions(role: &str) -> Vec<&'static str> {
             "ops.execute",
             "inspection.review",
             "calendar.manage",
+            "catalog.read",
         ],
         "CATALOG" => vec![
             "admin.access",
+            "catalog.read",
             "catalog.manage",
             "publication.approve",
             "valuation.review",
@@ -342,7 +354,13 @@ pub async fn dashboard(
         "delivery": r.get::<NaiveDate,_>("delivery_date"),
         "pickup": r.get::<NaiveDate,_>("return_pickup_date"),
     })).collect();
-    Ok(Json(json!({"kpis": k, "ops_queue": ops_queue})))
+    // revenue/deposit metrics are finance-scoped; other roles get zeros
+    let mut kv = serde_json::to_value(&k)?;
+    if require_perm(&ctx, "finance.manage").is_err() {
+        kv["revenue_paise"] = json!(0);
+        kv["deposits_held_paise"] = json!(0);
+    }
+    Ok(Json(json!({"kpis": kv, "ops_queue": ops_queue})))
 }
 
 async fn admin_products(
@@ -350,12 +368,12 @@ async fn admin_products(
     ext: Extension<AdminCtx>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let ctx = ext.0;
-    require_perm(&ctx, "order.view")?;
+    require_perm(&ctx, "catalog.read")?;
     let rows = sqlx::query(
         "SELECT o.id,o.name,o.slug,o.sku_code,o.color_primary,o.rental_price_4day_paise,
             o.rental_price_8day_paise,o.retail_price_paise,o.security_deposit_paise,
             o.is_featured,o.status,c.name AS category_name,
-            (SELECT image_url FROM outfit_images i WHERE i.outfit_id=o.id ORDER BY sort_time LIMIT 1) AS thumb
+            (SELECT image_url FROM outfit_images i WHERE i.outfit_id=o.id ORDER BY sort_order LIMIT 1) AS thumb
          FROM outfits o JOIN categories c ON c.id=o.category_id ORDER BY o.created_at DESC LIMIT 500",
     )
     .fetch_all(&pool)
@@ -574,12 +592,13 @@ async fn update_order_status(
     }
     audit(
         &pool,
+        &ctx.login_id,
         "order.status",
         "order",
         &id.to_string(),
         json!({"to": next}),
     )
-    .await;
+    .await?;
     Ok(Json(json!({"id": id, "status": next})))
 }
 
@@ -799,7 +818,7 @@ pub async fn admin_inventory(
     ext: Extension<AdminCtx>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let ctx = ext.0;
-    require_perm(&ctx, "order.view")?;
+    require_perm(&ctx, "catalog.read")?;
     let rows = sqlx::query(
         "SELECT iu.id,iu.barcode_sku AS barcode,iu.size_label,iu.warehouse_stack_id AS rack_location,iu.warehouse_bin AS bin_location,iu.current_condition_score AS condition_grade,
             iu.lifecycle_status,iu.total_rentals_count,o.name AS outfit_name,o.id AS outfit_id
@@ -839,12 +858,13 @@ pub async fn unit_status(
     }
     audit(
         &pool,
+        &ctx.login_id,
         "inventory.unit_status",
         "inventory_unit",
         &id.to_string(),
         json!({"status": status}),
     )
-    .await;
+    .await?;
     Ok(Json(json!({"id": id, "status": status})))
 }
 
@@ -937,7 +957,15 @@ pub async fn cancel_order(
          FROM rental_bookings rb WHERE rb.order_id=$1 AND iu.id=rb.inventory_unit_id AND iu.lifecycle_status='RESERVED'",
     ).bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
-    audit(&pool, "order.cancel", "order", &id.to_string(), json!({})).await;
+    audit(
+        &pool,
+        &ctx.login_id,
+        "order.cancel",
+        "order",
+        &id.to_string(),
+        json!({}),
+    )
+    .await?;
     Ok(Json(json!({"id": id, "status": "CANCELLED"})))
 }
 
@@ -946,7 +974,7 @@ pub async fn admin_audit(
     ext: Extension<AdminCtx>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let ctx = ext.0;
-    require_perm(&ctx, "admin.access")?;
+    require_perm(&ctx, "audit.view")?;
     let rows = sqlx::query(
         "SELECT actor,action,entity_type,entity_id,detail,created_at FROM admin_audit_log
          ORDER BY created_at DESC LIMIT 200",
@@ -1013,12 +1041,13 @@ pub async fn moderate_review(
     }
     audit(
         &pool,
+        &ctx.login_id,
         "review.moderate",
         "review",
         &id.to_string(),
         json!({"publish": publish}),
     )
-    .await;
+    .await?;
     Ok(Json(json!({"id": id})))
 }
 
@@ -1078,12 +1107,13 @@ pub async fn create_alteration(
      .fetch_one(&pool).await?;
     audit(
         &pool,
+        &ctx.login_id,
         "alteration.create",
         "alteration",
         &id.to_string(),
         json!({}),
     )
-    .await;
+    .await?;
     Ok(Json(json!({"id": id})))
 }
 
@@ -1121,20 +1151,23 @@ pub async fn update_alteration(
     .await?;
     audit(
         &pool,
+        &ctx.login_id,
         "alteration.status",
         "alteration",
         &id.to_string(),
         json!({"status": status}),
     )
-    .await;
+    .await?;
     Ok(Json(json!({"id": id, "status": status})))
 }
 
 pub async fn change_password(
     State(pool): State<PgPool>,
+    ext: Extension<AdminCtx>,
     headers: axum::http::HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    let ctx = ext.0;
     // authenticate via bearer token
     let token = headers
         .get(header::AUTHORIZATION)
@@ -1198,12 +1231,13 @@ pub async fn change_password(
     .await?;
     audit(
         &pool,
+        &ctx.login_id,
         "admin.change_password",
         "admin_user",
         &login_id,
         json!({}),
     )
-    .await;
+    .await?;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -1259,6 +1293,10 @@ pub async fn admin_user_create(
     if !valid_role(role) {
         return Err(ApiError::bad_request("invalid role"));
     }
+    // only a Super Admin may create another Super Admin
+    if role == "SUPER_ADMIN" && ctx.role != "SUPER_ADMIN" {
+        return Err(ApiError::forbidden());
+    }
     use argon2::password_hash::rand_core::OsRng;
     let salt = argon2::password_hash::SaltString::generate(&mut OsRng);
     let hash = Argon2::default()
@@ -1271,12 +1309,13 @@ pub async fn admin_user_create(
      .map_err(|_| ApiError::conflict("login_id already exists"))?;
     audit(
         &pool,
+        &ctx.login_id,
         "admin.user_create",
         "admin_user",
         &id.to_string(),
         json!({"login_id": login_id, "role": role, "by": ctx.login_id}),
     )
-    .await;
+    .await?;
     Ok(Json(json!({"id": id})))
 }
 
@@ -1296,6 +1335,19 @@ pub async fn admin_user_update(
     let (tlogin, _tactive) = target.ok_or_else(ApiError::not_found)?;
     // self-escalation guard: cannot change own role or active flag
     if tlogin == ctx.login_id && (body.get("role").is_some() || body.get("is_active").is_some()) {
+        return Err(ApiError::forbidden());
+    }
+    // privileged-target guard: only Super Admin may modify a Super Admin
+    // account or assign the SUPER_ADMIN role
+    let target_role: Option<String> =
+        sqlx::query_scalar("SELECT role FROM admin_users WHERE id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await?;
+    let touches_privileged = body.get("role").and_then(|v| v.as_str()) == Some("SUPER_ADMIN")
+        || body.get("is_active").is_some()
+        || target_role.as_deref() == Some("SUPER_ADMIN");
+    if touches_privileged && ctx.role != "SUPER_ADMIN" {
         return Err(ApiError::forbidden());
     }
     if let Some(role) = body.get("role").and_then(|v| v.as_str()) {
@@ -1324,12 +1376,13 @@ pub async fn admin_user_update(
     }
     audit(
         &pool,
+        &ctx.login_id,
         "admin.user_update",
         "admin_user",
         &id.to_string(),
         json!({"target": tlogin, "by": ctx.login_id, "changes": body}),
     )
-    .await;
+    .await?;
     Ok(Json(json!({"id": id})))
 }
 
@@ -1342,6 +1395,7 @@ mod rbac_tests {
     fn ctx(role: &str, login: &str) -> Extension<AdminCtx> {
         Extension(AdminCtx {
             login_id: login.into(),
+            role: role.into(),
             permissions: role_permissions(role),
         })
     }
@@ -1372,6 +1426,7 @@ mod rbac_tests {
         assert!(role_permissions("UNKNOWN").is_empty());
         let c = AdminCtx {
             login_id: "x".into(),
+            role: "FULFILLMENT".into(),
             permissions: role_permissions("FULFILLMENT"),
         };
         assert!(require_perm(&c, "ops.execute").is_ok());
@@ -1450,5 +1505,97 @@ mod rbac_tests {
             .await
             .unwrap();
         assert_eq!(row.0, "OPERATIONS");
+    }
+
+    #[tokio::test]
+    async fn super_admin_assignment_restricted() {
+        let Some(pool) = tpool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let st = State(pool.clone());
+        let lid = format!("sa{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let r = admin_user_create(
+            st.clone(),
+            ctx("SUPPORT", "sup9"),
+            Json(json!({"login_id":lid,"password":"password123","role":"SUPER_ADMIN"})),
+        )
+        .await;
+        assert!(r.is_err(), "SUPPORT created SUPER_ADMIN!");
+        let lid2 = format!("sb{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let r = admin_user_create(
+            st.clone(),
+            ctx("SUPPORT", "sup9"),
+            Json(json!({"login_id":lid2,"password":"password123","role":"FULFILLMENT"})),
+        )
+        .await
+        .unwrap();
+        let uid = uuid::Uuid::parse_str(r.0["id"].as_str().unwrap()).unwrap();
+        let r = admin_user_update(
+            st.clone(),
+            ctx("SUPPORT", "sup9"),
+            Path(uid),
+            Json(json!({"role":"SUPER_ADMIN"})),
+        )
+        .await;
+        assert!(r.is_err(), "SUPPORT promoted to SUPER_ADMIN!");
+        let lid3 = format!("sc{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let r = admin_user_create(
+            st.clone(),
+            ctx("SUPER_ADMIN", "root"),
+            Json(json!({"login_id":lid3,"password":"password123","role":"SUPER_ADMIN"})),
+        )
+        .await;
+        assert!(r.is_ok(), "SUPER_ADMIN create failed: {:?}", r.err());
+    }
+
+    #[tokio::test]
+    async fn default_role_is_not_super_admin() {
+        let Some(pool) = tpool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let role: String = sqlx::query_scalar(
+            "INSERT INTO admin_users (login_id,password_hash) VALUES ($1,'x') RETURNING role",
+        )
+        .bind(format!(
+            "df{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..8]
+        ))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(role, "SUPPORT");
+    }
+
+    #[tokio::test]
+    async fn catalog_read_and_sensitive_views() {
+        let Some(pool) = tpool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let st = State(pool.clone());
+        assert!(admin_products(st.clone(), ctx("CATALOG", "cat1"))
+            .await
+            .is_ok());
+        assert!(admin_inventory(st.clone(), ctx("CATALOG", "cat1"))
+            .await
+            .is_ok());
+        assert!(admin_products(st.clone(), ctx("FULFILLMENT", "ful1"))
+            .await
+            .is_err());
+        assert!(admin_inventory(st.clone(), ctx("FULFILLMENT", "ful1"))
+            .await
+            .is_err());
+        assert!(admin_audit(st.clone(), ctx("SUPPORT", "sup8"))
+            .await
+            .is_err());
+        assert!(admin_audit(st.clone(), ctx("SUPER_ADMIN", "root"))
+            .await
+            .is_ok());
+        let r_sup = dashboard(st.clone(), ctx("SUPPORT", "sup8")).await.unwrap();
+        let r_fin = dashboard(st.clone(), ctx("FINANCE", "fin1")).await.unwrap();
+        assert_eq!(r_sup.0["kpis"]["revenue_paise"].as_i64().unwrap(), 0);
+        assert!(r_fin.0["kpis"]["revenue_paise"].as_i64().unwrap() >= 0);
     }
 }

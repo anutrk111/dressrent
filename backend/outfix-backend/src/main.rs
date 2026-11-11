@@ -29,6 +29,20 @@ async fn main() {
         .await
         .expect("database connect failed");
     db::migrate(&pool).await.expect("migrations failed");
+    // RBAC backfill: the env-configured bootstrap admin is the only
+    // SUPER_ADMIN; every other account defaults to least-privilege SUPPORT.
+    if let Ok(bid) = std::env::var("OUTFIX_ADMIN_ID") {
+        let _ = sqlx::query("UPDATE admin_users SET role='SUPER_ADMIN' WHERE login_id=$1")
+            .bind(&bid)
+            .execute(&pool)
+            .await;
+        let _ = sqlx::query(
+            "UPDATE admin_users SET role='SUPPORT' WHERE role='SUPER_ADMIN' AND login_id<>$1",
+        )
+        .bind(&bid)
+        .execute(&pool)
+        .await;
+    }
     seed::seed_if_empty(&pool).await.expect("seed failed");
 
     let app = Router::new()
