@@ -16,16 +16,16 @@ const deferred = () => {
   const pending: Array<() => void> = [];
   return { pending, gate: <T>(v: T) => new Promise<T>((r) => pending.push(() => r(v))) };
 };
-const tok = (exp: number) => `h.${btoa(JSON.stringify({ exp })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}.s`;
+const tok = (exp: number) => `${btoa(JSON.stringify({ exp })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}.s`;
 const NOW = 1_800_000_000;
 
 test('decodeExp: valid numeric exp, missing/invalid/nonnumeric rejected', () => {
   assert.equal(decodeExp(tok(NOW + 100)), NOW + 100);
   assert.equal(decodeExp('garbage'), null);
   assert.equal(decodeExp('a.b'), null); // wrong segment count
-  assert.equal(decodeExp(`h.${btoa('{"exp":null}')}.s`), null); // missing exp
-  assert.equal(decodeExp(`h.${btoa('{"exp":"soon"}')}.s`), null); // nonnumeric
-  assert.equal(decodeExp(`h.${btoa('{"exp":"999"}')}.s`), null);
+  assert.equal(decodeExp(`${btoa('{"exp":null}')}.s`), null); // missing exp
+  assert.equal(decodeExp(`${btoa('{"exp":"soon"}')}.s`), null); // nonnumeric
+  assert.equal(decodeExp(`${btoa('{"exp":"999"}')}.s`), null);
 });
 
 test('restart: hydrate restores a valid persisted token', async () => {
@@ -148,7 +148,7 @@ test('missing/invalid/expired JWT rejected at sign-in', async () => {
   const { store } = mem();
   const s = new SessionStore(store, () => NOW);
   await assert.rejects(() => s.signIn('not-a-jwt'), /TOKEN_INVALID/);
-  await assert.rejects(() => s.signIn(`h.${btoa('{"exp":"x"}')}.s`), /TOKEN_INVALID/);
+  await assert.rejects(() => s.signIn(`${btoa('{"exp":"x"}')}.s`), /TOKEN_INVALID/);
   await assert.rejects(() => s.signIn(tok(NOW - 5)), /TOKEN_EXPIRED/);
   assert.equal(s.getToken(), null);
 });
@@ -226,4 +226,11 @@ test('workflow simulation: account switch stops the attach/submit pipeline', asy
   assert.throws(() => submitComplete(), /SESSION_SUPERSEDED/);
   assert.deepEqual(ui, { docs: [], stage: 'idle', error: '' },
     'no stale media attached and no UI mutation after the switch');
+});
+
+test('decodeExp accepts the real backend two-segment token and rejects 3-segment JWT-shaped input', () => {
+  const payload = btoa(JSON.stringify({ exp: 1234 })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+  assert.equal(decodeExp(`${payload}.sig`), 1234);
+  assert.equal(decodeExp(`h.${payload}.sig`), null);
+  assert.equal(decodeExp('nodots'), null);
 });

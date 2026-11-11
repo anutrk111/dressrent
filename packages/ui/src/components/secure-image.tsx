@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cn } from '../lib/cn';
 
 export interface SecureImageProps {
@@ -8,21 +9,32 @@ export interface SecureImageProps {
   intentFor: (mediaId: string) => Promise<{ url: string; expires_at: string }>;
   alt: string;
   className?: string;
+  /** Prepended to the relative signed URL (e.g. BFF base) — the bare
+   * signed path hits the app origin and 404s. */
+  urlBase?: string;
 }
 
-export function SecureImage({ mediaId, intentFor, alt, className }: SecureImageProps) {
+export function SecureImage({ mediaId, intentFor, alt, className, urlBase = '' }: SecureImageProps) {
   const [src, setSrc] = useState<string | null>(null);
+  const genRef = useRef(0);
   const [exp, setExp] = useState(0);
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
+    const gen = ++genRef.current;
     setFailed(false);
+    setSrc(null);
+    setExp(0);
     void intentFor(mediaId)
-      .then((r) => { setSrc(r.url); setExp(new Date(r.expires_at).getTime()); })
-      .catch(() => setFailed(true));
-  }, [mediaId, intentFor]);
+      .then((r) => {
+        if (gen !== genRef.current) return; // stale response — viewer moved on
+        setSrc(`${urlBase}${r.url}`);
+        setExp(new Date(r.expires_at).getTime());
+      })
+      .catch(() => { if (gen === genRef.current) setFailed(true); });
+  }, [mediaId, intentFor, urlBase]);
   useEffect(() => {
     load();
-    return () => setSrc(null); // drop the capability on unmount
+    return () => { genRef.current += 1; }; // invalidate pending capability fetches on close
   }, [load]);
   // Refresh slightly before the 300s URL expiry instead of a broken image.
   useEffect(() => {
@@ -36,5 +48,5 @@ export function SecureImage({ mediaId, intentFor, alt, className }: SecureImageP
   if (!src) {
     return <div className={cn('animate-pulse rounded-md bg-muted', className)} aria-label="Loading document" />;
   }
-  return <img src={src} alt={alt} className={cn('rounded-md object-contain', className)} />;
+  return <img src={src} alt={alt} onError={() => setFailed(true)} className={cn('rounded-md object-contain', className)} />;
 }

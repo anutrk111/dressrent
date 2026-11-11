@@ -4,7 +4,44 @@
 
 export const SESSION_COOKIE = 'dr_session';
 export const REFRESH_COOKIE = 'dr_refresh';
-const MAX_BODY_BYTES = 1_048_576;
+export const MAX_BODY_BYTES = 1_048_576;
+// Mirror dr-persistence::media::MAX_UPLOAD_BYTES.
+export const MAX_MEDIA_BODY_BYTES = 10 * 1_048_576;
+export const isSignedMediaPut = (method: string, path: string[]) =>
+  method === 'PUT' && path.length === 5 && path[0] === 'api' && path[1] === 'v1' && path[2] === 'media' && path[4] === 'content';
+
+/** Bounded incremental reader: untrusted bytes are rejected before the body is fully buffered. */
+export async function readBffBody(req: Request, path: string[]): Promise<{ ok: true; body?: Uint8Array } | { ok: false; code: string; status: number }> {
+  if (req.method === 'GET' || req.method === 'HEAD') return { ok: true };
+  const cap = isSignedMediaPut(req.method, path) ? MAX_MEDIA_BODY_BYTES : MAX_BODY_BYTES;
+  const header = req.headers.get('content-length');
+  if (header && (!/^\d+$/.test(header) || Number(header) > cap)) return { ok: false, code: 'TOO_LARGE', status: 413 };
+  if (!req.body) return { ok: true, body: new Uint8Array() };
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > cap) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, code: 'TOO_LARGE', status: 413 };
+      }
+      chunks.push(part.value);
+    }
+  } catch {
+    return { ok: false, code: 'BAD_BODY', status: 400 };
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return { ok: true, body };
+}
+
 const UPSTREAM_TIMEOUT_MS = 10_000;
 const REFRESH_COOKIE_AGE = 60 * 60 * 24 * 30; // 30d — server session TTL wins
 
@@ -35,8 +72,11 @@ function b64urlDecode(input: string): string | null {
 export function decodeExp(token: string): number | null {
   try {
     const parts = token.split('.');
-    if (parts.length !== 3 || parts[1].length === 0) return null;
-    const raw = b64urlDecode(parts[1]);
+    // Backend access tokens are `payload.signature` (two segments, HMAC) —
+    // see services/dr-api/src/token.rs. Parsing here is an expiry pre-check
+    // only; the backend verifies the signature on every request.
+    if (parts.length !== 2 || parts[0].length === 0 || parts[1].length === 0) return null;
+    const raw = b64urlDecode(parts[0]);
     if (raw === null) return null;
     const json: unknown = JSON.parse(raw);
     if (typeof json !== 'object' || json === null) return null;
@@ -63,15 +103,24 @@ async function call(deps: BffDeps, path: string, init: RequestInit): Promise<Res
 // the response the browser receives.
 export async function sessionLogin(
   deps: BffDeps,
-  credentials: { challenge_id: string; code: string } | { factor_token: string; pin: string },
+  credentials:
+    | { challenge_id: string; code: string }
+    | { factor_token: string; pin: string }
+    | { login_id: string; password: string }
+    | { change_token: string; new_password: string },
 ): Promise<SessionOutcome> {
-  const isOtp = 'challenge_id' in credentials;
-  const upstream = await call(deps, isOtp ? '/api/v1/auth/otp/verify' : '/api/v1/auth/admin-factor', {
+  const [path, payload] =
+    'challenge_id' in credentials
+      ? ['/api/v1/auth/otp/verify', { challenge_id: credentials.challenge_id, code: credentials.code }]
+      : 'login_id' in credentials
+        ? ['/api/v1/auth/password-login', { login_id: credentials.login_id, password: credentials.password }]
+        : 'change_token' in credentials
+          ? ['/api/v1/auth/password-change', { change_token: credentials.change_token, new_password: credentials.new_password }]
+          : ['/api/v1/auth/admin-factor', { factor_token: credentials.factor_token, pin: credentials.pin }];
+  const upstream = await call(deps, path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(isOtp
-      ? { challenge_id: credentials.challenge_id, code: credentials.code }
-      : { factor_token: credentials.factor_token, pin: credentials.pin }),
+    body: JSON.stringify(payload),
   }).catch(() => null);
   if (!upstream) return { status: 502, body: { code: 'UPSTREAM' }, cookies: [] };
   const value: unknown = await upstream.json().catch(() => ({}));
@@ -83,12 +132,22 @@ export async function sessionLogin(
     refresh_token?: string;
     admin_factor_required?: boolean;
     factor_token?: string;
+    password_change_required?: boolean;
+    change_token?: string;
   };
   // Second-factor step required: relay the factor challenge (not a session).
   if (tokens.admin_factor_required === true && typeof tokens.factor_token === 'string') {
     return {
       status: 200,
       body: { ok: true, admin_factor_required: true, factor_token: tokens.factor_token },
+      cookies: [],
+    };
+  }
+  // Forced first-login change: relay the one-shot change token, set no cookies.
+  if (tokens.password_change_required === true && typeof tokens.change_token === 'string') {
+    return {
+      status: 200,
+      body: { ok: true, password_change_required: true, change_token: tokens.change_token },
       cookies: [],
     };
   }
@@ -156,23 +215,27 @@ export interface ProxyArgs {
   token?: string;
   origin: string | null;
   host: string | null;
+  requestOrigin?: string;
   csrf: string | null;
   idempotencyKey?: string | null;
   contentLength: number;
   contentType: string;
-  body?: string;
+  body?: Uint8Array;
 }
 
 export interface ProxyResult {
   status: number;
   contentType: string;
-  body: string;
+  body: Uint8Array;
 }
 
-function sameOrigin(origin: string | null, host: string | null): boolean {
+function sameOrigin(origin: string | null, host: string | null, requestOrigin?: string): boolean {
   if (!origin || !host) return origin === null; // no Origin header → non-browser; allow with x-csrf
   try {
-    return new URL(origin).host === host;
+    const u = new URL(origin);
+    if (u.host !== host || (u.protocol !== 'https:' && u.protocol !== 'http:')) return false;
+    // If the route provides the actual request origin, require an exact scheme/host match.
+    return !requestOrigin || u.origin === new URL(requestOrigin).origin;
   } catch {
     return false;
   }
@@ -182,11 +245,16 @@ export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyRes
   const safe = args.method === 'GET' || args.method === 'HEAD';
   if (!safe) {
     // Layered CSRF: SameSite=Lax cookie + same-origin Origin header + marker.
-    if (!sameOrigin(args.origin, args.host) || args.csrf !== '1') {
-      return { status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'CSRF' }) };
+    const isMediaPut = isSignedMediaPut(args.method, args.path);
+    if (!sameOrigin(args.origin, args.host, args.requestOrigin) || args.csrf !== '1') {
+      return { status: 403, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'CSRF' })) };
     }
-    if (args.contentLength > MAX_BODY_BYTES) {
-      return { status: 413, contentType: 'application/json', body: JSON.stringify({ code: 'TOO_LARGE' }) };
+    // Enforce against the REAL received byte count, not just Content-Length —
+    // a deceptive/missing header must not defeat the cap.
+    const actualBytes = args.body?.byteLength ?? 0;
+    const cap = isMediaPut ? MAX_MEDIA_BODY_BYTES : MAX_BODY_BYTES;
+    if (args.contentLength > cap || actualBytes > cap) {
+      return { status: 413, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'TOO_LARGE' })) };
     }
   }
   const headers: Record<string, string> = {};
@@ -198,14 +266,14 @@ export async function bffProxy(deps: BffDeps, args: ProxyArgs): Promise<ProxyRes
   const upstream = await call(deps, `/${args.path.join('/')}${args.search}`, {
     method: args.method,
     headers,
-    body: safe ? undefined : args.body,
+    body: safe ? undefined : (args.body as unknown as BodyInit),
   }).catch(() => null);
   if (!upstream) {
-    return { status: 502, contentType: 'application/json', body: JSON.stringify({ code: 'UPSTREAM' }) };
+    return { status: 502, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ code: 'UPSTREAM' })) };
   }
   return {
     status: upstream.status,
     contentType: upstream.headers.get('content-type') ?? 'application/json',
-    body: await upstream.text(),
+    body: new Uint8Array(await upstream.arrayBuffer()),
   };
 }

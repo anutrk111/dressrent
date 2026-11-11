@@ -366,8 +366,16 @@ async fn p5_reschedule(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919970000002").await;
     let (unit, item, _) = order_flow(&pool, &app, &token, true).await;
-    // Move to new dates.
-    let (status, _) = call(
+    let before: (String,) = sqlx::query_as(
+        "SELECT occupied_range::text FROM unit_occupancy WHERE unit_id=$1 AND state='CONFIRMED'",
+    )
+    .bind(unit)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // A direct customer reschedule is NOT an approved change (BR-33/34):
+    // fail closed with a stable code and leave the booking untouched.
+    let (status, body) = call(
         &app,
         "POST",
         &format!("/api/v1/order-items/{item}/reschedule"),
@@ -376,46 +384,26 @@ async fn p5_reschedule(pool: PgPool) {
             .to_string(),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    let range: (String,) = sqlx::query_as(
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["code"],
+        "RESCHEDULE_REQUIRES_TEAM_APPROVAL_AND_SETTLED_PAYMENT"
+    );
+    let after: (String,) = sqlx::query_as(
         "SELECT occupied_range::text FROM unit_occupancy WHERE unit_id=$1 AND state='CONFIRMED'",
     )
     .bind(unit)
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(range.0.contains(&common::dt("2026-11-15")));
-    // Conflicting reschedule → 409, original allocation intact.
-    // Competitor holds a disjoint range; rescheduling onto it must fail and
-    // leave the original [15,17) allocation intact.
-    sqlx::query("INSERT INTO unit_occupancy (unit_id,occupied_range,rental_range,state,holder_type,holder_id) VALUES ($1,tstzrange($3::timestamptz,$4::timestamptz,'[)'),NULL,'CONFIRMED','ORDER',$2)")
-        .bind(unit)
-        .bind(Uuid::new_v4())
-        .bind(common::dt("2026-11-20"))
-        .bind(common::dt("2026-11-22"))
-        .execute(&pool)
-        .await
-        .unwrap();
-    let (status, _) = call(
-        &app,
-        "POST",
-        &format!("/api/v1/order-items/{item}/reschedule"),
-        Some(&token),
-        &json!({"rental_start":format!("{}T00:00:00Z", common::dt("2026-11-19")),"rental_end":format!("{}T00:00:00Z", common::dt("2026-11-21"))})
-            .to_string(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let still: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM unit_occupancy WHERE unit_id=$1 AND state='CONFIRMED' AND occupied_range=tstzrange($2::timestamptz,$3::timestamptz,'[)')",
-    )
-    .bind(unit)
-    .bind(common::dt("2026-11-15"))
-    .bind(common::dt("2026-11-17"))
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(still, 1);
+    assert_eq!(before.0, after.0, "original occupancy must be unchanged");
+    let changes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM change_requests WHERE order_item_id=$1")
+            .bind(item)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(changes, 0, "no change record without an approved workflow");
 }
 
 /// AT-16/22: cancel releases unit + visit resources, reserves refund, posts

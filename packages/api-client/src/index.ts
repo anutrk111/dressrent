@@ -10,7 +10,8 @@ async function post<T>(baseUrl: string, path: string, body: unknown, token?: str
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {})
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(baseUrl.startsWith('/') ? { 'x-csrf': '1' } : {})
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(5000)
@@ -18,7 +19,9 @@ async function post<T>(baseUrl: string, path: string, body: unknown, token?: str
   const value: unknown = await response.json();
   if (!response.ok) {
     const code = value && typeof value === 'object' && 'code' in value ? String(value.code) : 'REQUEST_FAILED';
-    throw new Error(code);
+    const err = new Error(code) as Error & { fields?: unknown };
+    if (value && typeof value === 'object' && 'fields' in value) err.fields = value.fields;
+    throw err;
   }
   return value as T;
 }
@@ -72,14 +75,15 @@ export interface OrderItemView { order_item_id: string; state: string; rent_pais
 export interface OrderView { order_id: string; order_ref: string; state: string; items: number; item_details: OrderItemView[] }
 export interface MyOrder { order_id: string; order_ref: string; state: string; item_count: number; created_at: string }
 
-async function req<T>(baseUrl: string, method: string, path: string, token?: string, body?: unknown): Promise<T> {
+async function req<T>(baseUrl: string, method: string, path: string, token?: string, body?: unknown, idemKey?: string): Promise<T> {
   const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
     method,
     headers: {
       'content-type': 'application/json',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       // BFF proxy (relative baseUrl) requires the CSRF marker on mutations.
-      ...(baseUrl.startsWith('/') && method !== 'GET' && method !== 'HEAD' ? { 'x-csrf': '1' } : {})
+      ...(baseUrl.startsWith('/') && method !== 'GET' && method !== 'HEAD' ? { 'x-csrf': '1' } : {}),
+      ...(idemKey && method !== 'GET' && method !== 'HEAD' ? { 'idempotency-key': idemKey } : {})
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
@@ -88,7 +92,9 @@ async function req<T>(baseUrl: string, method: string, path: string, token?: str
   const value: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
     const code = value && typeof value === 'object' && 'code' in value ? String(value.code) : 'REQUEST_FAILED';
-    throw new Error(code);
+    const err = new Error(code) as Error & { fields?: unknown };
+    if (value && typeof value === 'object' && 'fields' in value) err.fields = value.fields;
+    throw err;
   }
   return value as T;
 }
@@ -96,17 +102,17 @@ async function req<T>(baseUrl: string, method: string, path: string, token?: str
 export const getCatalog = (b: string) => req<{ items: CatalogEntry[] }>(b, 'GET', '/api/v1/catalog');
 export const getListing = (b: string, id: string) => req<{ detail: ListingDetail }>(b, 'GET', `/api/v1/listings/${id}`);
 export const listSlots = (b: string, t: string, kind: 'DELIVERY' | 'PICKUP', days = 14) => req<{ slots: OpenSlot[] }>(b, 'GET', `/api/v1/slots?kind=${kind}&days=${days}`, t);
-export const createQuote = (b: string, t: string, items: QuoteItem[]) => req<{ quote_id: string }>(b, 'POST', '/api/v1/quotes', t, { items });
-export const createCheckout = (b: string, t: string, quoteId: string, agreementId: string) =>
-  req<{ checkout_session_id: string; hold_expires_at: string; server_now: string }>(b, 'POST', '/api/v1/checkout-sessions', t, { quote_id: quoteId, agreement_id: agreementId, agreement_accepted: true });
-export const createPaymentOrder = (b: string, t: string, session: string) =>
-  req<{ payment_id: string; amount_paise: number }>(b, 'POST', `/api/v1/checkout-sessions/${session}/payment-orders`, t, {});
+export const createQuote = (b: string, t: string, items: QuoteItem[], idemKey?: string) => req<{ quote_id: string; total_rent_paise: number; total_deposit_paise: number }>(b, 'POST', '/api/v1/quotes', t, { items }, idemKey);
+export const createCheckout = (b: string, t: string, quoteId: string, agreementId: string, idemKey?: string) =>
+  req<{ checkout_session_id: string; hold_expires_at: string; server_now: string }>(b, 'POST', '/api/v1/checkout-sessions', t, { quote_id: quoteId, agreement_id: agreementId, agreement_accepted: true }, idemKey);
+export const createPaymentOrder = (b: string, t: string, session: string, idemKey?: string) =>
+  req<{ payment_id: string; amount_paise: number }>(b, 'POST', `/api/v1/checkout-sessions/${session}/payment-orders`, t, {}, idemKey);
 export const getOrder = (b: string, t: string, id: string) => req<OrderView>(b, 'GET', `/api/v1/orders/${id}`, t);
 export const myOrders = (b: string, t: string) => req<{ orders: MyOrder[] }>(b, 'GET', '/api/v1/me/orders', t);
 export const currentAgreement = (b: string, t: string, kind: 'CUSTOMER' | 'SUPPLIER') =>
   req<{ agreement_id: string; version: string }>(b, 'GET', `/api/v1/agreements/${kind}/current`, t);
-export const cancelItem = (b: string, t: string, item: string) =>
-  req<Record<string, unknown>>(b, 'POST', `/api/v1/order-items/${item}/cancel`, t, {});
+export const cancelItem = (b: string, t: string, item: string, idemKey?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/order-items/${item}/cancel`, t, {}, idemKey);
 
 export interface BookingPolicy { revision: number; hold_secs: number; horizon_days: number; min_lead_minutes: number; max_rental_days: number | null; provisional: boolean }
 export interface OpsReview { id: string; kind: string; subject_id: string; reason: string; state: string; created_at: string }
@@ -161,18 +167,23 @@ export const submitEvidence = (b: string, t: string, application: string, mediaI
   req<Record<string, unknown>>(b, 'POST', `/api/v1/listing-applications/${application}/evidence`, t, { evidence: mediaIds });
 export const acceptOffer = (b: string, t: string, offer: string) =>
   req<Record<string, unknown>>(b, 'POST', `/api/v1/offers/${offer}/acceptances`, t, {});
-export const submitIdentity = (b: string, t: string, mediaId: string, purpose: 'SUPPLIER_APPLICATION' | 'CUSTOMER_BOOKING', orderId?: string) =>
-  req<Record<string, unknown>>(b, 'POST', '/api/v1/me/identity-submissions', t, { purpose, media_id: mediaId, ...(orderId ? { order_id: orderId } : {}) });
+export const submitIdentity = (b: string, t: string, mediaId: string, purpose: 'SUPPLIER_APPLICATION' | 'CUSTOMER_BOOKING', orderId?: string, idemKey?: string) =>
+  req<Record<string, unknown>>(b, 'POST', '/api/v1/me/identity-submissions', t, { purpose, media_id: mediaId, ...(orderId ? { order_id: orderId } : {}) }, idemKey);
 
 // Full upload: intent -> PUT bytes to signed URL -> finalize. Returns the
 // finalized media id; caller must still attach it to an application.
+export type UploadPurpose =
+  | 'IDENTITY_DOCUMENT' | 'LISTING_EVIDENCE' | 'TRANSFER_EVIDENCE'
+  | 'INSPECTION_EVIDENCE' | 'PROFILE' | 'TRYON_INPUT' | 'CATALOG_PUBLIC';
 export async function uploadMedia(
-  base: string, token: string, purpose: string, bytes: Uint8Array, mime: string,
+  base: string, token: string, purpose: UploadPurpose, bytes: Uint8Array, mime: string,
 ): Promise<string> {
+  if (bytes.byteLength === 0 || bytes.byteLength > 10 * 1024 * 1024) throw new Error('IMAGE_SIZE_INVALID');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) throw new Error('IMAGE_TYPE_INVALID');
   const intent = await createUploadIntent(base, token, purpose, mime, bytes.byteLength);
   const put = await fetch(`${base.replace(/\/$/, '')}${intent.url}`, {
     method: 'PUT',
-    headers: { 'content-type': mime },
+    headers: { 'content-type': mime, ...(base.startsWith('/') ? { 'x-csrf': '1' } : {}) },
     body: bytes as unknown as BodyInit,
     signal: AbortSignal.timeout(30000),
   });
@@ -295,7 +306,8 @@ export const updateListingState = (b: string, t: string, id: string, action: 'PA
 export const listDesigns = (b: string, t: string) => req<{ designs: Design[] }>(b, 'GET', '/api/v1/admin/designs', t);
 export const listVariants = (b: string, t: string) => req<{ variants: Variant[] }>(b, 'GET', '/api/v1/admin/variants', t);
 
-export interface AdminUser { id: string; mobile: string; display_name: string | null; status: string; is_admin: boolean; roles: string[]; created_at: string }
+export interface AdminUserBinding { id: string; role_key: string; city_id: string | null; city_name: string | null }
+export interface AdminUser { id: string; mobile: string; display_name: string | null; status: string; is_admin: boolean; login_id: string | null; password_must_change: boolean; roles: string[]; bindings: AdminUserBinding[]; created_at: string }
 export interface RoleBinding { id: string; user_id: string; user_label: string; role_key: string; city_name: string | null; boutique_id: string | null; granted_by: string | null; created_at: string }
 export interface Role { key: string; description: string; permission_count: number; member_count: number }
 export interface AuditEvent { id: string; actor_id: string | null; event_type: string; aggregate_id: string | null; created_at: string }
@@ -304,8 +316,33 @@ export const listRoleBindings = (b: string, t: string) => req<{ bindings: RoleBi
 export const listRoles = (b: string, t: string) => req<{ roles: Role[] }>(b, 'GET', '/api/v1/admin/roles', t);
 export const listAuditEvents = (b: string, t: string, eventType?: string) => req<{ events: AuditEvent[] }>(b, 'GET', `/api/v1/admin/audit-events${eventType ? `?event_type=${eventType}` : ''}`, t);
 
-export const requestTryon = (b: string, t: string, sourceMediaId: string, listingId?: string) =>
-  req<{ session_id: string; state: string }>(b, 'POST', '/api/v1/tryon', t, { source_media_id: sourceMediaId, ...(listingId ? { listing_id: listingId } : {}) });
+// Staff account lifecycle (users.manage).
+export interface UserGrant { role_key: string; city_id?: string }
+export const createUser = (b: string, t: string, body: { mobile: string; display_name?: string; login_id: string; temp_password: string; grants: UserGrant[]; confirm_existing?: boolean }, idemKey?: string) =>
+  req<{ user_id: string; promoted: boolean }>(b, 'POST', '/api/v1/admin/users', t, body, idemKey);
+export const updateUser = (b: string, t: string, id: string, body: { display_name?: string; login_id?: string }) =>
+  req<Record<string, unknown>>(b, 'PATCH', `/api/v1/admin/users/${id}`, t, body);
+export const resetUserPassword = (b: string, t: string, id: string, tempPassword: string, idemKey?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/admin/users/${id}/password-reset`, t, { temp_password: tempPassword }, idemKey);
+export const suspendUser = (b: string, t: string, id: string, reason?: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/admin/users/${id}/suspend`, t, reason ? { reason } : {});
+export const reactivateUser = (b: string, t: string, id: string) =>
+  req<Record<string, unknown>>(b, 'POST', `/api/v1/admin/users/${id}/reactivate`, t, {});
+export const grantRole = (b: string, t: string, id: string, grant: UserGrant) =>
+  req<{ binding_id: string }>(b, 'POST', `/api/v1/admin/users/${id}/roles`, t, grant);
+export const revokeRoleBinding = (b: string, t: string, bindingId: string) =>
+  req<Record<string, unknown>>(b, 'DELETE', `/api/v1/admin/role-bindings/${bindingId}`, t, {});
+export const changeMyPassword = (b: string, t: string, currentPassword: string, newPassword: string) =>
+  req<TokenResponse>(b, 'POST', '/api/v1/me/password', t, { current_password: currentPassword, new_password: newPassword });
+
+// Direct (non-BFF) staff login helpers — used by the mobile app.
+export const passwordLogin = (baseUrl: string, loginId: string, password: string) =>
+  post<TokenResponse>(baseUrl, '/api/v1/auth/password-login', { login_id: loginId, password });
+export const completePasswordChange = (baseUrl: string, changeToken: string, newPassword: string) =>
+  post<TokenResponse>(baseUrl, '/api/v1/auth/password-change', { change_token: changeToken, new_password: newPassword });
+
+export const requestTryon = (b: string, t: string, sourceMediaId: string, listingId?: string, idemKey?: string) =>
+  req<{ session_id: string; state: string }>(b, 'POST', '/api/v1/tryon', t, { source_media_id: sourceMediaId, ...(listingId ? { listing_id: listingId } : {}) }, idemKey);
 export const getTryon = (b: string, t: string, id: string) =>
   req<{ state: string }>(b, 'GET', `/api/v1/tryon/${id}`, t);
 
@@ -316,3 +353,123 @@ export const getCheckoutSession = (b: string, t: string, id: string) =>
 export interface DownloadIntent { media_id: string; url: string; expires_at: string }
 export const downloadIntent = (b: string, t: string, mediaId: string) =>
   req<DownloadIntent>(b, 'POST', `/api/v1/media/${mediaId}/download-intent`, t, {});
+
+/// A2: same-origin internal redirect target — rejects protocol-relative,
+/// backslash, control-character, percent-encoded and absolute URLs.
+export function safeInternalPath(next: string | null): string | null {
+  if (!next || next.length > 512) return null;
+  let decoded: string;
+  try { decoded = decodeURIComponent(next); } catch { return null; }
+  // Reject if decoding produced anything suspicious, and reject double-encoded tricks.
+  if (!/^\/(?!\/)[^\s\\<>%"']*$/.test(decoded)) return null;
+  return next;
+}
+
+/// D1: one idempotency key per logical user intent — stable across retries
+/// of the SAME intent, distinct across operations. Callers key by intent id.
+const intentKeys = new Map<string, string>();
+export function idemKeyFor(intent: string): string {
+  let k = intentKeys.get(intent);
+  if (!k) { k = crypto.randomUUID(); intentKeys.set(intent, k); }
+  return k;
+}
+export function idemKeyReset(intent: string): void { intentKeys.delete(intent); }
+
+
+/** Indian service-date for an actual backend slot instant. */
+export function istCalendarDate(instant: string): string {
+  const d = new Date(instant);
+  if (!Number.isFinite(d.getTime())) throw new Error('INVALID_SLOT_TIME');
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(d);
+  const part = (name: string) => parts.find((p) => p.type === name)?.value ?? '';
+  return part('year') + '-' + part('month') + '-' + part('day');
+}
+
+/** Rental endpoints come from selected delivery/pickup slots, not invented midnight times. */
+export function rentalWindowFromSlots(
+  delivery: { starts_at: string; ends_at: string },
+  pickup: { starts_at: string; ends_at: string },
+  startDay: string, endDay: string,
+): { rental_start: string; rental_end: string } {
+  if (istCalendarDate(delivery.starts_at) !== startDay || istCalendarDate(pickup.starts_at) !== endDay) {
+    throw new Error('SLOT_DATE_MISMATCH');
+  }
+  const start = new Date(delivery.starts_at).getTime();
+  const end = new Date(pickup.ends_at).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_RANGE');
+  return { rental_start: new Date(start).toISOString(), rental_end: new Date(end).toISOString() };
+}
+
+// ── Admin analytics ──────────────────────────────────────────────────────────
+export interface AnalyticsQuery {
+  from: string;
+  to: string;
+  city?: string;          // city UUID | 'unassigned' | omitted = all
+  compare?: boolean;
+  partner_type?: 'INDIVIDUAL' | 'BOUTIQUE' | 'COMPANY';
+}
+/// Shared querystring builder — pure + testable.
+export function analyticsQs(q: AnalyticsQuery): string {
+  const p = new URLSearchParams();
+  p.set('from', q.from);
+  p.set('to', q.to);
+  if (q.city && q.city !== 'all') p.set('city', q.city);
+  if (q.compare) p.set('compare', 'true');
+  if (q.partner_type) p.set('partner_type', q.partner_type);
+  return `?${p.toString()}`;
+}
+export interface AnalyticsWindow { from: string; to: string; bucket: 'day' | 'week' }
+export interface AnalyticsEnvelope<T> {
+  current: T;
+  previous: T | null;
+  money_visible: boolean;
+  window: AnalyticsWindow;
+  request_id: string;
+}
+export interface OverviewKpis {
+  bookings: number; items: number;
+  captured: number | null; refunded: number | null;
+  refunds_pending_count: number; refunds_pending: number | null;
+  net: number | null; company_revenue: number | null; aov: number | null;
+  cancellation_rate: number | null; utilization_pct: number | null;
+}
+export interface RevenuePoint {
+  bucket: string; captured: number | null; refunded: number | null; net: number | null;
+  rent: number | null; deposit: number | null; company_revenue: number | null; payouts: number | null;
+}
+export interface RevenueReport { totals: RevenuePoint; series: RevenuePoint[] }
+export interface BookingPoint { bucket: string; bookings: number; items: number; cancellations: number }
+export interface KeyCount { key: string; count: number }
+export interface BookingsReport {
+  totals: BookingPoint; series: BookingPoint[];
+  by_state: KeyCount[]; by_category: KeyCount[];
+  avg_lead_days: number | null; avg_rental_days: number | null;
+}
+export interface SlotCapacity { kind: string; capacity: number; confirmed: number; pct: number | null }
+export interface ListingRow { listing_id: string; category: string | null; items: number | null; rent: number | null; created_at: string | null }
+export interface InventoryReport {
+  utilization_pct: number | null; readiness_mix: KeyCount[]; custody_mix: KeyCount[];
+  slot_capacity: SlotCapacity[]; top_listings: ListingRow[]; idle_listings: ListingRow[];
+}
+export interface FunnelStage { key: string; label: string; count: number; distinct_users: number }
+export interface FunnelReport { stages: FunnelStage[]; hold_expiry_rate: number | null; tryon_sessions: number }
+export interface PartnerRow {
+  partner_id: string; display_name: string; kind: string;
+  active_listings: number; items_booked: number;
+  rent_gmv: number | null; owner_share: number | null;
+  payouts_completed: number | null; open_payable: number | null;
+}
+export const getAnalyticsOverview = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<OverviewKpis>>(b, 'GET', `/api/v1/admin/analytics/overview${analyticsQs(q)}`, t);
+export const getAnalyticsRevenue = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<RevenueReport>>(b, 'GET', `/api/v1/admin/analytics/revenue${analyticsQs(q)}`, t);
+export const getAnalyticsBookings = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<BookingsReport>>(b, 'GET', `/api/v1/admin/analytics/bookings${analyticsQs(q)}`, t);
+export const getAnalyticsInventory = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<InventoryReport>>(b, 'GET', `/api/v1/admin/analytics/inventory${analyticsQs(q)}`, t);
+export const getAnalyticsFunnel = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<FunnelReport>>(b, 'GET', `/api/v1/admin/analytics/funnel${analyticsQs(q)}`, t);
+export const getAnalyticsPartners = (b: string, t: string, q: AnalyticsQuery) =>
+  req<AnalyticsEnvelope<PartnerRow[]>>(b, 'GET', `/api/v1/admin/analytics/partners${analyticsQs(q)}`, t);

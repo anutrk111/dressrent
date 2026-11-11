@@ -244,8 +244,8 @@ async fn crp0_full_refund_once_after_late_capture(pool: PgPool) {
         who,
         &[item(
             u,
-            "2026-11-10",
-            "2026-11-12",
+            &dt("2026-11-10"),
+            &dt("2026-11-12"),
             Some((d, "m")),
             Some((p, "m")),
         )],

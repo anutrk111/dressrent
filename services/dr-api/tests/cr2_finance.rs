@@ -189,8 +189,20 @@ async fn at15_second_item_fault_rolls_back_checkout(pool: PgPool) {
         &pool,
         who,
         &[
-            common::item(u1, "2026-11-10", "2026-11-12", Some((d, "v1")), None),
-            common::item(u2, "2026-11-10", "2026-11-12", Some((d, "v1")), None),
+            common::item(
+                u1,
+                &common::dt("2026-11-10"),
+                &common::dt("2026-11-12"),
+                Some((d, "v1")),
+                None,
+            ),
+            common::item(
+                u2,
+                &common::dt("2026-11-10"),
+                &common::dt("2026-11-12"),
+                Some((d, "v1")),
+                None,
+            ),
         ],
     )
     .await;
@@ -230,8 +242,8 @@ async fn at14_unavailable_item_cannot_checkout(pool: PgPool) {
         other,
         &[common::item(
             u,
-            "2026-11-10",
-            "2026-11-12",
+            &common::dt("2026-11-10"),
+            &common::dt("2026-11-12"),
             Some((d, "b1")),
             None,
         )],
@@ -244,8 +256,8 @@ async fn at14_unavailable_item_cannot_checkout(pool: PgPool) {
         who,
         &[common::item(
             u,
-            "2026-11-10",
-            "2026-11-12",
+            &common::dt("2026-11-10"),
+            &common::dt("2026-11-12"),
             Some((d, "v2")),
             None,
         )],
@@ -338,8 +350,20 @@ async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
         &pool,
         who,
         &[
-            common::item(u1, "2026-11-10", "2026-11-12", Some((d1, "v1")), None),
-            common::item(u2, "2026-11-10", "2026-11-12", Some((d2, "v2")), None),
+            common::item(
+                u1,
+                &common::dt("2026-11-10"),
+                &common::dt("2026-11-12"),
+                Some((d1, "v1")),
+                None,
+            ),
+            common::item(
+                u2,
+                &common::dt("2026-11-10"),
+                &common::dt("2026-11-12"),
+                Some((d2, "v2")),
+                None,
+            ),
         ],
     )
     .await
@@ -351,8 +375,8 @@ async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
         other,
         &[common::item(
             u1,
-            "2026-11-10",
-            "2026-11-12",
+            &common::dt("2026-11-10"),
+            &common::dt("2026-11-12"),
             Some((d1, "b1")),
             None,
         )],
@@ -382,8 +406,8 @@ async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
         who,
         &[common::item(
             u2,
-            "2026-11-10",
-            "2026-11-12",
+            &common::dt("2026-11-10"),
+            &common::dt("2026-11-12"),
             Some((d2, "v2")),
             None,
         )],

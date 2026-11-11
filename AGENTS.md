@@ -41,3 +41,15 @@ Source interfaces in P0 are foundation contracts. Real providers and P1+ workflo
 - `python3 scripts/at-coverage.py --verify` fails if a mapped AT filter or required crp0_* test does not exist. Automated acceptance coverage is 18/48; do not claim more.
 - Test fixtures must use clock-relative dates (`common::dt`); absolute dates silently expire.
 - Payment provider is not named: webhook scheme, refund idempotency and lookup are BLOCKED until sandbox evidence is recorded in docs/11.
+
+## Staff accounts + ID/password login
+
+Staff users are created in the admin UI (Security → + New user) or via `POST /api/v1/admin/users` — both require the `users.manage` permission (granted to `ADMIN`; never grantable by an actor who lacks every permission it confers). Roles are the fixed set seeded in migration 0817: ADMIN, FIELD_STAFF, OPS_MANAGER, DISPATCHER, FINANCE, CATALOG, IDENTITY_REVIEWER, SUPPORT; grants may be city-scoped. Lifecycle ops (edit, reset password, suspend/reactivate, grant/revoke bindings) live under `/api/v1/admin/users/{id}*` and `/api/v1/admin/role-bindings/{id}`; `is_admin` is never settable through any endpoint.
+
+Staff sign in with ID + password (`POST /api/v1/auth/password-login`, Argon2id, 5 failures lock the id for 15 minutes, uniform INVALID_CREDENTIALS). An admin-set password forces a first-login change: the login returns `password_change_required` + a one-shot `pw_change` token (10 min, single-use via password-version match), completed at `POST /api/v1/auth/password-change`. Signed-in users can change their own password at `POST /api/v1/me/password`. Customers stay OTP-only.
+
+`DR_NEW_PASSWORD=... cargo run -p dr-api -- set-password <mobile> <login_id>` remains for bootstrapping the FIRST super admin only — do not use it for routine provisioning. Product decision: password is a SINGLE factor for admins (no OTP/PIN) — weaker than the OTP+PIN rule in the BRD; revisit before production.
+
+## Admin analytics
+
+`/api/v1/admin/analytics/{overview,revenue,bookings,inventory,funnel,partners}` — IST `from`/`to` date ranges, `city` (UUID | `unassigned`), `compare` for the previous window. Access: `analytics.view` (ADMIN/FINANCE/OPS_MANAGER); money fields serialize null without `finance.manage`, and `/revenue` rejects non-finance callers with 403. `scripts/seed-analytics-demo.sh` seeds demo data for local dashboards — development-only, never wired into deploys.
