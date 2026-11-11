@@ -1676,12 +1676,13 @@ pub struct RoleRow {
     pub description: String,
     pub permission_count: i64,
     pub member_count: i64,
+    pub permission_keys: Vec<String>,
 }
 
 /// Security module: role catalog with permission/member counts.
 pub async fn list_roles(pool: &PgPool) -> Result<Vec<RoleRow>, AdminError> {
     let rows = sqlx::query(
-        "SELECT r.key,r.description,(SELECT count(*) FROM role_permissions WHERE role_key=r.key) AS permission_count,(SELECT count(*) FROM role_bindings WHERE role_key=r.key) AS member_count FROM roles r ORDER BY r.key",
+        "SELECT r.key,r.description,(SELECT count(*) FROM role_permissions WHERE role_key=r.key) AS permission_count,(SELECT count(*) FROM role_bindings WHERE role_key=r.key) AS member_count,(SELECT coalesce(array_agg(permission_key ORDER BY permission_key),'{}'::text[]) FROM role_permissions WHERE role_key=r.key) AS permission_keys FROM roles r ORDER BY r.key",
     )
     .fetch_all(pool)
     .await?;
@@ -1692,6 +1693,7 @@ pub async fn list_roles(pool: &PgPool) -> Result<Vec<RoleRow>, AdminError> {
             description: r.get("description"),
             permission_count: r.get("permission_count"),
             member_count: r.get("member_count"),
+            permission_keys: r.get("permission_keys"),
         })
         .collect())
 }
