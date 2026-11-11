@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { adminApi, type AdminMe, type AdminUser } from '../../../lib/api';
 
-const ROLES = ['SUPER_ADMIN', 'OPERATIONS', 'CATALOG', 'FINANCE', 'SUPPORT', 'FULFILLMENT'];
 const NON_PRIVILEGED = ['OPERATIONS', 'CATALOG', 'FINANCE', 'SUPPORT', 'FULFILLMENT'];
 
 export default function AdminUsers() {
@@ -74,7 +73,7 @@ export default function AdminUsers() {
                         if (!confirm(`Change ${u.login_id} role to ${role}?`)) { e.target.value = u.role; return; }
                         void act(() => adminApi.userUpdate(u.id, { role }), 'Role updated.');
                       }}>
-                      {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+                      {NON_PRIVILEGED.map(r => <option key={r} value={r}>{r}</option>)}
                     </select>
                   ) : u.role}
                 </td>

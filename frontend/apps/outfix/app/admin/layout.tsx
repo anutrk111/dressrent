@@ -3,9 +3,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { adminToken } from '../../lib/api';
+import { adminApi, adminToken } from '../../lib/api';
 
-const NAV = [
+const NAV: { href: string; label: string; icon: string; perm?: string }[] = [
   { href: '/admin', label: 'Dashboard', icon: '▦' },
   { href: '/admin/catalog', label: 'Catalog', icon: '▣' },
   { href: '/admin/orders', label: 'Orders', icon: '⇄' },
@@ -15,18 +15,20 @@ const NAV = [
   { href: '/admin/reviews', label: 'Reviews', icon: '★' },
   { href: '/admin/alterations', label: 'Alterations', icon: '✂' },
   { href: '/admin/password', label: 'Password', icon: '🔑' },
-  { href: '/admin/users', label: 'Users', icon: '◉' },
+  { href: '/admin/users', label: 'Users', icon: '◉', perm: 'users.manage' },
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [ready, setReady] = useState(false);
+  const [perms, setPerms] = useState<string[]>([]);
 
   useEffect(() => {
     if (pathname === '/admin/login') { setReady(true); return; }
-    if (!adminToken.get()) router.replace('/admin/login');
-    else setReady(true);
+    if (!adminToken.get()) { router.replace('/admin/login'); return; }
+    setReady(true);
+    adminApi.me().then(m => setPerms(m.permissions)).catch(() => setPerms([]));
   }, [pathname, router]);
 
   if (!ready) return <main className="wrap" style={{ padding: '60px 20px' }}><p className="muted">Loading console…</p></main>;
@@ -40,7 +42,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           <span>Ops Console</span>
         </div>
         <nav className="console-nav">
-          {NAV.map(n => (
+          {NAV.filter(n => n.perm === undefined || perms.includes(n.perm) || perms.includes('*')).map(n => (
             <Link key={n.href} href={n.href} className={pathname === n.href ? 'on' : ''}>
               <span aria-hidden>{n.icon}</span><span className="lbl">{n.label}</span>
             </Link>
