@@ -1,4 +1,4 @@
-# Phase 2 garment-intake gaps (main @ ac41e6e, verified post PR #71)
+# Phase 2 garment-intake gaps (main @ 7f5e11d, verified post PRs #71/#72)
 
 ## Verified state
 - Listings: created ONLY via accepted partner offer (catalog.rs) — owner/boutique flow mandatory, no bypass.
