@@ -42,7 +42,7 @@ async fn notification_state(pool: &PgPool, id: Uuid) -> (String, i32) {
         .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_notification_send_marks_sent(pool: PgPool) {
     let mock = MockProvider::default();
     let (id, _) = queued_notification(&pool, "booking.confirmed").await;
@@ -61,7 +61,7 @@ async fn cr2_notification_send_marks_sent(pool: PgPool) {
 }
 
 /// AT-43: a WhatsApp channel failure keeps the in-app row and stays retriable.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_43_notification_channel_failure_retries(pool: PgPool) {
     let mock = MockProvider::default();
     let (id, _) = queued_notification(&pool, "booking.confirmed").await;
@@ -80,7 +80,7 @@ async fn at_43_notification_channel_failure_retries(pool: PgPool) {
     assert_eq!(state, "SENT");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_notification_dead_letters_after_retry_limit(pool: PgPool) {
     let mock = MockProvider::default();
     let (id, _) = queued_notification(&pool, "booking.confirmed").await;
@@ -109,7 +109,7 @@ async fn cr2_notification_dead_letters_after_retry_limit(pool: PgPool) {
     assert_eq!((state.as_str(), attempts), ("QUEUED", 5));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_notification_inactive_template_fails_permanently(pool: PgPool) {
     sqlx::query("INSERT INTO notification_templates (key,channel,body,active) VALUES ('test.off','WHATSAPP','x',false)")
         .execute(&pool)
@@ -122,7 +122,7 @@ async fn cr2_notification_inactive_template_fails_permanently(pool: PgPool) {
     assert_eq!(state, "FAILED");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_order_confirmed_fans_out_notification_once(pool: PgPool) {
     let who = user(&pool).await;
     let quote: Uuid = sqlx::query_scalar(
@@ -199,7 +199,7 @@ async fn tryon_state(pool: &PgPool, id: Uuid) -> (String, Option<String>) {
         .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_tryon_render_succeeds(pool: PgPool) {
     let mock = MockProvider::default();
     let (session, _, key) = tryon_session(&pool).await;
@@ -214,7 +214,7 @@ async fn cr2_tryon_render_succeeds(pool: PgPool) {
 }
 
 /// AT-41: a session deleted after the provider rendered gets its result erased.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_41_late_tryon_result_erased_after_deletion(pool: PgPool) {
     let mock = MockProvider::default();
     let (session, _, key) = tryon_session(&pool).await;
@@ -250,7 +250,7 @@ async fn at_41_late_tryon_result_erased_after_deletion(pool: PgPool) {
 
 /// A render whose response was lost is reconciled by input lookup instead of
 /// being rendered a second time — and can still be erased afterwards.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_tryon_lost_response_reconciled_via_lookup(pool: PgPool) {
     let mock = MockProvider::default();
     let (session, _, key) = tryon_session(&pool).await;
@@ -380,7 +380,7 @@ async fn payout_state(pool: &PgPool, id: Uuid) -> (String, Option<String>, i32) 
         .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_payout_dispatch_completes_once(pool: PgPool) {
     let mock = MockProvider::default();
     let settlement = seed_payable(&pool).await;
@@ -419,7 +419,7 @@ async fn cr2_payout_dispatch_completes_once(pool: PgPool) {
 
 /// AT-36: a lost UPI payout response reconciles by lookup before any resend;
 /// the owner is paid exactly once.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_36_lost_payout_response_reconciles_once(pool: PgPool) {
     let mock = MockProvider::default();
     let settlement = seed_payable(&pool).await;
@@ -453,7 +453,7 @@ async fn at_36_lost_payout_response_reconciles_once(pool: PgPool) {
     assert_eq!(mock.call_count("payout", "po-lost"), 1, "still no resend");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_payout_pending_never_resends(pool: PgPool) {
     let mock = MockProvider::default();
     let settlement = seed_payable(&pool).await;
@@ -468,7 +468,7 @@ async fn cr2_payout_pending_never_resends(pool: PgPool) {
     assert_eq!(mock.call_count("payout", "po-pend"), 1);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_payout_definitive_failure_releases_reservation_once(pool: PgPool) {
     let mock = MockProvider::default();
     let settlement = seed_payable(&pool).await;

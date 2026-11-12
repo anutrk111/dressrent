@@ -535,6 +535,7 @@ pub async fn grant_role(
     target: Uuid,
     role_key: &str,
     city: Option<Uuid>,
+    reason: Option<&str>,
 ) -> Result<Uuid, UserAdminError> {
     let mut tx = pool.begin().await?;
     if !role_exists(&mut tx, role_key).await? {
@@ -580,7 +581,7 @@ pub async fn grant_role(
         actor,
         "role.granted",
         binding,
-        json!({"target":target,"role_key":role_key,"city_id":city,"binding_id":binding}),
+        json!({"target":target,"role_key":role_key,"city_id":city,"binding_id":binding,"reason":reason}),
     )
     .await?;
     tx.commit().await?;
@@ -593,6 +594,7 @@ pub async fn revoke_binding(
     pool: &PgPool,
     actor: Uuid,
     binding_id: Uuid,
+    reason: Option<&str>,
 ) -> Result<(), UserAdminError> {
     let mut tx = pool.begin().await?;
     let row =
@@ -642,7 +644,7 @@ pub async fn revoke_binding(
         actor,
         "role.revoked",
         binding_id,
-        json!({"target":user,"role_key":role,"city_id":city,"binding_id":binding_id}),
+        json!({"target":user,"role_key":role,"city_id":city,"binding_id":binding_id,"reason":reason}),
     )
     .await?;
     tx.commit().await?;

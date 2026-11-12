@@ -1340,6 +1340,22 @@
           "admin_users"
         ],
         "operationId": "revoke_binding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RevokeBindingRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -4287,6 +4303,14 @@
             ],
             "format": "uuid"
           },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values.",
+            "maxLength": 500
+          },
           "role_key": {
             "type": "string"
           }
@@ -6502,6 +6526,19 @@
           }
         }
       },
+      "RevokeBindingRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values.",
+            "maxLength": 500
+          }
+        }
+      },
       "RoleBindingRow": {
         "type": "object",
         "required": [
@@ -6577,7 +6614,8 @@
           "key",
           "description",
           "permission_count",
-          "member_count"
+          "member_count",
+          "permission_keys"
         ],
         "properties": {
           "description": {
@@ -6593,6 +6631,12 @@
           "permission_count": {
             "type": "integer",
             "format": "int64"
+          },
+          "permission_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

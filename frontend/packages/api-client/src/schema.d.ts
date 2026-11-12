@@ -2234,6 +2234,8 @@ export interface components {
         GrantRoleRequest: {
             /** Format: uuid */
             city_id?: string | null;
+            /** @description Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values. */
+            reason?: string | null;
             role_key: string;
         };
         Health: {
@@ -2908,6 +2910,10 @@ export interface components {
             rental_end: string;
             rental_start: string;
         };
+        RevokeBindingRequest: {
+            /** @description Audit reason; trimmed, empty becomes absent, max 500 Unicode scalar values. */
+            reason?: string | null;
+        };
         RoleBindingRow: {
             /** Format: uuid */
             boutique_id?: string | null;
@@ -2935,6 +2941,7 @@ export interface components {
             member_count: number;
             /** Format: int64 */
             permission_count: number;
+            permission_keys: string[];
         };
         RolesResponse: {
             /** Format: uuid */
@@ -4203,7 +4210,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RevokeBindingRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {
