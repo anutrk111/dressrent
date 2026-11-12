@@ -160,6 +160,12 @@ export const adminApi = {
     adminReq<{ id: string }>(`/api/v1/admin/reviews/${id}`, { method: 'PATCH', body: JSON.stringify({ publish, response }) }),
   createProduct: (body: AdminProductIn) =>
     adminReq<{ id: string }>(`/api/v1/admin/products`, { method: 'POST', body: JSON.stringify(body) }),
+  me: () => adminReq<AdminMe>('/api/v1/admin/me'),
+  users: () => adminReq<{ users: AdminUser[] }>('/api/v1/admin/users'),
+  userCreate: (body: { login_id: string; password: string; role: string; display_name?: string }) =>
+    adminReq<{ id: string }>('/api/v1/admin/users', { method: 'POST', body: JSON.stringify(body) }),
+  userUpdate: (id: string, body: { role?: string; is_active?: boolean; display_name?: string }) =>
+    adminReq<{ id: string }>(`/api/v1/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
 };
 
 export interface AdminUnit {
@@ -234,4 +240,9 @@ export interface AdminAlteration {
 export interface AdminAuditEvent {
   actor: string; action: string; entity: string; entity_id: string;
   detail: Record<string, unknown>; at: string;
+}
+export interface AdminMe { login_id: string; role: string; permissions: string[] }
+export interface AdminUser {
+  id: string; login_id: string; display_name: string | null;
+  role: string; is_active: boolean; created_at: string;
 }

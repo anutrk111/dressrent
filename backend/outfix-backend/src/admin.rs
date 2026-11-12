@@ -299,6 +299,7 @@ pub fn admin_router(pool: PgPool) -> axum::Router<PgPool> {
             "/api/v1/admin/change-password",
             axum::routing::post(change_password),
         )
+        .route("/api/v1/admin/me", axum::routing::get(admin_me))
         .route(
             "/api/v1/admin/users",
             axum::routing::get(admin_users_list).post(admin_user_create),
@@ -1835,4 +1836,13 @@ mod rbac_tests {
         .is_ok());
         std::env::remove_var("OUTFIX_ADMIN_ID");
     }
+}
+
+pub async fn admin_me(ext: Extension<AdminCtx>) -> ApiResult<Json<serde_json::Value>> {
+    let ctx = ext.0;
+    Ok(Json(json!({
+        "login_id": ctx.login_id,
+        "role": ctx.role,
+        "permissions": ctx.permissions,
+    })))
 }
