@@ -6,6 +6,11 @@ const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 async function proxy(req: NextRequest, path: string[]) {
   const method = req.method;
+  // path traversal guard: catch-all segments must be plain path
+  // components — no dots, slashes, or encoded traversal
+  if (path.length === 0 || path.some((seg) => !/^[A-Za-z0-9_-]+$/.test(seg))) {
+    return NextResponse.json({ error: 'invalid path' }, { status: 400 });
+  }
   // CSRF: unsafe methods must carry a custom header — cross-site forms
   // cannot set it, and SameSite=Strict already blocks cookie sending
   if (UNSAFE.has(method) && req.headers.get('x-admin-csrf') !== '1') {
