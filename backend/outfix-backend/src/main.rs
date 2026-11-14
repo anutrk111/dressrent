@@ -88,7 +88,12 @@ async fn main() {
         .await
         .expect("bind failed");
     tracing::info!(port, "outfix backend listening");
-    axum::serve(listener, app).await.expect("serve failed");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .expect("serve failed");
 }
 
 /// Fail-closed secret validation. Only an explicit development environment
