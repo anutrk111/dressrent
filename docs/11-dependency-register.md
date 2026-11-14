@@ -3,9 +3,9 @@
 | Dependency | Owner | Status | First validation gate |
 | --- | --- | --- | --- |
 | OTP/SMS sender and DLT | UNASSIGNED | Credentials and onboarding unverified | P1 |
-| Private object storage | UNASSIGNED | Local MinIO configured, real account unverified | P1 |
+| Private object storage | UNASSIGNED | Local MinIO dev only; SigV4 is probe helper, no verified prod adapter | P1 |
 | Payment gateway | UNASSIGNED | Mock only, test keys needed | P4 |
-| UPI payout account | UNASSIGNED | Provider and beneficiary onboarding unverified | P7 |
+| UPI payout account | UNASSIGNED | Probe support only; no verified provider credentials/onboarding | P7 |
 | WhatsApp sender/templates | UNASSIGNED | Consent/templates/account needed | P8 |
 | Virtual try-on | UNASSIGNED | Provider and deletion capability unverified | P8 |
 | Apple/Google developer accounts | UNASSIGNED | Signing/submission unverified | P0 onboarding, P10 release |
@@ -41,3 +41,16 @@ No onboarding request was submitted and no credentials were created by this P0 c
 - Receipt: inbox row (`provider_events`) and outbox work item commit in one transaction; a 2xx is sent only after both are durable. Same event id with different bytes quarantines the stored event and is audited.
 - Processing: the worker (`payment.event` outbox kind) runs the single capture transaction. Permanent faults (amount/currency/reference mismatch, malformed) are `QUARANTINED`; transient faults are `RETRYABLE` with outbox backoff; five failed attempts become `DEAD`. `QUARANTINED`/`DEAD`/stale `PROCESSING` events are the reconciliation queue.
 - BLOCKED (external): the payment provider is not yet named. The provider's actual header name, signature algorithm, replay window, lookup API and idempotency guarantees must be recorded here with sandbox evidence before real capture is enabled. Razorpay is a candidate only; no provider behaviour is assumed by this code.
+
+## Adapter verification (main @ 0447a24, code review)
+
+| Provider | Status | Evidence |
+|---|---|---|
+| Razorpay payments | PROBE SUPPORT ONLY — credentials NOT configured/verified | `dr-integrations/probe.rs` HttpTransport can reach `api.razorpay.com/v1/orders?count=1` for connectivity checks (status-only). This is probe support, NOT a configured provider credential or onboarding. No order create/capture adapter; a generic internal HMAC webhook contract exists but is NOT Razorpay-specific signature verification and has not been verified against Razorpay. |
+| RazorpayX payouts | PROBE SUPPORT ONLY — credentials NOT configured/verified | Same connectivity probe path (`/v1/contacts`). No payout/refund execution adapter; no verified onboarding. |
+| OTP/SMS | BLOCKED | `notifications.rs` persists queue rows; no SMS/WhatsApp provider delivery adapter found. |
+| WhatsApp | BLOCKED | Same as OTP — queue-only. |
+| S3/storage | PARTIAL — dev MinIO only; SigV4 code is probe/signing helper | `sigv4_authorization` in probe.rs exists for connectivity probes, NOT a production object-storage adapter; no verified upload/download flow against real storage. |
+| Try-on | BLOCKED | `tryon_sessions` DB-tracked + admin list; no provider adapter — sessions cannot actually run. |
+
+**Release verdict: NO-GO** — no sandbox credentials available in env; all provider integrations are config-store + connectivity probe at best. No payment/OTP/media/try-on flow is sandbox-verified.
