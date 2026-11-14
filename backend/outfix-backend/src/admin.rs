@@ -85,26 +85,35 @@ fn trusted_proxies() -> &'static Vec<std::net::IpAddr> {
     })
 }
 
-fn client_ip(peer: std::net::IpAddr, headers: &axum::http::HeaderMap) -> String {
-    let trusted = trusted_proxies();
+/// Pure proxy-chain resolver: peer must be trusted for XFF to count;
+/// walk right-to-left skipping trusted hops; first non-trusted valid IP
+/// wins; any malformed/oversized input falls back to peer.
+fn resolve_client_ip(
+    peer: std::net::IpAddr,
+    xff: Option<&str>,
+    trusted: &[std::net::IpAddr],
+) -> std::net::IpAddr {
     if !trusted.contains(&peer) {
-        return peer.to_string();
+        return peer;
     }
-    let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) else {
-        return peer.to_string();
-    };
+    let Some(raw) = xff else { return peer };
     if raw.len() > 512 {
-        return peer.to_string();
+        return peer;
     }
     for part in raw.split(',').rev() {
         let Ok(ip) = part.trim().parse::<std::net::IpAddr>() else {
-            return peer.to_string();
+            return peer;
         };
         if !trusted.contains(&ip) {
-            return ip.to_string();
+            return ip;
         }
     }
-    peer.to_string()
+    peer
+}
+
+fn client_ip(peer: std::net::IpAddr, headers: &axum::http::HeaderMap) -> String {
+    let xff = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok());
+    resolve_client_ip(peer, xff, trusted_proxies()).to_string()
 }
 
 async fn throttle_buckets(pool: &PgPool, buckets: &[String], limit: i64) -> ApiResult<()> {
@@ -2072,19 +2081,48 @@ mod rbac_tests {
 
     #[test]
     fn client_ip_trusted_proxy_rules() {
-        use axum::http::HeaderMap;
-        let peer: std::net::IpAddr = "10.0.0.1".parse().unwrap();
-        let hdr = |v: &str| {
-            let mut h = HeaderMap::new();
-            h.insert("x-forwarded-for", v.parse().unwrap());
-            h
-        };
-        // no trusted proxies configured -> peer always wins, header ignored
-        std::env::remove_var("OUTFIX_TRUSTED_PROXIES");
-        // NOTE: OnceLock caches — test only the untrusted-peer path here
-        let untrusted: std::net::IpAddr = "203.0.113.9".parse().unwrap();
-        assert_eq!(client_ip(untrusted, &hdr("1.2.3.4")), "203.0.113.9");
-        assert_eq!(client_ip(untrusted, &hdr("garbage")), "203.0.113.9");
-        let _ = peer;
+        use std::net::IpAddr;
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let lb = ip("10.0.0.1"); // trusted proxy (peer)
+        let cdn = ip("10.0.0.2"); // second trusted hop
+        let client = ip("203.0.113.7");
+        let attacker = ip("198.51.100.66");
+        let trusted = &[lb, cdn];
+
+        // 1. trusted peer + one trusted hop -> first non-trusted is client
+        assert_eq!(
+            resolve_client_ip(lb, Some("203.0.113.7, 10.0.0.2"), trusted),
+            client
+        );
+        // 2. multiple trusted hops walked right-to-left to real client
+        assert_eq!(
+            resolve_client_ip(lb, Some("203.0.113.7, 10.0.0.2, 10.0.0.1"), trusted),
+            client
+        );
+        // 3. attacker-supplied leftmost IP is NOT trusted when an
+        //    untrusted hop sits between it and the proxies
+        assert_eq!(
+            resolve_client_ip(lb, Some("1.1.1.1, 198.51.100.66, 10.0.0.2"), trusted),
+            attacker // rightmost non-trusted wins, not leftmost spoof
+        );
+        // 4. untrusted immediate peer -> peer IP, header ignored
+        assert_eq!(
+            resolve_client_ip(attacker, Some("203.0.113.7"), trusted),
+            attacker
+        );
+        // 5. invalid / oversized chain -> peer fallback
+        assert_eq!(resolve_client_ip(lb, Some("not-an-ip"), trusted), lb);
+        assert_eq!(
+            resolve_client_ip(lb, Some(&"1.1.1.1,".repeat(200)), trusted),
+            lb
+        );
+        // 6. IPv6 client through trusted proxy
+        let v6 = ip("2001:db8::1");
+        assert_eq!(
+            resolve_client_ip(lb, Some("2001:db8::1, 10.0.0.2"), trusted),
+            v6
+        );
+        // absent config -> empty trusted set -> peer always
+        assert_eq!(resolve_client_ip(client, Some("1.2.3.4"), &[]), client);
     }
 }
