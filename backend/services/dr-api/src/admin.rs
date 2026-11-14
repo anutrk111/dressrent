@@ -835,23 +835,25 @@ pub struct VariantRequest {
 /// Measurements must be a flat object of positive finite numbers (cm).
 /// Rejects NaN/Infinity (impossible in JSON but guarded), zero, negatives,
 /// and non-numeric values like "." or ".." which would serialize as null.
-fn validate_measurements(v: &serde_json::Value, id: RequestId) -> Result<(), Response> {
-    let obj = v.as_object().ok_or_else(|| {
-        ApiError::response("INVALID_MEASUREMENTS", StatusCode::UNPROCESSABLE_ENTITY, id)
-    })?;
+fn validate_measurements(v: &serde_json::Value, id: RequestId) -> Option<Response> {
+    let Some(obj) = v.as_object() else {
+        return Some(ApiError::response(
+            "INVALID_MEASUREMENTS",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            id,
+        ));
+    };
     for (k, val) in obj {
-        let ok = val
-            .as_f64()
-            .is_some_and(|n| n.is_finite() && n > 0.0);
+        let ok = val.as_f64().is_some_and(|n| n.is_finite() && n > 0.0);
         if !ok || k.trim().is_empty() || k.len() > 40 {
-            return Err(ApiError::response(
+            return Some(ApiError::response(
                 "INVALID_MEASUREMENTS",
                 StatusCode::UNPROCESSABLE_ENTITY,
                 id,
             ));
         }
     }
-    Ok(())
+    None
 }
 
 /// Catalog module: create a size variant under a listing.
@@ -865,7 +867,7 @@ pub async fn create_variant(
     if let Err(r) = require_permission(&state, user, "catalog.manage", None, None, id).await {
         return r;
     }
-    if let Err(r) = validate_measurements(&body.measurements, id) {
+    if let Some(r) = validate_measurements(&body.measurements, id) {
         return r;
     }
     match admin_ops::create_variant(
@@ -1460,5 +1462,52 @@ pub async fn idempotency_records_list(
         }))
         .into_response(),
         Err(_) => ApiError::response("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
+}
+
+#[cfg(test)]
+mod measurement_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn id() -> RequestId {
+        RequestId(Uuid::nil())
+    }
+
+    #[test]
+    fn valid_positive_decimals_accepted() {
+        assert!(validate_measurements(&json!({"bust": 92.5, "waist": 74}), id()).is_none());
+        assert!(validate_measurements(&json!({}), id()).is_none());
+    }
+
+    #[test]
+    fn zero_negative_nonfinite_rejected() {
+        for v in [
+            json!({"bust": 0}),
+            json!({"bust": -5}),
+            json!({"bust": "abc"}),
+            json!({"bust": null}),
+            json!({"bust": true}),
+            json!({"bust": [90]}),
+            json!({"bust": {"x": 1}}),
+        ] {
+            assert!(
+                validate_measurements(&v, id()).is_some(),
+                "should reject {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_shapes_rejected() {
+        assert!(validate_measurements(&json!(null), id()).is_some());
+        assert!(validate_measurements(&json!("bust"), id()).is_some());
+        assert!(validate_measurements(&json!([1, 2]), id()).is_some());
+    }
+
+    #[test]
+    fn bad_keys_rejected() {
+        assert!(validate_measurements(&json!({"": 90}), id()).is_some());
+        assert!(validate_measurements(&json!({"k".repeat(41): 90}), id()).is_some());
     }
 }

@@ -100,15 +100,6 @@ export const api = {
     req<OrderDetail>(`/api/v1/orders/${id}`, token ? { headers: { 'x-order-token': token } } : undefined),
 };
 
-// Admin bearer token lives only in an HttpOnly SameSite cookie set by
-// /api/admin-session — never in browser storage. All admin calls go
-// through the /api/admin BFF proxy which attaches the token server-side.
-export const adminToken = {
-  get: () => null as string | null, // kept for call-site compat; always null
-  set: (_t: string) => {},
-  clear: async () => { await fetch('/api/admin-session', { method: 'DELETE' }).catch(() => {}); },
-};
-
 const ADMIN_PREFIX = '/api/v1/admin';
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -123,7 +114,7 @@ async function adminReq<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
-  if (res.status === 401) { await adminToken.clear(); throw new Error('session expired — login again'); }
+  if (res.status === 401) { await fetch('/api/admin-session', { method: 'DELETE' }).catch(() => {}); throw new Error('session expired — login again'); }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.message ?? `request failed (${res.status})`);
