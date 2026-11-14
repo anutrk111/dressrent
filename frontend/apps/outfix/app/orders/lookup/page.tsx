@@ -17,8 +17,8 @@ export default function OrderLookup() {
       const r = await api.lookupOrder(number.trim(), phone.trim());
       await fetch('/api/order-session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order_id: r.order_id, token: r.access_token }) });
       router.push(`/orders/${r.order_id}`);
-    } catch {
-      setErr('No order found with that number and phone. Check both and try again.');
+    } catch (e) {
+      setErr(e instanceof Error && e.message.includes('recovery is not available') ? 'Order recovery is not available right now — use the access link from your confirmation or contact support.' : 'Unable to look up that order. Check the number and phone, or contact support.');
     } finally { setBusy(false); }
   }
 

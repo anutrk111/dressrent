@@ -90,7 +90,9 @@ export const api = {
       method: 'POST', body: JSON.stringify({ code, subtotal_paise }),
     }),
   lookupOrder: (number: string, phone: string) =>
-    req<{ order_id: string; access_token: string }>(`/api/v1/orders/lookup?${new URLSearchParams({ number, phone })}`),
+    req<{ order_id: string; access_token: string }>('/api/v1/orders/lookup', {
+      method: 'POST', body: JSON.stringify({ number, phone }),
+    }),
   createOrder: (body: CreateOrderBody) =>
     req<{ order_id: string; order_number: string; grand_total_paise: number; demo: boolean; access_token: string }>(
       '/api/v1/orders', { method: 'POST', body: JSON.stringify(body) }),
