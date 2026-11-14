@@ -26,9 +26,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (pathname === '/admin/login') { setReady(true); return; }
-    if (!adminToken.get()) { router.replace('/admin/login'); return; }
-    setReady(true);
-    adminApi.me().then(m => setPerms(m.permissions)).catch(() => setPerms([]));
+    // session lives in an HttpOnly cookie — probe it via /admin/me
+    adminApi.me()
+      .then(m => { setPerms(m.permissions); setReady(true); })
+      .catch(() => { setReady(true); router.replace('/admin/login'); });
   }, [pathname, router]);
 
   if (!ready) return <main className="wrap" style={{ padding: '60px 20px' }}><p className="muted">Loading console…</p></main>;
@@ -50,7 +51,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         </nav>
         <div style={{ marginTop: 'auto', borderTop: '1px solid var(--line)', paddingTop: 12 }}>
           <Link href="/" style={{ display: 'block', padding: '8px 12px', fontSize: 13, color: 'var(--muted)' }}>← Storefront</Link>
-          <button className="chip" style={{ margin: '8px 12px', fontSize: 12 }} onClick={() => { adminToken.clear(); router.replace('/admin/login'); }}>Sign out</button>
+          <button className="chip" style={{ margin: '8px 12px', fontSize: 12 }} onClick={() => { void adminToken.clear(); router.replace('/admin/login'); }}>Sign out</button>
         </div>
       </aside>
       <div className="console-main">{children}</div>
