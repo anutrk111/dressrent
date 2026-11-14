@@ -38,6 +38,7 @@ export default function Catalog() {
   const [adding, setAdding] = useState<'variant' | 'unit' | null>(null);
   const [addForm, setAddForm] = useState({ listing: '', size: '', serial: '', variant: '', bust: '', waist: '', hip: '', length: '' });
   const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState('');
   const [blockForm, setBlockForm] = useState({ range: '', reason: '' });
   const openUnit = (id: string) => {
     setUnitDetail('loading');
@@ -182,18 +183,24 @@ export default function Catalog() {
             <Button variant="secondary" onClick={() => setAdding(null)}>Cancel</Button>
             <Button loading={addBusy} disabled={adding === 'variant' ? (!addForm.listing || addForm.size.trim() === '') : (!addForm.variant || addForm.serial.trim() === '')}
               onClick={() => {
+                setAddError('');
+                const raw = (['bust', 'waist', 'hip', 'length'] as const)
+                  .filter((k) => addForm[k].trim() !== '')
+                  .map((k) => [k, addForm[k].trim()] as const);
+                const bad = raw.filter(([, v]) => !/^\d+(\.\d+)?$/.test(v) || Number(v) <= 0);
+                if (bad.length > 0) {
+                  setAddError(`Invalid measurement: ${bad.map(([k]) => k).join(', ')} — enter a positive number`);
+                  return;
+                }
                 setAddBusy(true);
-                const measurements = Object.fromEntries(
-                  (['bust', 'waist', 'hip', 'length'] as const)
-                    .filter((k) => addForm[k].trim() !== '')
-                    .map((k) => [k, Number(addForm[k])]),
-                );
+                const measurements = Object.fromEntries(raw.map(([k, v]) => [k, Number(v)]));
                 const p = adding === 'variant'
                   ? createVariant(BFF, '', { listing_id: addForm.listing, size_label: addForm.size.trim(), measurements })
                   : createUnit(BFF, '', { variant_id: addForm.variant, serial: addForm.serial.trim() });
                 void p.then(() => { toast.success('Created'); setAdding(null); load(); }).catch((e) => toast.error(e instanceof Error ? e.message : 'FAILED')).finally(() => setAddBusy(false));
               }}>Create</Button>
           </DialogFooter>
+          {addError ? <p className="text-sm text-destructive">{addError}</p> : null}
         </DialogContent>
       </DialogRoot>
       <DialogRoot open={listingDetail !== null} onOpenChange={(o) => !o && setListingDetail(null)}>
