@@ -1462,6 +1462,15 @@ pub async fn ensure_bootstrap_admin(pool: &PgPool) -> Result<(), String> {
     Ok(())
 }
 
+pub async fn admin_me(ext: Extension<AdminCtx>) -> ApiResult<Json<serde_json::Value>> {
+    let ctx = ext.0;
+    Ok(Json(json!({
+        "login_id": ctx.login_id,
+        "role": ctx.role,
+        "permissions": ctx.permissions,
+    })))
+}
+
 #[cfg(test)]
 mod rbac_tests {
     use super::*;
@@ -1836,13 +1845,4 @@ mod rbac_tests {
         .is_ok());
         std::env::remove_var("OUTFIX_ADMIN_ID");
     }
-}
-
-pub async fn admin_me(ext: Extension<AdminCtx>) -> ApiResult<Json<serde_json::Value>> {
-    let ctx = ext.0;
-    Ok(Json(json!({
-        "login_id": ctx.login_id,
-        "role": ctx.role,
-        "permissions": ctx.permissions,
-    })))
 }

@@ -66,7 +66,10 @@ async fn main() {
             "/api/v1/coupons/validate",
             axum::routing::post(orders::validate_coupon),
         )
-        .route("/api/v1/orders/lookup", get(orders::order_lookup))
+        .route(
+            "/api/v1/orders/lookup",
+            axum::routing::post(orders::order_lookup),
+        )
         .route("/api/v1/orders/:id", get(orders::order_detail))
         .route(
             "/api/v1/orders/:id/cancel",

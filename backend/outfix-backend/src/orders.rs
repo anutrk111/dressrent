@@ -1,7 +1,7 @@
 use crate::error::{ApiError, ApiResult};
 use crate::models::{BookingRow, CreateOrder, DepositRow, OrderRow};
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, State},
     Json,
 };
 use chrono::{Duration, NaiveDate, Utc};
@@ -195,6 +195,8 @@ pub async fn create_order(
     // order access token (returned once, stored hashed)
     let access_token = format!("outfix_ot_{}", uuid::Uuid::new_v4().simple());
     let token_hash = format!("{:x}", sha2::Sha256::digest(access_token.as_bytes()));
+    // order tokens expire — enforced server-side on every read
+    let token_expires = Utc::now() + Duration::days(180);
     // order number: date prefix + 8 hex chars of UUID entropy (~4.3B/day).
     // ON CONFLICT DO NOTHING keeps the tx alive on a unique collision so we
     // can retry with a fresh number; exhaustion returns Err and the whole
@@ -205,8 +207,8 @@ pub async fn create_order(
         let candidate = order_number_candidate();
         let inserted: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO orders (order_number,customer_id,shipping_address_id,subtotal_rental_paise,
-                security_deposit_total_paise,discount_paise,grand_total_paise,payment_method,payment_status,order_status,access_token_hash)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PAID','CONFIRMED',$9)
+                security_deposit_total_paise,discount_paise,grand_total_paise,payment_method,payment_status,order_status,access_token_hash,access_token_expires_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PAID','CONFIRMED',$9,$10)
              ON CONFLICT (order_number) DO NOTHING RETURNING id",
         )
         .bind(&candidate)
@@ -218,6 +220,7 @@ pub async fn create_order(
         .bind(subtotal - discount_paise + deposit_total)
         .bind(&payment_method)
         .bind(&token_hash)
+        .bind(token_expires)
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(id) = inserted {
@@ -320,7 +323,7 @@ pub async fn order_detail(
         "SELECT o.id,o.order_number,u.full_name AS customer_name,u.phone,
             o.subtotal_rental_paise,o.security_deposit_total_paise,o.discount_paise,o.delivery_fee_paise,
             o.grand_total_paise,o.payment_method,o.payment_status,o.order_status,
-            a.street_address AS address,a.city,o.created_at,o.access_token_hash
+            a.street_address AS address,a.city,o.created_at,o.access_token_hash,o.access_token_expires_at
          FROM orders o
          JOIN users u ON u.id=o.customer_id
          JOIN user_addresses a ON a.id=o.shipping_address_id
@@ -330,13 +333,15 @@ pub async fn order_detail(
     .fetch_optional(&pool)
     .await?
     .ok_or_else(ApiError::not_found)?;
-    // PII gate: every order requires its access token. NULL hash (legacy
-    // orders) denies detail — recovery is via order lookup which issues a
-    // fresh token after order-number + phone verification.
+    // PII gate: valid hash AND unexpired token required. NULL hash or
+    // expired token denies detail with a generic 404.
     let stored: Option<String> = row.get("access_token_hash");
-    match stored {
-        Some(h) if token_hash(&token) == h => {}
-        _ => return Err(ApiError::not_found()),
+    let expires: Option<chrono::DateTime<Utc>> =
+        row.try_get("access_token_expires_at").ok().flatten();
+    let valid = matches!(stored.as_deref(), Some(h) if h == token_hash(&token))
+        && expires.is_some_and(|e| e > Utc::now());
+    if !valid {
+        return Err(ApiError::not_found());
     }
 
     let order = OrderRow {
@@ -398,16 +403,29 @@ pub async fn order_detail(
     Ok(Json(v))
 }
 
+#[derive(serde::Deserialize)]
+pub struct OrderLookupRequest {
+    pub number: String,
+    pub phone: String,
+}
+
+/// Order recovery. Ownership proof (verified OTP or authenticated customer
+/// session) is REQUIRED before an access token may be issued — neither
+/// provider exists in this backend yet, so recovery fails closed for every
+/// caller. The response is constant regardless of whether the order exists,
+/// so the endpoint cannot be used for order-number/phone enumeration.
 pub async fn order_lookup(
-    State(pool): State<PgPool>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
+    State(_pool): State<PgPool>,
+    Json(body): Json<OrderLookupRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let number = q.get("number").map(|s| s.trim()).unwrap_or("");
-    let phone = q.get("phone").map(|s| s.trim()).unwrap_or("");
-    if number.is_empty() || phone.len() < 8 {
-        return Err(ApiError::bad_request("order number and phone are required"));
+    // normalize + validate inputs (values are never used for lookup — the
+    // response is constant — but malformed requests are still rejected)
+    let number = body.number.trim();
+    let phone = body.phone.trim();
+    if number.is_empty() || number.len() > 64 || phone.len() < 8 || phone.len() > 20 {
+        return Err(ApiError::bad_request("invalid lookup request"));
     }
-    // rate limit: 10 lookups per phone per hour
+    // bounded per-key limiter: at most 10k tracked keys, 1h window per key
     static LOOKUP_ATTEMPTS: std::sync::OnceLock<
         tokio::sync::Mutex<std::collections::HashMap<String, (u32, std::time::Instant)>>,
     > = std::sync::OnceLock::new();
@@ -415,8 +433,14 @@ pub async fn order_lookup(
         LOOKUP_ATTEMPTS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
     {
         let mut m = attempts.lock().await;
+        if m.len() > 10_000 {
+            m.retain(|_, (_, t)| t.elapsed().as_secs() < 3600);
+            if m.len() > 10_000 {
+                m.clear();
+            }
+        }
         let e = m
-            .entry(phone.to_string())
+            .entry("lookup".to_string())
             .or_insert((0, std::time::Instant::now()));
         if e.1.elapsed().as_secs() > 3600 {
             *e = (0, std::time::Instant::now());
@@ -426,31 +450,11 @@ pub async fn order_lookup(
             return Err(ApiError::conflict("too many lookups — try again later"));
         }
     }
-    let id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT o.id FROM orders o JOIN users u ON u.id=o.customer_id
-         WHERE o.order_number=$1 AND u.phone=$2",
-    )
-    .bind(number)
-    .bind(phone)
-    .fetch_optional(&pool)
-    .await?;
-    match id {
-        Some(id) => {
-            // recovery flow: order number + phone match issues a fresh token.
-            // This is NOT OTP-verified ownership — it is a best-effort
-            // recovery gated by rate limiting and generic errors.
-            let mut tx = pool.begin().await?;
-            let access_token = format!("outfix_ot_{}", uuid::Uuid::new_v4().simple());
-            sqlx::query("UPDATE orders SET access_token_hash=$2 WHERE id=$1")
-                .bind(id)
-                .bind(token_hash(&access_token))
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            Ok(Json(json!({"order_id": id, "access_token": access_token})))
-        }
-        None => Err(ApiError::not_found()),
-    }
+    Err(ApiError::new(
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        "ORDER_RECOVERY_UNAVAILABLE",
+        "order recovery is not available — use your order access link or contact support",
+    ))
 }
 
 pub async fn cancel_own_order(
@@ -476,6 +480,13 @@ pub async fn cancel_own_order(
     .await?
     .ok_or_else(ApiError::not_found)?;
     let stored: Option<String> = row.get("access_token_hash");
+    let expires: Option<chrono::DateTime<Utc>> =
+        row.try_get("access_token_expires_at").ok().flatten();
+    let valid = matches!(stored.as_deref(), Some(h) if h == token_hash(&token))
+        && expires.is_some_and(|e| e > Utc::now());
+    if !valid {
+        return Err(ApiError::not_found());
+    }
     match stored {
         Some(h) if h == token_hash(&token) => {}
         _ => return Err(ApiError::not_found()),
