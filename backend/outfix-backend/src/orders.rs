@@ -10,6 +10,15 @@ use sha2::Digest;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+/// Order number: OUT-YYYYMMDD-<8 hex> (~4.3B suffixes/day).
+fn order_number_candidate() -> String {
+    format!(
+        "OUT-{}-{:08x}",
+        Utc::now().format("%Y%m%d"),
+        (Uuid::new_v4().as_u128() & 0xffff_ffff) as u32
+    )
+}
+
 pub async fn create_order(
     State(pool): State<PgPool>,
     Json(body): Json<CreateOrder>,
@@ -179,11 +188,6 @@ pub async fn create_order(
             .await?;
     }
 
-    let order_number = format!(
-        "OUT-{}-{:04}",
-        Utc::now().format("%Y%m%d"),
-        (Uuid::new_v4().as_u128() % 10000) as u32
-    );
     let payment_method = body
         .payment_method
         .clone()
@@ -191,22 +195,44 @@ pub async fn create_order(
     // order access token (returned once, stored hashed)
     let access_token = format!("outfix_ot_{}", uuid::Uuid::new_v4().simple());
     let token_hash = format!("{:x}", sha2::Sha256::digest(access_token.as_bytes()));
-    let order_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO orders (order_number,customer_id,shipping_address_id,subtotal_rental_paise,
-            security_deposit_total_paise,discount_paise,grand_total_paise,payment_method,payment_status,order_status,access_token_hash)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PAID','CONFIRMED',$9) RETURNING id",
-    )
-    .bind(&order_number)
-    .bind(user_id)
-    .bind(addr_id)
-    .bind(subtotal)
-    .bind(deposit_total)
-    .bind(discount_paise)
-    .bind(subtotal - discount_paise + deposit_total)
-    .bind(&payment_method)
-    .bind(&token_hash)
-    .fetch_one(&mut *tx)
-    .await?;
+    // order number: date prefix + 8 hex chars of UUID entropy (~4.3B/day).
+    // ON CONFLICT DO NOTHING keeps the tx alive on a unique collision so we
+    // can retry with a fresh number; exhaustion returns Err and the whole
+    // transaction (unit holds, coupon use) rolls back — no partial order.
+    let mut order_id: Option<Uuid> = None;
+    let mut order_number = String::new();
+    for _ in 0..8 {
+        let candidate = order_number_candidate();
+        let inserted: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO orders (order_number,customer_id,shipping_address_id,subtotal_rental_paise,
+                security_deposit_total_paise,discount_paise,grand_total_paise,payment_method,payment_status,order_status,access_token_hash)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PAID','CONFIRMED',$9)
+             ON CONFLICT (order_number) DO NOTHING RETURNING id",
+        )
+        .bind(&candidate)
+        .bind(user_id)
+        .bind(addr_id)
+        .bind(subtotal)
+        .bind(deposit_total)
+        .bind(discount_paise)
+        .bind(subtotal - discount_paise + deposit_total)
+        .bind(&payment_method)
+        .bind(&token_hash)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(id) = inserted {
+            order_id = Some(id);
+            order_number = candidate;
+            break;
+        }
+    }
+    let order_id = order_id.ok_or_else(|| {
+        ApiError::new(
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "ORDER_NUMBER_EXHAUSTED",
+            "order number allocation failed",
+        )
+    })?;
 
     // booking window per policy: dispatch 2d before event, deliver 1d before,
     // pickup 1d after event end; dry-clean release +3d
@@ -575,6 +601,17 @@ pub async fn submit_review(
 
 #[cfg(test)]
 mod access_tests {
+    #[test]
+    fn order_number_entropy() {
+        let a = super::order_number_candidate();
+        let b = super::order_number_candidate();
+        assert_ne!(a, b);
+        assert!(a.starts_with("OUT-"));
+        let suffix = a.rsplit('-').next().unwrap();
+        assert_eq!(suffix.len(), 8);
+        assert!(suffix.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
