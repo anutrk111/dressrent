@@ -62,31 +62,97 @@ fn sign_token(login_id: &str) -> String {
     .unwrap()
 }
 
-static LOGIN_ATTEMPTS: std::sync::OnceLock<
-    tokio::sync::Mutex<std::collections::HashMap<String, (u32, std::time::Instant)>>,
-> = std::sync::OnceLock::new();
+/// Layered login throttling, DB-backed so counters are shared across
+/// instances. Buckets: pair:{ip}:{login} (5/15m), src:{ip} (30/15m),
+/// acct:{login} (50/15m global ceiling). Per-pair lockout means an
+/// attacker cannot lock a known account for other sources.
+const LOGIN_WINDOW_SECS: i64 = 900;
+
+fn client_ip(headers: &axum::http::HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+async fn throttle_buckets(pool: &PgPool, buckets: &[String], limit: i64) -> ApiResult<()> {
+    // opportunistic cleanup of expired windows keeps storage bounded
+    let _ = sqlx::query(
+        "DELETE FROM admin_login_attempts WHERE window_start < now() - interval '1 hour'",
+    )
+    .execute(pool)
+    .await;
+    for b in buckets {
+        let row =
+            sqlx::query("SELECT fails, window_start FROM admin_login_attempts WHERE bucket=$1")
+                .bind(b)
+                .fetch_optional(pool)
+                .await?;
+        let blocked = match row {
+            Some(r) => {
+                let fails: i32 = r.get("fails");
+                let start: chrono::DateTime<Utc> = r.get("window_start");
+                if (Utc::now() - start).num_seconds() < LOGIN_WINDOW_SECS {
+                    fails >= limit as i32
+                } else {
+                    false
+                }
+            }
+            None => false,
+        };
+        if blocked {
+            return Err(ApiError::conflict(
+                "too many failed attempts — try again later",
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn throttle_record(pool: &PgPool, buckets: &[String]) {
+    for b in buckets {
+        let _ = sqlx::query(
+            "INSERT INTO admin_login_attempts (bucket, fails, window_start) VALUES ($1,1,now())
+             ON CONFLICT (bucket) DO UPDATE SET
+               fails = CASE WHEN admin_login_attempts.window_start < now() - make_interval(secs => $2)
+                            THEN 1 ELSE admin_login_attempts.fails + 1 END,
+               window_start = CASE WHEN admin_login_attempts.window_start < now() - make_interval(secs => $2)
+                                   THEN now() ELSE admin_login_attempts.window_start END",
+        )
+        .bind(b)
+        .bind(LOGIN_WINDOW_SECS as f64)
+        .execute(pool)
+        .await;
+    }
+}
+
+async fn throttle_clear(pool: &PgPool, buckets: &[String]) {
+    for b in buckets {
+        let _ = sqlx::query("DELETE FROM admin_login_attempts WHERE bucket=$1")
+            .bind(b)
+            .execute(pool)
+            .await;
+    }
+}
 
 pub async fn login(
     State(pool): State<PgPool>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<AdminLogin>,
 ) -> ApiResult<Json<AdminLoginResponse>> {
-    let _ = pool;
-    // lockout: 5 failures -> 15 min (keyed by login_id)
-    let attempts =
-        LOGIN_ATTEMPTS.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()));
-    {
-        let mut m = attempts.lock().await;
-        if let Some((n, until)) = m.get(&body.login_id) {
-            if *n >= 5 && until.elapsed().as_secs() < 900 {
-                return Err(ApiError::conflict(
-                    "too many failed attempts — try again in 15 minutes",
-                ));
-            }
-            if until.elapsed().as_secs() >= 900 {
-                m.remove(&body.login_id);
-            }
-        }
-    }
+    let ip = client_ip(&headers);
+    let pair = format!("pair:{}:{}", ip, body.login_id);
+    let src = format!("src:{}", ip);
+    let acct = format!("acct:{}", body.login_id);
+    // check the strictest bucket first (per-source+account), then the
+    // broader ceilings; any exceeded bucket yields the same generic error
+    throttle_buckets(&pool, std::slice::from_ref(&pair), 5).await?;
+    throttle_buckets(&pool, std::slice::from_ref(&src), 30).await?;
+    throttle_buckets(&pool, std::slice::from_ref(&acct), 50).await?;
     // DB-backed credential check; env is bootstrap fallback
     let db_hash: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM admin_users WHERE login_id=$1")
@@ -116,18 +182,10 @@ pub async fn login(
         body.login_id == expected_id && body.password == expected_pw
     };
     if !password_ok {
-        let mut m = attempts.lock().await;
-        let e = m
-            .entry(body.login_id.clone())
-            .or_insert((0, std::time::Instant::now()));
-        e.0 += 1;
-        e.1 = std::time::Instant::now();
+        throttle_record(&pool, &[pair, src, acct]).await;
         return Err(ApiError::unauthorized());
     }
-    {
-        let mut m = attempts.lock().await;
-        m.remove(&body.login_id);
-    }
+    throttle_clear(&pool, &[format!("pair:{}:{}", ip, body.login_id)]).await;
     // lazy-seed admin_users on first env login
     if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admin_users WHERE login_id=$1")
         .bind(&body.login_id)
@@ -1844,5 +1902,49 @@ mod rbac_tests {
         .await
         .is_ok());
         std::env::remove_var("OUTFIX_ADMIN_ID");
+    }
+
+    #[tokio::test]
+    async fn login_throttle_layered_buckets() {
+        let _g = DB_LOCK.lock().await;
+        let Some(pool) = tpool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let b = format!("test:{}", uuid::Uuid::new_v4());
+        // clean slate
+        let _ = sqlx::query("DELETE FROM admin_login_attempts WHERE bucket LIKE $1")
+            .bind(format!("{}%", b))
+            .execute(&pool)
+            .await;
+        // 4 records under limit -> allowed
+        for _ in 0..4 {
+            throttle_record(&pool, &[format!("{}:pair", b)]).await;
+        }
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
+            .await
+            .is_ok());
+        // 5th -> blocked
+        throttle_record(&pool, &[format!("{}:pair", b)]).await;
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
+            .await
+            .is_err());
+        // different bucket unaffected -> allowed (per-pair lockout, no account DoS)
+        assert!(throttle_buckets(&pool, &[format!("{}:other", b)], 5)
+            .await
+            .is_ok());
+        // expired window resets: set window_start far past
+        let _ = sqlx::query("UPDATE admin_login_attempts SET window_start = now() - interval '2 hours' WHERE bucket=$1")
+            .bind(format!("{}:pair", b))
+            .execute(&pool)
+            .await;
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
+            .await
+            .is_ok());
+        // cleanup
+        let _ = sqlx::query("DELETE FROM admin_login_attempts WHERE bucket LIKE $1")
+            .bind(format!("{}%", b))
+            .execute(&pool)
+            .await;
     }
 }

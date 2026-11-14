@@ -682,7 +682,7 @@ mod access_tests {
             let (uid, aid, n) = (uid, aid, n.clone());
             async move {
                 sqlx::query_scalar::<_, Uuid>(
-                    "INSERT INTO orders (order_number,customer_id,shipping_address_id,subtotal_rental_paise,security_deposit_total_paise,grand_total_paise,payment_method,payment_status,order_status,access_token_hash) VALUES ($1,$2,$3,10000,5000,15000,'DEMO','PAID','CONFIRMED',$4) RETURNING id",
+                    "INSERT INTO orders (order_number,customer_id,shipping_address_id,subtotal_rental_paise,security_deposit_total_paise,grand_total_paise,payment_method,payment_status,order_status,access_token_hash,access_token_expires_at) VALUES ($1,$2,$3,10000,5000,15000,'DEMO','PAID','CONFIRMED',$4,now()+interval '180 days') RETURNING id",
                 ).bind(format!("TST-{n}-{suffix}")).bind(uid).bind(aid).bind(hash).fetch_one(&pool).await.unwrap()
             }
         };
