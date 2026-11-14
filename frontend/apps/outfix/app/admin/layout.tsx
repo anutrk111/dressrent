@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { adminApi, adminToken } from '../../lib/api';
+import { adminApi } from '../../lib/api';
 
 const NAV: { href: string; label: string; icon: string; perm?: string }[] = [
   { href: '/admin', label: 'Dashboard', icon: '▦' },
@@ -51,7 +51,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         </nav>
         <div style={{ marginTop: 'auto', borderTop: '1px solid var(--line)', paddingTop: 12 }}>
           <Link href="/" style={{ display: 'block', padding: '8px 12px', fontSize: 13, color: 'var(--muted)' }}>← Storefront</Link>
-          <button className="chip" style={{ margin: '8px 12px', fontSize: 12 }} onClick={() => { void adminToken.clear(); router.replace('/admin/login'); }}>Sign out</button>
+          <button className="chip" style={{ margin: '8px 12px', fontSize: 12 }} onClick={() => { void fetch('/api/admin-session', { method: 'DELETE' }).catch(() => {}); router.replace('/admin/login'); }}>Sign out</button>
         </div>
       </aside>
       <div className="console-main">{children}</div>

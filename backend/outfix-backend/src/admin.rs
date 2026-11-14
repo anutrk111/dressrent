@@ -1965,4 +1965,42 @@ mod rbac_tests {
             .execute(&pool)
             .await;
     }
+
+    #[tokio::test]
+    async fn login_throttle_shared_across_instances() {
+        let _g = DB_LOCK.lock().await;
+        let Some(pool_a) = tpool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        // second pool simulates a second app instance — same DB, no shared memory
+        let url = std::env::var("DATABASE_URL_TEST").unwrap();
+        let pool_b = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .unwrap();
+        let b = format!("inst:{}", uuid::Uuid::new_v4());
+        let bucket = format!("{}:pair", b);
+        let _ = sqlx::query("DELETE FROM admin_login_attempts WHERE bucket=$1")
+            .bind(&bucket)
+            .execute(&pool_a)
+            .await;
+        // instance A records failures...
+        for _ in 0..5 {
+            throttle_record(&pool_a, std::slice::from_ref(&bucket)).await;
+        }
+        // ...instance B observes the same bucket state and blocks
+        assert!(throttle_buckets(&pool_b, std::slice::from_ref(&bucket), 5)
+            .await
+            .is_err());
+        // a different pair bucket on instance B is unaffected — no global lockout
+        assert!(throttle_buckets(&pool_b, &[format!("{}:other", b)], 5)
+            .await
+            .is_ok());
+        let _ = sqlx::query("DELETE FROM admin_login_attempts WHERE bucket=$1")
+            .bind(&bucket)
+            .execute(&pool_a)
+            .await;
+    }
 }

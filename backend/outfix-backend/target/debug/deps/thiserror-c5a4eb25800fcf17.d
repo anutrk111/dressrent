@@ -1,0 +1,14 @@
+/Users/apple/Desktop/dressrent/backend/outfix-backend/target/debug/deps/thiserror-c5a4eb25800fcf17.d: /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/lib.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/aserror.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/display.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/var.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/private.rs /Users/apple/Desktop/dressrent/backend/outfix-backend/target/debug/build/thiserror-edd537637ecf733e/out/private.rs
+
+/Users/apple/Desktop/dressrent/backend/outfix-backend/target/debug/deps/libthiserror-c5a4eb25800fcf17.rlib: /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/lib.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/aserror.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/display.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/var.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/private.rs /Users/apple/Desktop/dressrent/backend/outfix-backend/target/debug/build/thiserror-edd537637ecf733e/out/private.rs
+
+/Users/apple/Desktop/dressrent/backend/outfix-backend/target/debug/deps/libthiserror-c5a4eb25800fcf17.rmeta: /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/lib.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/aserror.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/display.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/var.rs /Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/private.rs /Users/apple/Desktop/dressrent/backend/outfix-backend/target/debug/build/thiserror-edd537637ecf733e/out/private.rs
+
+/Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/lib.rs:
+/Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/aserror.rs:
+/Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/display.rs:
+/Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/var.rs:
+/Users/apple/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/private.rs:
+/Users/apple/Desktop/dressrent/backend/outfix-backend/target/debug/build/thiserror-edd537637ecf733e/out/private.rs:
+
+# env-dep:OUT_DIR=/Users/apple/Desktop/dressrent/backend/outfix-backend/target/debug/build/thiserror-edd537637ecf733e/out
