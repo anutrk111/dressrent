@@ -832,6 +832,28 @@ pub struct VariantRequest {
     pub measurements: serde_json::Value,
 }
 
+/// Measurements must be a flat object of positive finite numbers (cm).
+/// Rejects NaN/Infinity (impossible in JSON but guarded), zero, negatives,
+/// and non-numeric values like "." or ".." which would serialize as null.
+fn validate_measurements(v: &serde_json::Value, id: RequestId) -> Result<(), Response> {
+    let obj = v.as_object().ok_or_else(|| {
+        ApiError::response("INVALID_MEASUREMENTS", StatusCode::UNPROCESSABLE_ENTITY, id)
+    })?;
+    for (k, val) in obj {
+        let ok = val
+            .as_f64()
+            .is_some_and(|n| n.is_finite() && n > 0.0);
+        if !ok || k.trim().is_empty() || k.len() > 40 {
+            return Err(ApiError::response(
+                "INVALID_MEASUREMENTS",
+                StatusCode::UNPROCESSABLE_ENTITY,
+                id,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Catalog module: create a size variant under a listing.
 #[utoipa::path(post, path = "/api/v1/admin/variants", request_body = VariantRequest, responses((status = 200)))]
 pub async fn create_variant(
@@ -841,6 +863,9 @@ pub async fn create_variant(
     Json(body): Json<VariantRequest>,
 ) -> Response {
     if let Err(r) = require_permission(&state, user, "catalog.manage", None, None, id).await {
+        return r;
+    }
+    if let Err(r) = validate_measurements(&body.measurements, id) {
         return r;
     }
     match admin_ops::create_variant(
