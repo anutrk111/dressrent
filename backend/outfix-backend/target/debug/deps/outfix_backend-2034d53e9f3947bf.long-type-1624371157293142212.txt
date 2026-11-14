@@ -1,2 +1,0 @@
-fn(State<Pool<Postgres>>, axum::http::Request<Body>, axum::extract::Query<HashMap<std::string::String, std::string::String>>) -> impl std::future::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {admin_deposits}
-fn(State<Pool<Postgres>>, axum::http::Request<Body>, axum::extract::Query<HashMap<std::string::String, std::string::String>>) -> impl std::future::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {admin_deposits}: Handler<_, _>

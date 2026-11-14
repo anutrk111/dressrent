@@ -1,2 +1,0 @@
-fn(State<Pool<Postgres>>, axum::http::Request<Body>, axum::extract::Path<Uuid>, axum::Json<models::AdminProductIn>) -> impl std::future::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {update_product}
-fn(State<Pool<Postgres>>, axum::http::Request<Body>, axum::extract::Path<Uuid>, axum::Json<models::AdminProductIn>) -> impl std::future::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {update_product}: Handler<_, _>
