@@ -100,24 +100,30 @@ export const api = {
     req<OrderDetail>(`/api/v1/orders/${id}`, token ? { headers: { 'x-order-token': token } } : undefined),
 };
 
-const TOKEN_KEY = 'outfix_admin_token';
+// Admin bearer token lives only in an HttpOnly SameSite cookie set by
+// /api/admin-session — never in browser storage. All admin calls go
+// through the /api/admin BFF proxy which attaches the token server-side.
 export const adminToken = {
-  get: () => (typeof window === 'undefined' ? null : localStorage.getItem(TOKEN_KEY)),
-  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  get: () => null as string | null, // kept for call-site compat; always null
+  set: (_t: string) => {},
+  clear: async () => { await fetch('/api/admin-session', { method: 'DELETE' }).catch(() => {}); },
 };
 
+const ADMIN_PREFIX = '/api/v1/admin';
+const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 async function adminReq<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = adminToken.get();
-  const res = await fetch(`${API_URL}${path}`, {
+  const rel = path.startsWith(ADMIN_PREFIX) ? path.slice(ADMIN_PREFIX.length) : path;
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const res = await fetch(`/api/admin${rel}`, {
     ...init,
     headers: {
       'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(UNSAFE.has(method) ? { 'x-admin-csrf': '1' } : {}),
       ...(init?.headers ?? {}),
     },
   });
-  if (res.status === 401) { adminToken.clear(); throw new Error('session expired — login again'); }
+  if (res.status === 401) { await adminToken.clear(); throw new Error('session expired — login again'); }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.message ?? `request failed (${res.status})`);
@@ -126,10 +132,27 @@ async function adminReq<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const adminApi = {
-  login: (login_id: string, password: string) =>
-    adminReq<{ token: string; expires_at: number }>('/api/v1/admin/login', {
-      method: 'POST', body: JSON.stringify({ login_id, password }),
-    }).then(r => { adminToken.set(r.token); return r; }),
+  login: async (login_id: string, password: string) => {
+    // credentials go to the backend directly; the returned token is stored
+    // only in the HttpOnly session cookie via the BFF — never localStorage
+    const res = await fetch(`${API_URL}/api/v1/admin/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ login_id, password }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.message ?? `request failed (${res.status})`);
+    }
+    const r = await res.json() as { token: string; expires_at: number };
+    const s = await fetch('/api/admin-session', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: r.token }),
+    });
+    if (!s.ok) throw new Error('session could not be established');
+    return r;
+  },
   dashboard: () => adminReq<{ kpis: Record<string, number>; ops_queue: OpsTask[] }>('/api/v1/admin/dashboard'),
   products: () => adminReq<{ products: AdminProduct[] }>('/api/v1/admin/products'),
   orders: () => adminReq<{ orders: AdminOrder[] }>('/api/v1/admin/orders'),

@@ -38,9 +38,8 @@ export default function AdminProductForm() {
         sizes: f.sizes.split(',').map(s => s.trim()).filter(Boolean).map(s => ({ size_label: s })),
       };
       if (isEdit) {
-        const { adminToken } = await import('../../../../lib/api');
-        const res = await fetch(`${process.env.NEXT_PUBLIC_OUTFIX_API_URL ?? 'http://127.0.0.1:8788'}/api/v1/admin/products/${id}`, {
-          method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminToken.get()}` },
+        const res = await fetch(`/api/admin/products/${id}`, {
+          method: 'PUT', headers: { 'content-type': 'application/json', 'x-admin-csrf': '1' },
           body: JSON.stringify(body),
         });
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message ?? 'update failed');
