@@ -1436,8 +1436,7 @@ pub async fn admin_user_update(
         return Err(ApiError::forbidden());
     }
     // privileged-target guard: only Super Admin may modify a Super Admin
-    let touches_privileged =
-        body.get("is_active").is_some() || target_role.as_deref() == Some("SUPER_ADMIN");
+    let touches_privileged = target_role.as_deref() == Some("SUPER_ADMIN");
     if touches_privileged && ctx.role != "SUPER_ADMIN" {
         return Err(ApiError::forbidden());
     }
@@ -1905,6 +1904,39 @@ mod rbac_tests {
     }
 
     #[tokio::test]
+    async fn users_manage_suspend_rules() {
+        let _g = DB_LOCK.lock().await;
+        let Some(pool) = tpool().await else {
+            eprintln!("skip: DATABASE_URL_TEST");
+            return;
+        };
+        let st = State(pool.clone());
+        let tid = uuid::Uuid::new_v4();
+        let tlogin = format!("t{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query("INSERT INTO admin_users (id,login_id,password_hash,role,is_active) VALUES ($1,$2,'x','FULFILLMENT',true)")
+            .bind(tid).bind(&tlogin).execute(&pool).await.unwrap();
+        let sus = Json(json!({"is_active": false}));
+        assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(tid), sus.clone()).await.is_ok());
+        let act = Json(json!({"is_active": true}));
+        assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(tid), act).await.is_ok());
+        let role = Json(json!({"role":"OPS_MANAGER"}));
+        assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(tid), role).await.is_err());
+        let bid = uuid::Uuid::new_v4();
+        let blogin = format!("sa{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        sqlx::query("INSERT INTO admin_users (id,login_id,password_hash,role,is_active) VALUES ($1,$2,'x','SUPER_ADMIN',true)")
+            .bind(bid).bind(&blogin).execute(&pool).await.unwrap();
+        let sus2 = Json(json!({"is_active": false}));
+        assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(bid), sus2).await.is_err());
+        let me = sqlx::query_scalar::<_, Uuid>("SELECT id FROM admin_users WHERE login_id='sup2'").fetch_optional(&pool).await.unwrap();
+        if let Some(mid) = me {
+            let self_sus = Json(json!({"is_active": false}));
+            assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(mid), self_sus).await.is_err());
+        }
+        let _ = sqlx::query("DELETE FROM admin_users WHERE id=$1").bind(tid).execute(&pool).await;
+        let _ = sqlx::query("DELETE FROM admin_users WHERE id=$1").bind(bid).execute(&pool).await;
+    }
+
+    #[tokio::test]
     async fn login_throttle_layered_buckets() {
         let _g = DB_LOCK.lock().await;
         let Some(pool) = tpool().await else {
@@ -1912,36 +1944,22 @@ mod rbac_tests {
             return;
         };
         let b = format!("test:{}", uuid::Uuid::new_v4());
-        // clean slate
         let _ = sqlx::query("DELETE FROM admin_login_attempts WHERE bucket LIKE $1")
             .bind(format!("{}%", b))
             .execute(&pool)
             .await;
-        // 4 records under limit -> allowed
         for _ in 0..4 {
             throttle_record(&pool, &[format!("{}:pair", b)]).await;
         }
-        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
-            .await
-            .is_ok());
-        // 5th -> blocked
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5).await.is_ok());
         throttle_record(&pool, &[format!("{}:pair", b)]).await;
-        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
-            .await
-            .is_err());
-        // different bucket unaffected -> allowed (per-pair lockout, no account DoS)
-        assert!(throttle_buckets(&pool, &[format!("{}:other", b)], 5)
-            .await
-            .is_ok());
-        // expired window resets: set window_start far past
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5).await.is_err());
+        assert!(throttle_buckets(&pool, &[format!("{}:other", b)], 5).await.is_ok());
         let _ = sqlx::query("UPDATE admin_login_attempts SET window_start = now() - interval '2 hours' WHERE bucket=$1")
             .bind(format!("{}:pair", b))
             .execute(&pool)
             .await;
-        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
-            .await
-            .is_ok());
-        // cleanup
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5).await.is_ok());
         let _ = sqlx::query("DELETE FROM admin_login_attempts WHERE bucket LIKE $1")
             .bind(format!("{}%", b))
             .execute(&pool)
