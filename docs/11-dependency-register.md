@@ -41,3 +41,16 @@ No onboarding request was submitted and no credentials were created by this P0 c
 - Receipt: inbox row (`provider_events`) and outbox work item commit in one transaction; a 2xx is sent only after both are durable. Same event id with different bytes quarantines the stored event and is audited.
 - Processing: the worker (`payment.event` outbox kind) runs the single capture transaction. Permanent faults (amount/currency/reference mismatch, malformed) are `QUARANTINED`; transient faults are `RETRYABLE` with outbox backoff; five failed attempts become `DEAD`. `QUARANTINED`/`DEAD`/stale `PROCESSING` events are the reconciliation queue.
 - BLOCKED (external): the payment provider is not yet named. The provider's actual header name, signature algorithm, replay window, lookup API and idempotency guarantees must be recorded here with sandbox evidence before real capture is enabled. Razorpay is a candidate only; no provider behaviour is assumed by this code.
+
+## Adapter verification (main @ 0447a24, code review)
+
+| Provider | Status | Evidence |
+|---|---|---|
+| Razorpay payments | CONFIG + connectivity probe only | `dr-integrations/probe.rs` HttpTransport hits `api.razorpay.com/v1/orders?count=1` (status-only, no secrets logged). No order create/capture/webhook-signature adapter found in dr-api handlers — payment flow uses P0 in-memory mock semantics. |
+| RazorpayX payouts | CONFIG + probe only | Same probe path (`/v1/contacts`); no payout execution adapter. |
+| OTP/SMS | BLOCKED | `notifications.rs` persists queue rows; no SMS/WhatsApp provider delivery adapter found. |
+| WhatsApp | BLOCKED | Same as OTP — queue-only. |
+| S3/storage | PARTIAL | MinIO dev config works; `sigv4_authorization` exists in probe.rs for S3-compatible signing; production bucket/credentials unverified. |
+| Try-on | BLOCKED | `tryon_sessions` DB-tracked + admin list; no provider adapter — sessions cannot actually run. |
+
+**Release verdict: NO-GO** — no sandbox credentials available in env; all provider integrations are config-store + connectivity probe at best. No payment/OTP/media/try-on flow is sandbox-verified.
