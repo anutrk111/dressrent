@@ -835,6 +835,9 @@ pub struct VariantRequest {
 /// Measurements must be a flat object of positive finite numbers (cm).
 /// Rejects NaN/Infinity (impossible in JSON but guarded), zero, negatives,
 /// and non-numeric values like "." or ".." which would serialize as null.
+/// Keys are limited to MAX_MEASUREMENT_KEY_CHARS Unicode scalar values.
+const MAX_MEASUREMENT_KEY_CHARS: usize = 40;
+
 fn validate_measurements(v: &serde_json::Value, id: RequestId) -> Option<Response> {
     let Some(obj) = v.as_object() else {
         return Some(ApiError::response(
@@ -845,7 +848,7 @@ fn validate_measurements(v: &serde_json::Value, id: RequestId) -> Option<Respons
     };
     for (k, val) in obj {
         let ok = val.as_f64().is_some_and(|n| n.is_finite() && n > 0.0);
-        if !ok || k.trim().is_empty() || k.len() > 40 {
+        if !ok || k.trim().is_empty() || k.chars().count() > MAX_MEASUREMENT_KEY_CHARS {
             return Some(ApiError::response(
                 "INVALID_MEASUREMENTS",
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -1509,5 +1512,8 @@ mod measurement_tests {
     fn bad_keys_rejected() {
         assert!(validate_measurements(&json!({"": 90}), id()).is_some());
         assert!(validate_measurements(&json!({"k".repeat(41): 90}), id()).is_some());
+        // exactly 40 chars ok, 41 rejected — counted as chars not bytes
+        assert!(validate_measurements(&json!({"é".repeat(40): 90}), id()).is_none());
+        assert!(validate_measurements(&json!({"é".repeat(41): 90}), id()).is_some());
     }
 }

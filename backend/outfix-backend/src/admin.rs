@@ -68,15 +68,43 @@ fn sign_token(login_id: &str) -> String {
 /// attacker cannot lock a known account for other sources.
 const LOGIN_WINDOW_SECS: i64 = 900;
 
-fn client_ip(headers: &axum::http::HeaderMap) -> String {
-    headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("unknown")
-        .to_string()
+/// Resolve the client IP for throttling. X-Forwarded-For is honored ONLY
+/// when the socket peer is in OUTFIX_TRUSTED_PROXIES (comma-separated IPs).
+/// The chain is walked right-to-left skipping trusted hops; the first
+/// non-trusted valid IP is the client. Malformed/oversized headers and
+/// absent config fall back to the peer address. Never trusts arbitrary
+/// first/last values.
+fn trusted_proxies() -> &'static Vec<std::net::IpAddr> {
+    static TP: std::sync::OnceLock<Vec<std::net::IpAddr>> = std::sync::OnceLock::new();
+    TP.get_or_init(|| {
+        std::env::var("OUTFIX_TRUSTED_PROXIES")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|s| s.trim().parse::<std::net::IpAddr>().ok())
+            .collect()
+    })
+}
+
+fn client_ip(peer: std::net::IpAddr, headers: &axum::http::HeaderMap) -> String {
+    let trusted = trusted_proxies();
+    if !trusted.contains(&peer) {
+        return peer.to_string();
+    }
+    let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) else {
+        return peer.to_string();
+    };
+    if raw.len() > 512 {
+        return peer.to_string();
+    }
+    for part in raw.split(',').rev() {
+        let Ok(ip) = part.trim().parse::<std::net::IpAddr>() else {
+            return peer.to_string();
+        };
+        if !trusted.contains(&ip) {
+            return ip.to_string();
+        }
+    }
+    peer.to_string()
 }
 
 async fn throttle_buckets(pool: &PgPool, buckets: &[String], limit: i64) -> ApiResult<()> {
@@ -142,9 +170,10 @@ async fn throttle_clear(pool: &PgPool, buckets: &[String]) {
 pub async fn login(
     State(pool): State<PgPool>,
     headers: axum::http::HeaderMap,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     Json(body): Json<AdminLogin>,
 ) -> ApiResult<Json<AdminLoginResponse>> {
-    let ip = client_ip(&headers);
+    let ip = client_ip(peer.ip(), &headers);
     let pair = format!("pair:{}:{}", ip, body.login_id);
     let src = format!("src:{}", ip);
     let acct = format!("acct:{}", body.login_id);
@@ -1916,24 +1945,53 @@ mod rbac_tests {
         sqlx::query("INSERT INTO admin_users (id,login_id,password_hash,role,is_active) VALUES ($1,$2,'x','FULFILLMENT',true)")
             .bind(tid).bind(&tlogin).execute(&pool).await.unwrap();
         let sus = Json(json!({"is_active": false}));
-        assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(tid), sus.clone()).await.is_ok());
+        assert!(
+            admin_user_update(st.clone(), ctx("SUPPORT", "sup2"), Path(tid), sus.clone())
+                .await
+                .is_ok()
+        );
         let act = Json(json!({"is_active": true}));
-        assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(tid), act).await.is_ok());
+        assert!(
+            admin_user_update(st.clone(), ctx("SUPPORT", "sup2"), Path(tid), act)
+                .await
+                .is_ok()
+        );
         let role = Json(json!({"role":"OPS_MANAGER"}));
-        assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(tid), role).await.is_err());
+        assert!(
+            admin_user_update(st.clone(), ctx("SUPPORT", "sup2"), Path(tid), role)
+                .await
+                .is_err()
+        );
         let bid = uuid::Uuid::new_v4();
         let blogin = format!("sa{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         sqlx::query("INSERT INTO admin_users (id,login_id,password_hash,role,is_active) VALUES ($1,$2,'x','SUPER_ADMIN',true)")
             .bind(bid).bind(&blogin).execute(&pool).await.unwrap();
         let sus2 = Json(json!({"is_active": false}));
-        assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(bid), sus2).await.is_err());
-        let me = sqlx::query_scalar::<_, Uuid>("SELECT id FROM admin_users WHERE login_id='sup2'").fetch_optional(&pool).await.unwrap();
+        assert!(
+            admin_user_update(st.clone(), ctx("SUPPORT", "sup2"), Path(bid), sus2)
+                .await
+                .is_err()
+        );
+        let me = sqlx::query_scalar::<_, Uuid>("SELECT id FROM admin_users WHERE login_id='sup2'")
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
         if let Some(mid) = me {
             let self_sus = Json(json!({"is_active": false}));
-            assert!(admin_user_update(st.clone(), ctx("SUPPORT","sup2"), Path(mid), self_sus).await.is_err());
+            assert!(
+                admin_user_update(st.clone(), ctx("SUPPORT", "sup2"), Path(mid), self_sus)
+                    .await
+                    .is_err()
+            );
         }
-        let _ = sqlx::query("DELETE FROM admin_users WHERE id=$1").bind(tid).execute(&pool).await;
-        let _ = sqlx::query("DELETE FROM admin_users WHERE id=$1").bind(bid).execute(&pool).await;
+        let _ = sqlx::query("DELETE FROM admin_users WHERE id=$1")
+            .bind(tid)
+            .execute(&pool)
+            .await;
+        let _ = sqlx::query("DELETE FROM admin_users WHERE id=$1")
+            .bind(bid)
+            .execute(&pool)
+            .await;
     }
 
     #[tokio::test]
@@ -1951,15 +2009,23 @@ mod rbac_tests {
         for _ in 0..4 {
             throttle_record(&pool, &[format!("{}:pair", b)]).await;
         }
-        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5).await.is_ok());
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
+            .await
+            .is_ok());
         throttle_record(&pool, &[format!("{}:pair", b)]).await;
-        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5).await.is_err());
-        assert!(throttle_buckets(&pool, &[format!("{}:other", b)], 5).await.is_ok());
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
+            .await
+            .is_err());
+        assert!(throttle_buckets(&pool, &[format!("{}:other", b)], 5)
+            .await
+            .is_ok());
         let _ = sqlx::query("UPDATE admin_login_attempts SET window_start = now() - interval '2 hours' WHERE bucket=$1")
             .bind(format!("{}:pair", b))
             .execute(&pool)
             .await;
-        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5).await.is_ok());
+        assert!(throttle_buckets(&pool, &[format!("{}:pair", b)], 5)
+            .await
+            .is_ok());
         let _ = sqlx::query("DELETE FROM admin_login_attempts WHERE bucket LIKE $1")
             .bind(format!("{}%", b))
             .execute(&pool)
@@ -2002,5 +2068,23 @@ mod rbac_tests {
             .bind(&bucket)
             .execute(&pool_a)
             .await;
+    }
+
+    #[test]
+    fn client_ip_trusted_proxy_rules() {
+        use axum::http::HeaderMap;
+        let peer: std::net::IpAddr = "10.0.0.1".parse().unwrap();
+        let hdr = |v: &str| {
+            let mut h = HeaderMap::new();
+            h.insert("x-forwarded-for", v.parse().unwrap());
+            h
+        };
+        // no trusted proxies configured -> peer always wins, header ignored
+        std::env::remove_var("OUTFIX_TRUSTED_PROXIES");
+        // NOTE: OnceLock caches — test only the untrusted-peer path here
+        let untrusted: std::net::IpAddr = "203.0.113.9".parse().unwrap();
+        assert_eq!(client_ip(untrusted, &hdr("1.2.3.4")), "203.0.113.9");
+        assert_eq!(client_ip(untrusted, &hdr("garbage")), "203.0.113.9");
+        let _ = peer;
     }
 }
