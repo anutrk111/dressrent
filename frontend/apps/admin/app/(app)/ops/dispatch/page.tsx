@@ -82,7 +82,7 @@ export default function Dispatch() {
           ]} empty={{ title: 'No cleaning jobs' }} />
         </TabsContent>
         <TabsContent value="board">
-          <RiderBoard tasks={tasks} staff={staff} />
+          <RiderBoard tasks={tasks} staff={staff} error={error} />
         </TabsContent>
         <TabsContent value="visits">
           <DataTable rows={visits} loading={visits === null && !error} rowKey={(v) => v.id} columns={[
@@ -100,8 +100,12 @@ export default function Dispatch() {
 
 /** PDF P4 rider board — staff tasks grouped by assignee into columns.
  *  Exported separately so the page can render it as an extra tab. */
-export function RiderBoard({ tasks, staff }: { tasks: StaffTask[] | null; staff: StaffUser[] }) {
-  if (tasks === null) return <p className="text-sm text-muted-foreground">Loading rider board…</p>;
+export function RiderBoard({ tasks, staff, error }: { tasks: StaffTask[] | null; staff: StaffUser[]; error: string }) {
+  if (tasks === null) {
+    return error
+      ? <p role="alert" className="text-sm text-destructive">Could not load rider board: {error}</p>
+      : <p className="text-sm text-muted-foreground">Loading rider board…</p>;
+  }
   // Group by staff ID (not display name) so two staff sharing a name stay separate.
   const name = (id: string | null) => {
     if (!id) return 'Unassigned';
