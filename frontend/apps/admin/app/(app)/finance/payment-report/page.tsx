@@ -13,16 +13,35 @@ export default function PaymentReport() {
   const [rows, setRows] = useState<PaymentReportRow[] | null>(null);
   const [error, setError] = useState('');
   const [f, setF] = useState({ from: '', to: '', state: '', order: '' });
+  const filters = useCallback(() => ({
+    ...(f.from ? { from: f.from } : {}),
+    // Inclusive To date: send YYYY-MM-DD; API treats bare date as through end of day (UTC).
+    ...(f.to ? { to: f.to } : {}),
+    ...(f.state ? { state: f.state } : {}),
+    ...(f.order ? { order: f.order } : {}),
+  }), [f]);
   const load = useCallback(() => {
     setError(''); setRows(null);
-    void getPaymentReport(BFF, '', {
-      ...(f.from ? { from: new Date(f.from).toISOString() } : {}),
-      ...(f.to ? { to: new Date(f.to).toISOString() } : {}),
-      ...(f.state ? { state: f.state } : {}),
-      ...(f.order ? { order: f.order } : {}),
-      limit: 2000,
-    }).then((r) => setRows(r.payments)).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
-  }, [f]);
+    void getPaymentReport(BFF, '', { ...filters(), limit: 2000 })
+      .then((r) => setRows(r.payments)).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
+  }, [filters]);
+  // Export ALL filtered rows via keyset cursor — never silently truncates.
+  const exportAll = async () => {
+    const all: PaymentReportRow[] = [];
+    let cursor: { at?: string; id?: string } = {};
+    for (;;) {
+      const r = await getPaymentReport(BFF, '', { ...filters(), limit: 2000, ...(cursor.at ? { cursor_at: cursor.at, cursor_id: cursor.id } : {}) });
+      all.push(...r.payments);
+      if (r.payments.length < 2000) break;
+      const last = r.payments[r.payments.length - 1]!;
+      cursor = { at: last.created_at, id: last.id };
+    }
+    downloadCsv('payment-report', all as unknown as Record<string, unknown>[], [
+      { key: 'id', label: 'Payment' }, { key: 'order_ref', label: 'Order' }, { key: 'customer_mobile_masked', label: 'Customer' },
+      { key: 'amount_paise', label: 'Amount paise' }, { key: 'state', label: 'State' }, { key: 'provider', label: 'Provider' },
+      { key: 'verified_by', label: 'Verified by' }, { key: 'created_at', label: 'Created' }, { key: 'captured_at', label: 'Captured' },
+    ]);
+  };
   useEffect(() => { load(); }, [load]);
   const cols: Column<PaymentReportRow>[] = [
     { key: 'ref', header: 'Payment', cell: (r) => <span className="font-mono text-xs">{r.id.slice(0, 8)}…</span> },
@@ -49,11 +68,7 @@ export default function PaymentReport() {
         </div>
         <div className="grid gap-1 text-xs">Order ref<Input aria-label="Order ref contains" value={f.order} onChange={(e) => setF({ ...f, order: e.target.value })} placeholder="contains…" /></div>
         <Button size="sm" variant="outline" onClick={load}>Apply</Button>
-        <Button size="sm" variant="outline" disabled={!rows?.length} onClick={() => rows && downloadCsv('payment-report', rows as unknown as Record<string, unknown>[], [
-          { key: 'id', label: 'Payment' }, { key: 'order_ref', label: 'Order' }, { key: 'customer_mobile_masked', label: 'Customer' },
-          { key: 'amount_paise', label: 'Amount paise' }, { key: 'state', label: 'State' }, { key: 'provider', label: 'Provider' },
-          { key: 'verified_by', label: 'Verified by' }, { key: 'created_at', label: 'Created' }, { key: 'captured_at', label: 'Captured' },
-        ])}>Export CSV</Button>
+        <Button size="sm" variant="outline" disabled={!rows?.length} onClick={() => void exportAll().catch((e) => setError(e instanceof Error ? e.message : 'FAILED'))}>Export CSV</Button>
       </div>
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <DataTable columns={cols} rows={rows} loading={rows === null && !error} rowKey={(r) => r.id}

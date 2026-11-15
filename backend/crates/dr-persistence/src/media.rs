@@ -98,6 +98,30 @@ pub async fn get_asset(pool: &PgPool, id: Uuid) -> Result<MediaAsset, MediaError
     })
 }
 
+/// Atomically claim the upload slot. Returns true if this caller won.
+/// Reclaims stale UPLOADING claims older than 10 minutes (crash recovery).
+pub async fn claim_upload(pool: &PgPool, id: Uuid) -> Result<bool, MediaError> {
+    let changed = sqlx::query(
+        "UPDATE media_assets SET state='UPLOADING',upload_claimed_at=now()          WHERE id=$1 AND (state='PENDING_UPLOAD' OR (state='UPLOADING' AND upload_claimed_at < now() - interval '10 minutes'))",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(changed == 1)
+}
+
+/// Release a claim after a failed storage write — back to PENDING_UPLOAD.
+pub async fn release_upload_claim(pool: &PgPool, id: Uuid) -> Result<(), MediaError> {
+    sqlx::query(
+        "UPDATE media_assets SET state='PENDING_UPLOAD',upload_claimed_at=NULL WHERE id=$1 AND state='UPLOADING'",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn mark_uploaded(
     pool: &PgPool,
     id: Uuid,
@@ -105,7 +129,7 @@ pub async fn mark_uploaded(
     size: i64,
 ) -> Result<(), MediaError> {
     let changed = sqlx::query(
-        "UPDATE media_assets SET state='UPLOADED',detected_mime=$2,size_bytes=$3 WHERE id=$1 AND state='PENDING_UPLOAD'",
+        "UPDATE media_assets SET state='UPLOADED',detected_mime=$2,size_bytes=$3,upload_claimed_at=NULL WHERE id=$1 AND state='UPLOADING'",
     )
     .bind(id)
     .bind(detected_mime)

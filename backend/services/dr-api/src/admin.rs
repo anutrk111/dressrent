@@ -528,8 +528,9 @@ pub struct PaymentReportResponse {
 #[utoipa::path(get, path = "/api/v1/admin/payment-report", params(
     ("from" = Option<String>, Query), ("to" = Option<String>, Query),
     ("state" = Option<String>, Query), ("provider" = Option<String>, Query),
-    ("order" = Option<String>, Query), ("limit" = Option<i64>, Query)
-), responses((status = 200, body = PaymentReportResponse), (status = 403)))]
+    ("order" = Option<String>, Query), ("limit" = Option<i64>, Query),
+    ("cursor_at" = Option<String>, Query), ("cursor_id" = Option<String>, Query)
+), responses((status = 200, body = PaymentReportResponse), (status = 403), (status = 422)))]
 pub async fn payment_report(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
@@ -539,15 +540,39 @@ pub async fn payment_report(
     if let Err(r) = require_permission(&state, user, "finance.manage", None, None, id).await {
         return r;
     }
-    let from = f
-        .from
+    // Date filters: accept RFC3339 or YYYY-MM-DD. A bare date is inclusive —
+    // `to=2026-01-31` means "through end of that UTC day" (exclusive bound =
+    // next day 00:00). Malformed values are a 422, never silently broadened.
+    fn parse_dt(
+        s: &Option<String>,
+        end_of_day: bool,
+    ) -> Result<Option<chrono::DateTime<chrono::Utc>>, ()> {
+        let Some(raw) = s.as_deref() else {
+            return Ok(None);
+        };
+        if let Ok(d) = chrono::DateTime::parse_from_rfc3339(raw) {
+            return Ok(Some(d.with_timezone(&chrono::Utc)));
+        }
+        if let Ok(d) = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+            let dt = d.and_hms_opt(0, 0, 0).unwrap().and_utc();
+            return Ok(Some(if end_of_day {
+                dt + chrono::Duration::days(1)
+            } else {
+                dt
+            }));
+        }
+        Err(())
+    }
+    let (from, to) = match (parse_dt(&f.from, false), parse_dt(&f.to, true)) {
+        (Ok(a), Ok(b)) => (a, b),
+        _ => return err("INVALID_DATE_FILTER", StatusCode::UNPROCESSABLE_ENTITY, id),
+    };
+    let cursor_at = f
+        .cursor_at
         .as_deref()
         .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
         .map(|d| d.with_timezone(&chrono::Utc));
-    let to =
-        f.to.as_deref()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .map(|d| d.with_timezone(&chrono::Utc));
+    let cursor_id = f.cursor_id.as_deref().and_then(|s| s.parse::<Uuid>().ok());
     match admin_ops::payment_report(
         &state.pool,
         from,
@@ -555,6 +580,8 @@ pub async fn payment_report(
         f.state.as_deref(),
         f.provider.as_deref() == Some("configured"),
         f.order.as_deref(),
+        cursor_at,
+        cursor_id,
         f.limit.unwrap_or(500),
     )
     .await
@@ -576,6 +603,8 @@ pub struct PaymentReportFilter {
     pub provider: Option<String>,
     pub order: Option<String>,
     pub limit: Option<i64>,
+    pub cursor_at: Option<String>,
+    pub cursor_id: Option<String>,
 }
 
 // ---- Worker control plane (megaplan P3) ----
@@ -713,7 +742,7 @@ pub async fn workers_dlq_retry(
     if body.reason.trim().is_empty() {
         return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
-    match admin_ops::retry_dead_letter(&state.pool, item_id, user.0).await {
+    match admin_ops::retry_dead_letter(&state.pool, item_id, user.0, body.reason.trim()).await {
         Ok(Ok(true)) => Json(serde_json::json!({"retried":true,"request_id":id.0})).into_response(),
         Ok(Ok(false)) => err("NOT_DEAD_OR_LEASED", StatusCode::CONFLICT, id),
         Ok(Err(())) => err("MANUAL_RESOLUTION_REQUIRED", StatusCode::CONFLICT, id),
@@ -813,11 +842,7 @@ pub async fn landing_status(
         return err("INVALID_STATUS", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
     match admin_ops::landing_set_status(&state.pool, &key, &body.status, user.0).await {
-        Ok(true) => {
-            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.status',NULL,$2)")
-                .bind(user.0).bind(serde_json::json!({"key":key,"status":body.status})).execute(&state.pool).await;
-            Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response()
-        }
+        Ok(true) => Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response(),
         Ok(false) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
         Err(e) => map(e, id),
     }
@@ -858,11 +883,7 @@ pub async fn landing_rollback(
         return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
     match admin_ops::landing_rollback(&state.pool, &key, body.version, user.0).await {
-        Ok(true) => {
-            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.rollback',NULL,$2)")
-                .bind(user.0).bind(serde_json::json!({"key":key,"version":body.version,"reason":body.reason})).execute(&state.pool).await;
-            Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response()
-        }
+        Ok(true) => Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response(),
         Ok(false) => err("VERSION_NOT_FOUND", StatusCode::NOT_FOUND, id),
         Err(e) => map(e, id),
     }

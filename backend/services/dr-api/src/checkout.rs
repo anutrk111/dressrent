@@ -32,6 +32,7 @@ fn map(e: CheckoutError, id: RequestId) -> Response {
         CheckoutError::RefundCap => err("REFUND_CAP_EXCEEDED", StatusCode::CONFLICT, id),
         CheckoutError::InvalidState => err("STATE_CONFLICT", StatusCode::CONFLICT, id),
         CheckoutError::PaymentMismatch => err("PAYMENT_MISMATCH", StatusCode::CONFLICT, id),
+        CheckoutError::OrderRefConflict => err("ORDER_REF_CONFLICT", StatusCode::CONFLICT, id),
         CheckoutError::InvalidEvent => err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id),
         CheckoutError::Policy(code) => {
             let status = if code == "QUOTE_STALE" {

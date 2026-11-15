@@ -118,12 +118,20 @@ pub async fn upload_content(
     let Some(mime) = media::sniff_mime(&body) else {
         return err("MEDIA_TYPE_REJECTED", StatusCode::UNPROCESSABLE_ENTITY, id);
     };
+    // Claim the upload slot BEFORE writing bytes — a finalized/claimed
+    // asset can no longer be overwritten by a replayed signed URL.
+    match media::claim_upload(&state.pool, media_id).await {
+        Ok(true) => {}
+        Ok(false) => return err("MEDIA_STATE_INVALID", StatusCode::CONFLICT, id),
+        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    }
     if state
         .storage
         .put(&asset.storage_key, body.to_vec())
         .await
         .is_err()
     {
+        let _ = media::release_upload_claim(&state.pool, media_id).await;
         return err("STORAGE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id);
     }
     match media::mark_uploaded(&state.pool, media_id, mime, body.len() as i64).await {
@@ -131,7 +139,10 @@ pub async fn upload_content(
             Json(serde_json::json!({"media_id":media_id,"state":"UPLOADED","request_id":id.0}))
                 .into_response()
         }
-        Err(_) => err("MEDIA_STATE_INVALID", StatusCode::CONFLICT, id),
+        Err(_) => {
+            let _ = media::release_upload_claim(&state.pool, media_id).await;
+            err("MEDIA_STATE_INVALID", StatusCode::CONFLICT, id)
+        }
     }
 }
 

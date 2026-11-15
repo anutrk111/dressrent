@@ -220,9 +220,11 @@ async fn payment_report_filters_and_masks(pool: PgPool) {
         .bind(user).bind(sess).fetch_one(&pool).await.unwrap().get("id");
     sqlx::query("INSERT INTO payments (checkout_session_id,order_id,amount_paise,state,provider_payment_id) VALUES ($1,$2,10000,'CAPTURED','pay_xxx')")
         .bind(sess).bind(order).execute(&pool).await.unwrap();
-    let all = dr_persistence::admin_ops::payment_report(&pool, None, None, None, false, None, 500)
-        .await
-        .unwrap();
+    let all = dr_persistence::admin_ops::payment_report(
+        &pool, None, None, None, false, None, None, None, 500,
+    )
+    .await
+    .unwrap();
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].order_ref.as_deref(), Some("PAY-1"));
     assert!(all[0].customer_mobile_masked.is_some());
@@ -234,6 +236,8 @@ async fn payment_report_filters_and_masks(pool: PgPool) {
         None,
         Some("FAILED"),
         false,
+        None,
+        None,
         None,
         500,
     )
@@ -248,6 +252,8 @@ async fn payment_report_filters_and_masks(pool: PgPool) {
         None,
         false,
         Some("PAY-"),
+        None,
+        None,
         500,
     )
     .await
@@ -281,14 +287,14 @@ async fn worker_control_pause_and_dlq_retry(pool: PgPool) {
     let ev: Uuid = sqlx::query("INSERT INTO outbox_events (event_type,payload,state) VALUES ('t','{}','DEAD') RETURNING id")
         .fetch_one(&pool).await.unwrap().get("id");
     assert_eq!(
-        dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor)
+        dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor, "test retry")
             .await
             .unwrap(),
         Ok(true)
     );
     // second retry fails (now PENDING)
     assert_eq!(
-        dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor)
+        dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor, "test retry")
             .await
             .unwrap(),
         Ok(false)
@@ -297,7 +303,7 @@ async fn worker_control_pause_and_dlq_retry(pool: PgPool) {
     let pay: Uuid = sqlx::query("INSERT INTO outbox_events (event_type,payload,state) VALUES ('payment.event','{}','DEAD') RETURNING id")
         .fetch_one(&pool).await.unwrap().get("id");
     assert_eq!(
-        dr_persistence::admin_ops::retry_dead_letter(&pool, pay, actor)
+        dr_persistence::admin_ops::retry_dead_letter(&pool, pay, actor, "test retry")
             .await
             .unwrap(),
         Err(())
@@ -387,4 +393,108 @@ async fn unit_calendar_entries(pool: PgPool) {
         .await
         .unwrap();
     assert!(entries.is_empty());
+}
+
+/// review fix 4: pause blocks outbox claim; resume re-enables.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn worker_pause_blocks_claim(pool: PgPool) {
+    let actor = Uuid::new_v4();
+    dr_persistence::enqueue(&pool, "foundation.noop", &serde_json::json!({}))
+        .await
+        .unwrap();
+    // paused -> claim returns None
+    dr_persistence::admin_ops::set_worker_control(&pool, "outbox", true, Some("test"), actor)
+        .await
+        .unwrap();
+    assert!(dr_persistence::claim(&pool).await.unwrap().is_none());
+    // resume -> claim works
+    dr_persistence::admin_ops::set_worker_control(&pool, "outbox", false, None, actor)
+        .await
+        .unwrap();
+    assert!(dr_persistence::claim(&pool).await.unwrap().is_some());
+}
+
+/// review fix 6: concurrent-version landing save — second stale save fails.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn landing_save_version_conflict(pool: PgPool) {
+    let actor = Uuid::new_v4();
+    let p = serde_json::json!({"heading":"A"});
+    assert_eq!(
+        dr_persistence::admin_ops::landing_save(&pool, "hero", &p, 0, actor)
+            .await
+            .unwrap(),
+        Ok(1)
+    );
+    // stale expected_version=0 now fails
+    assert_eq!(
+        dr_persistence::admin_ops::landing_save(&pool, "hero", &p, 0, actor)
+            .await
+            .unwrap(),
+        Err(())
+    );
+    // current version=1 succeeds
+    assert_eq!(
+        dr_persistence::admin_ops::landing_save(&pool, "hero", &p, 1, actor)
+            .await
+            .unwrap(),
+        Ok(2)
+    );
+    // unsafe CTA rejected
+    let bad = serde_json::json!({"heading":"X","cta_href":"javascript:alert(1)"});
+    assert_eq!(
+        dr_persistence::admin_ops::landing_save(&pool, "hero", &bad, 2, actor)
+            .await
+            .unwrap(),
+        Err(())
+    );
+    // https CTA accepted
+    let good = serde_json::json!({"heading":"X","cta_href":"https://example.com"});
+    assert_eq!(
+        dr_persistence::admin_ops::landing_save(&pool, "hero", &good, 2, actor)
+            .await
+            .unwrap(),
+        Ok(3)
+    );
+}
+
+/// review fix 2: upload claim is exclusive — second claim fails until release.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn media_upload_claim_exclusive(pool: PgPool) {
+    use sqlx::Row;
+    let user: Uuid =
+        sqlx::query("INSERT INTO users (mobile) VALUES ('+919900000001') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("id");
+    let m: Uuid = sqlx::query("INSERT INTO media_assets (owner_user_id,purpose,storage_key,classification) VALUES ($1,'TRYON_INPUT','k1','PRIVATE') RETURNING id")
+        .bind(user).fetch_one(&pool).await.unwrap().get("id");
+    assert!(dr_persistence::media::claim_upload(&pool, m).await.unwrap());
+    // second claim while UPLOADING fails
+    assert!(!dr_persistence::media::claim_upload(&pool, m).await.unwrap());
+    // release -> claimable again
+    dr_persistence::media::release_upload_claim(&pool, m)
+        .await
+        .unwrap();
+    assert!(dr_persistence::media::claim_upload(&pool, m).await.unwrap());
+}
+
+/// review fix 3: tryon rejects non-TRYON_INPUT media.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn tryon_rejects_wrong_purpose(pool: PgPool) {
+    use sqlx::Row;
+    let user: Uuid =
+        sqlx::query("INSERT INTO users (mobile) VALUES ('+919900000002') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("id");
+    let doc: Uuid = sqlx::query("INSERT INTO media_assets (owner_user_id,purpose,storage_key,classification,state,finalized_at) VALUES ($1,'IDENTITY_DOCUMENT','k2','IDENTITY','FINALIZED',now()) RETURNING id")
+        .bind(user).fetch_one(&pool).await.unwrap().get("id");
+    // finalized identity doc must be rejected for try-on
+    assert!(
+        dr_persistence::notifications::request_tryon(&pool, user, doc, None, true)
+            .await
+            .is_err()
+    );
 }

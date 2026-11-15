@@ -2426,6 +2426,9 @@ pub struct PaymentReportRow {
 /// Transaction-level payment report — server-verified payments only.
 /// Filters: from/to (created_at), state, provider presence, order ref substring.
 /// Returns up to `limit` rows (default 500, max 2000) for client-side CSV export.
+/// One page of the payment report. `cursor` = (created_at,id) of the last
+/// row from the previous page — keyset pagination, stable under inserts.
+#[allow(clippy::too_many_arguments)]
 pub async fn payment_report(
     pool: &PgPool,
     from: Option<chrono::DateTime<chrono::Utc>>,
@@ -2433,6 +2436,8 @@ pub async fn payment_report(
     state: Option<&str>,
     provider_only: bool,
     order_ref: Option<&str>,
+    cursor_at: Option<chrono::DateTime<chrono::Utc>>,
+    cursor_id: Option<Uuid>,
     limit: i64,
 ) -> Result<Vec<PaymentReportRow>, AdminError> {
     let limit = limit.clamp(1, 2000);
@@ -2447,13 +2452,16 @@ pub async fn payment_report(
            AND ($3::text IS NULL OR p.state=$3) \
            AND (NOT $4 OR p.provider_payment_id IS NOT NULL) \
            AND ($5::text IS NULL OR o.order_ref ILIKE '%'||$5||'%') \
-         ORDER BY p.created_at DESC LIMIT $6",
+           AND ($6::timestamptz IS NULL OR (p.created_at,p.id) < ($6,$7)) \
+         ORDER BY p.created_at DESC, p.id DESC LIMIT $8",
     )
     .bind(from)
     .bind(to)
     .bind(state)
     .bind(provider_only)
     .bind(order_ref)
+    .bind(cursor_at)
+    .bind(cursor_id)
     .bind(limit)
     .fetch_all(pool)
     .await?;
@@ -2635,6 +2643,7 @@ pub async fn retry_dead_letter(
     pool: &PgPool,
     id: Uuid,
     actor: Uuid,
+    reason: &str,
 ) -> Result<Result<bool, ()>, AdminError> {
     let kind: Option<String> =
         sqlx::query_scalar("SELECT event_type FROM outbox_events WHERE id=$1")
@@ -2650,23 +2659,28 @@ pub async fn retry_dead_letter(
     {
         return Ok(Err(()));
     }
+    let mut tx = pool.begin().await?;
     let n = sqlx::query(
         "UPDATE outbox_events SET state='PENDING',attempts=0,next_attempt_at=now(),lease_until=NULL,lease_token=NULL,last_error=NULL \
          WHERE id=$1 AND state='DEAD' AND (lease_until IS NULL OR lease_until < now())",
     )
     .bind(id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
-    if n > 0 {
-        sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'worker.dlq_retry',$2,$3)")
-            .bind(actor)
-            .bind(id)
-            .bind(serde_json::json!({"retried":true}))
-            .execute(pool)
-            .await?;
+    if n == 0 {
+        tx.rollback().await?;
+        return Ok(Ok(false));
     }
-    Ok(Ok(n > 0))
+    // Mutation + audit commit atomically; reason persisted (trimmed).
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'worker.dlq_retry',$2,$3)")
+        .bind(actor)
+        .bind(id)
+        .bind(serde_json::json!({"retried":true,"reason":reason.trim()}))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Ok(true))
 }
 
 // ---- Landing CMS (megaplan P4) ----
@@ -2719,7 +2733,42 @@ pub async fn landing_get(pool: &PgPool, key: &str) -> Result<Option<LandingSecti
         updated_at: r.get("updated_at"),
     }))
 }
-/// Save draft payload with optimistic version check. Returns new version.
+fn landing_payload_valid(key: &str, payload: &serde_json::Value) -> bool {
+    let Some(obj) = payload.as_object() else {
+        return false;
+    };
+    let safe_href = |v: Option<&serde_json::Value>| -> bool {
+        match v.and_then(|x| x.as_str()) {
+            None => true,
+            Some(h) => h.starts_with('/') || h.starts_with("https://"),
+        }
+    };
+    match key {
+        "hero" => {
+            obj.keys().all(|k| {
+                ["heading", "subheading", "cta_label", "cta_href", "media_id"].contains(&k.as_str())
+            }) && obj.get("heading").is_none_or(|v| v.is_string())
+                && obj.get("subheading").is_none_or(|v| v.is_string())
+                && obj.get("cta_label").is_none_or(|v| v.is_string())
+                && safe_href(obj.get("cta_href"))
+                && obj.get("media_id").is_none_or(|v| v.is_string())
+        }
+        "announcement" => {
+            obj.keys().all(|k| k == "text") && obj.get("text").is_some_and(|v| v.is_string())
+        }
+        "featured_categories" => {
+            obj.keys().all(|k| k == "ids")
+                && obj.get("ids").is_some_and(|v| {
+                    v.as_array()
+                        .is_some_and(|a| a.iter().all(|x| x.is_string()))
+                })
+        }
+        _ => false,
+    }
+}
+
+/// Save draft payload: one transaction — row lock, version compare, content
+/// update and history snapshot commit or roll back together.
 pub async fn landing_save(
     pool: &PgPool,
     key: &str,
@@ -2727,22 +2776,30 @@ pub async fn landing_save(
     expected_version: i32,
     actor: Uuid,
 ) -> Result<Result<i32, ()>, AdminError> {
-    // typed validation: payload must be object; hero/announcement shapes checked loosely
-    if !payload.is_object() {
+    if !landing_payload_valid(key, payload) {
         return Ok(Err(()));
     }
-    let cur = landing_get(pool, key).await?;
-    let cur_ver = cur.as_ref().map(|s| s.version).unwrap_or(0);
+    let mut tx = pool.begin().await?;
+    let cur: Option<i32> =
+        sqlx::query_scalar("SELECT version FROM landing_sections WHERE key=$1 FOR UPDATE")
+            .bind(key)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let cur_ver = cur.unwrap_or(0);
     if cur_ver != expected_version {
+        tx.rollback().await?;
         return Ok(Err(()));
     }
     let new_ver = cur_ver + 1;
     sqlx::query(
         "INSERT INTO landing_sections (key,payload,status,version,updated_by,updated_at) VALUES ($1,$2,'draft',$3,$4,now()) \
          ON CONFLICT (key) DO UPDATE SET payload=$2,version=$3,updated_by=$4,updated_at=now()",
-    ).bind(key).bind(payload).bind(new_ver).bind(actor).execute(pool).await?;
+    ).bind(key).bind(payload).bind(new_ver).bind(actor).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO landing_section_versions (section_key,version,payload,status,actor) VALUES ($1,$2,$3,'draft',$4)")
-        .bind(key).bind(new_ver).bind(payload).bind(actor).execute(pool).await?;
+        .bind(key).bind(new_ver).bind(payload).bind(actor).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.save',NULL,$2)")
+        .bind(actor).bind(serde_json::json!({"key":key,"version":new_ver})).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(Ok(new_ver))
 }
 pub async fn landing_set_status(
@@ -2751,13 +2808,19 @@ pub async fn landing_set_status(
     status: &str,
     actor: Uuid,
 ) -> Result<bool, AdminError> {
+    let mut tx = pool.begin().await?;
     let n = sqlx::query("UPDATE landing_sections SET status=$2,updated_by=$3,updated_at=now(),version=version+1 WHERE key=$1")
-        .bind(key).bind(status).bind(actor).execute(pool).await?.rows_affected();
-    if n > 0 {
-        sqlx::query("INSERT INTO landing_section_versions (section_key,version,payload,status,actor) SELECT key,version,payload,$2,$3 FROM landing_sections WHERE key=$1")
-            .bind(key).bind(status).bind(actor).execute(pool).await?;
+        .bind(key).bind(status).bind(actor).execute(&mut *tx).await?.rows_affected();
+    if n == 0 {
+        tx.rollback().await?;
+        return Ok(false);
     }
-    Ok(n > 0)
+    sqlx::query("INSERT INTO landing_section_versions (section_key,version,payload,status,actor) SELECT key,version,payload,$2,$3 FROM landing_sections WHERE key=$1")
+        .bind(key).bind(status).bind(actor).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.status',NULL,$2)")
+        .bind(actor).bind(serde_json::json!({"key":key,"status":status})).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(true)
 }
 pub async fn landing_versions(
     pool: &PgPool,
@@ -2780,18 +2843,31 @@ pub async fn landing_rollback(
     version: i32,
     actor: Uuid,
 ) -> Result<bool, AdminError> {
+    let mut tx = pool.begin().await?;
     let v = sqlx::query(
         "SELECT payload FROM landing_section_versions WHERE section_key=$1 AND version=$2",
     )
     .bind(key)
     .bind(version)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
-    let Some(v) = v else { return Ok(false) };
+    let Some(v) = v else {
+        tx.rollback().await?;
+        return Ok(false);
+    };
     let payload: serde_json::Value = v.get("payload");
     let n = sqlx::query("UPDATE landing_sections SET payload=$2,status='draft',version=version+1,updated_by=$3,updated_at=now() WHERE key=$1")
-        .bind(key).bind(&payload).bind(actor).execute(pool).await?.rows_affected();
-    Ok(n > 0)
+        .bind(key).bind(&payload).bind(actor).execute(&mut *tx).await?.rows_affected();
+    if n == 0 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    sqlx::query("INSERT INTO landing_section_versions (section_key,version,payload,status,actor) SELECT key,version,payload,'draft',$2 FROM landing_sections WHERE key=$1")
+        .bind(key).bind(actor).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.rollback',NULL,$2)")
+        .bind(actor).bind(serde_json::json!({"key":key,"version":version})).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(true)
 }
 /// Public read — published sections only.
 pub async fn landing_public(pool: &PgPool) -> Result<Vec<(String, serde_json::Value)>, AdminError> {

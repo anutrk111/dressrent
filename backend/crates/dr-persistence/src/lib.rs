@@ -83,10 +83,25 @@ pub async fn enqueue(pool: &PgPool, kind: &str, payload: &Value) -> Result<Uuid,
         .fetch_one(pool)
         .await
 }
+/// Pause-aware outbox claim: locks the 'outbox' control row FOR UPDATE in
+/// the same transaction as the claim, serializing against pause/resume.
+/// A committed pause blocks all subsequent claims; a claim already holding
+/// the lock finishes (documented: in-flight work may complete).
+/// Control-row read errors propagate — callers must fail closed.
 pub async fn claim(pool: &PgPool) -> Result<Option<Event>, sqlx::Error> {
     let token = Uuid::new_v4();
+    let mut tx = pool.begin().await?;
+    let paused: Option<bool> =
+        sqlx::query_scalar("SELECT paused FROM worker_controls WHERE scope='outbox' FOR UPDATE")
+            .fetch_optional(&mut *tx)
+            .await?;
+    if paused.unwrap_or(false) {
+        tx.commit().await?;
+        return Ok(None);
+    }
     let row = sqlx::query("WITH candidate AS (SELECT id FROM outbox_events WHERE (state='PENDING' AND next_attempt_at<=now()) OR (state='PROCESSING' AND lease_until<=now()) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE outbox_events e SET state='PROCESSING',attempts=attempts+1,lease_token=$1,lease_until=now()+interval '30 seconds' FROM candidate c WHERE e.id=c.id RETURNING e.id,e.event_type,e.payload")
-        .bind(token).fetch_optional(pool).await?;
+        .bind(token).fetch_optional(&mut *tx).await?;
+    tx.commit().await?;
     Ok(row.map(|r| Event {
         id: r.get("id"),
         kind: r.get("event_type"),
@@ -214,6 +229,16 @@ pub async fn worker_scope_paused_pub(pool: &PgPool, scope: &str) -> Result<bool,
 
 pub async fn dispatch_scheduled(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    // Pause-aware: lock the 'scheduled' control row — a committed pause
+    // blocks dispatch; read errors propagate (fail closed upstream).
+    let paused: Option<bool> =
+        sqlx::query_scalar("SELECT paused FROM worker_controls WHERE scope='scheduled' FOR UPDATE")
+            .fetch_optional(&mut *tx)
+            .await?;
+    if paused.unwrap_or(false) {
+        tx.commit().await?;
+        return Ok(());
+    }
     let rows=sqlx::query("SELECT id,kind,payload FROM scheduled_commands WHERE state='PENDING' AND due_at<=now() ORDER BY due_at FOR UPDATE SKIP LOCKED LIMIT 20")
         .fetch_all(&mut *tx).await?;
     for row in rows {
