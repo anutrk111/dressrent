@@ -285,6 +285,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/integrations/payments/webhook",
             post(checkout::payment_webhook),
         )
+        .route(
+            "/api/v1/integrations/payments/razorpay/webhook",
+            post(checkout::razorpay_webhook),
+        )
         .route("/api/v1/orders/{id}", get(checkout::get_order))
         .route(
             "/api/v1/payments/{id}/refunds",

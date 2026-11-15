@@ -306,6 +306,104 @@ pub async fn payment_webhook(
     }
 }
 
+/// Razorpay webhook: verifies `X-Razorpay-Signature` = hex HMAC-SHA256 of
+/// the RAW body keyed by the configured webhook secret (decrypted from the
+/// PAYMENT/razorpay integration config), then feeds the same durable
+/// provider_events inbox as the generic gateway webhook. Fails closed when
+/// no webhook secret is configured. Never trusts client claims.
+#[utoipa::path(post, path = "/api/v1/integrations/payments/razorpay/webhook")]
+pub async fn razorpay_webhook(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if body.len() > 64 * 1024 {
+        return err("PAYLOAD_TOO_LARGE", StatusCode::PAYLOAD_TOO_LARGE, id);
+    }
+    // Load + decrypt the configured Razorpay webhook secret.
+    let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
+        Ok(Some(c)) if c.provider == "razorpay" => c,
+        _ => {
+            return err(
+                "WEBHOOK_NOT_CONFIGURED",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+    };
+    let Some(keyring) = state.integrations.keyring.as_ref() else {
+        return err(
+            "ENCRYPTION_KEY_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    let secrets = match keyring.open_map(
+        stored.key_id.as_deref(),
+        stored.secret_nonce.as_deref(),
+        stored.secret_ciphertext.as_deref(),
+        &dr_integrations::secret_box::aad("PAYMENT", "razorpay", &stored.environment),
+    ) {
+        Ok(m) => m,
+        Err(_) => {
+            return err(
+                "INTEGRATION_SECRET_UNREADABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+    };
+    let Some(webhook_secret) = secrets.get("webhook_secret") else {
+        return err(
+            "WEBHOOK_NOT_CONFIGURED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    let supplied = headers
+        .get("x-razorpay-signature")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if supplied.is_empty()
+        || !dr_integrations::drivers::razorpay::verify_webhook_signature(
+            webhook_secret.as_bytes(),
+            &body,
+            supplied,
+        )
+    {
+        return err("INVALID_SIGNATURE", StatusCode::UNAUTHORIZED, id);
+    }
+    // Normalize Razorpay's envelope into the inbox contract. Razorpay sends
+    // no unique event id — dedupe key = sha256(raw body), so identical
+    // retries collapse while distinct events never do.
+    let parsed: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => return err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id),
+    };
+    let event_type = parsed["event"].as_str().unwrap_or("").to_owned();
+    if event_type.is_empty() {
+        return err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    let digest = dr_persistence::crypto::to_hex(&dr_persistence::crypto::sha256(&body));
+    let normalized = serde_json::json!({
+        "event_id": format!("rzp:{digest}"),
+        "event_type": event_type,
+        "provider": "razorpay",
+        "raw": parsed,
+    });
+    let normalized_bytes = serde_json::to_vec(&normalized).unwrap_or_default();
+    match checkout::receive_event(&state.pool, &normalized_bytes).await {
+        Ok(checkout::Receipt::Accepted) => {
+            ok(serde_json::json!({"accepted":true,"duplicate":false}), id)
+        }
+        Ok(checkout::Receipt::Duplicate) => {
+            ok(serde_json::json!({"accepted":true,"duplicate":true}), id)
+        }
+        Err(e) => map(e, id),
+    }
+}
+
 #[utoipa::path(get, path = "/api/v1/orders/{id}", responses((status = 200, body = OrderResponse)))]
 pub async fn get_order(
     State(state): State<AppState>,
