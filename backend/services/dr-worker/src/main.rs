@@ -26,9 +26,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ["OTP", "STORAGE", "PAYMENT", "PAYOUT", "WHATSAPP", "TRYON"].map(|p| config.adapter(p)),
     )?;
     let pool = dr_persistence::connect(config.required("DATABASE_URL")?).await?;
-    // Only mock adapters exist; production start-up is rejected by
-    // validate_registry above until real adapters are implemented (CR-2-08).
-    let providers = dr_integrations::Providers::mock();
+    // Real drivers load from integration_configs when configured +
+    // decryptable; everything else stays mock until its driver lands.
+    let providers = load_providers(&pool).await;
     let heartbeat_secs: u64 = std::env::var("WORKER_HEARTBEAT_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -84,4 +84,65 @@ async fn shutdown() {
     {
         let _ = tokio::signal::ctrl_c().await;
     }
+}
+
+/// Build the provider registry. WHATSAPP=meta_whatsapp with decryptable
+/// secrets yields a real MetaWhatsAppSender; all other categories stay
+/// mock until their drivers land. Unusable config warns + falls back.
+async fn load_providers(pool: &sqlx::PgPool) -> dr_integrations::Providers {
+    let mock = dr_integrations::Providers::mock();
+    let whatsapp = match load_whatsapp(pool).await {
+        Ok(Some(w)) => w,
+        Ok(None) => return mock,
+        Err(e) => {
+            tracing::warn!(error = %e, "whatsapp provider config present but unusable — mock fallback");
+            return mock;
+        }
+    };
+    dr_integrations::Providers {
+        payment: mock.payment,
+        payout: mock.payout,
+        whatsapp: std::sync::Arc::new(whatsapp),
+        tryon: mock.tryon,
+    }
+}
+
+async fn load_whatsapp(
+    pool: &sqlx::PgPool,
+) -> Result<Option<dr_integrations::drivers::whatsapp::MetaWhatsAppSender>, String> {
+    use dr_integrations::drivers::whatsapp::MetaWhatsAppSender;
+    use dr_integrations::secret_box::{Keyring, aad};
+    let stored = dr_persistence::integrations::get(pool, "WHATSAPP")
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(c) = stored else { return Ok(None) };
+    if c.provider != "meta_whatsapp" {
+        return Ok(None);
+    }
+    let hex = std::env::var("INTEGRATIONS_ENCRYPTION_KEY")
+        .map_err(|_| "INTEGRATIONS_ENCRYPTION_KEY unset".to_string())?;
+    let keyring = Keyring::from_hex("k1", &hex, None)
+        .map_err(|_| "bad INTEGRATIONS_ENCRYPTION_KEY".to_string())?;
+    let secrets = keyring
+        .open_map(
+            c.key_id.as_deref(),
+            c.secret_nonce.as_deref(),
+            c.secret_ciphertext.as_deref(),
+            &aad("WHATSAPP", "meta_whatsapp", &c.environment),
+        )
+        .map_err(|_| "secret decrypt failed".to_string())?;
+    let (Some(token), Some(pnid), Some(tpl), Some(lang)) = (
+        secrets.get("access_token"),
+        c.settings.get("phone_number_id"),
+        c.settings.get("template_name"),
+        c.settings.get("template_language"),
+    ) else {
+        return Err("meta_whatsapp config incomplete".into());
+    };
+    Ok(Some(MetaWhatsAppSender::new(
+        pnid.clone(),
+        token.clone(),
+        tpl.clone(),
+        lang.clone(),
+    )))
 }
