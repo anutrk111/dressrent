@@ -2630,3 +2630,140 @@ pub async fn retry_dead_letter(pool: &PgPool, id: Uuid, actor: Uuid) -> Result<b
     }
     Ok(n > 0)
 }
+
+// ---- Landing CMS (megaplan P4) ----
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct LandingSection {
+    pub key: String,
+    pub payload: serde_json::Value,
+    pub status: String,
+    pub version: i32,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct LandingSectionVersion {
+    pub version: i32,
+    pub payload: serde_json::Value,
+    pub status: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn landing_list(pool: &PgPool) -> Result<Vec<LandingSection>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT key,payload,status,version,updated_at FROM landing_sections ORDER BY key",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| LandingSection {
+            key: r.get("key"),
+            payload: r.get("payload"),
+            status: r.get("status"),
+            version: r.get("version"),
+            updated_at: r.get("updated_at"),
+        })
+        .collect())
+}
+pub async fn landing_get(pool: &PgPool, key: &str) -> Result<Option<LandingSection>, AdminError> {
+    let r = sqlx::query(
+        "SELECT key,payload,status,version,updated_at FROM landing_sections WHERE key=$1",
+    )
+    .bind(key)
+    .fetch_optional(pool)
+    .await?;
+    Ok(r.map(|r| LandingSection {
+        key: r.get("key"),
+        payload: r.get("payload"),
+        status: r.get("status"),
+        version: r.get("version"),
+        updated_at: r.get("updated_at"),
+    }))
+}
+/// Save draft payload with optimistic version check. Returns new version.
+pub async fn landing_save(
+    pool: &PgPool,
+    key: &str,
+    payload: &serde_json::Value,
+    expected_version: i32,
+    actor: Uuid,
+) -> Result<Result<i32, ()>, AdminError> {
+    // typed validation: payload must be object; hero/announcement shapes checked loosely
+    if !payload.is_object() {
+        return Ok(Err(()));
+    }
+    let cur = landing_get(pool, key).await?;
+    let cur_ver = cur.as_ref().map(|s| s.version).unwrap_or(0);
+    if cur_ver != expected_version {
+        return Ok(Err(()));
+    }
+    let new_ver = cur_ver + 1;
+    sqlx::query(
+        "INSERT INTO landing_sections (key,payload,status,version,updated_by,updated_at) VALUES ($1,$2,'draft',$3,$4,now()) \
+         ON CONFLICT (key) DO UPDATE SET payload=$2,version=$3,updated_by=$4,updated_at=now()",
+    ).bind(key).bind(payload).bind(new_ver).bind(actor).execute(pool).await?;
+    sqlx::query("INSERT INTO landing_section_versions (section_key,version,payload,status,actor) VALUES ($1,$2,$3,'draft',$4)")
+        .bind(key).bind(new_ver).bind(payload).bind(actor).execute(pool).await?;
+    Ok(Ok(new_ver))
+}
+pub async fn landing_set_status(
+    pool: &PgPool,
+    key: &str,
+    status: &str,
+    actor: Uuid,
+) -> Result<bool, AdminError> {
+    let n = sqlx::query("UPDATE landing_sections SET status=$2,updated_by=$3,updated_at=now(),version=version+1 WHERE key=$1")
+        .bind(key).bind(status).bind(actor).execute(pool).await?.rows_affected();
+    if n > 0 {
+        sqlx::query("INSERT INTO landing_section_versions (section_key,version,payload,status,actor) SELECT key,version,payload,$2,$3 FROM landing_sections WHERE key=$1")
+            .bind(key).bind(status).bind(actor).execute(pool).await?;
+    }
+    Ok(n > 0)
+}
+pub async fn landing_versions(
+    pool: &PgPool,
+    key: &str,
+) -> Result<Vec<LandingSectionVersion>, AdminError> {
+    let rows = sqlx::query("SELECT version,payload,status,created_at FROM landing_section_versions WHERE section_key=$1 ORDER BY version DESC LIMIT 50").bind(key).fetch_all(pool).await?;
+    Ok(rows
+        .iter()
+        .map(|r| LandingSectionVersion {
+            version: r.get("version"),
+            payload: r.get("payload"),
+            status: r.get("status"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}
+pub async fn landing_rollback(
+    pool: &PgPool,
+    key: &str,
+    version: i32,
+    actor: Uuid,
+) -> Result<bool, AdminError> {
+    let v = sqlx::query(
+        "SELECT payload FROM landing_section_versions WHERE section_key=$1 AND version=$2",
+    )
+    .bind(key)
+    .bind(version)
+    .fetch_optional(pool)
+    .await?;
+    let Some(v) = v else { return Ok(false) };
+    let payload: serde_json::Value = v.get("payload");
+    let n = sqlx::query("UPDATE landing_sections SET payload=$2,status='draft',version=version+1,updated_by=$3,updated_at=now() WHERE key=$1")
+        .bind(key).bind(&payload).bind(actor).execute(pool).await?.rows_affected();
+    Ok(n > 0)
+}
+/// Public read — published sections only.
+pub async fn landing_public(pool: &PgPool) -> Result<Vec<(String, serde_json::Value)>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT key,payload FROM landing_sections WHERE status='published' ORDER BY key",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| (r.get("key"), r.get("payload")))
+        .collect())
+}

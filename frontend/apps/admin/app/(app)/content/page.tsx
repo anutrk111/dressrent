@@ -4,6 +4,7 @@ import type { Category, Design, Variant } from '@dressrent/api-client';
 import { Badge, Button, Column, DataTable, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, FormField, IdChip, Input, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
+import { LandingTab } from './landing-tab';
 
 export default function Content() {
   const [categories, setCategories] = useState<Category[] | null>(null);
@@ -40,7 +41,8 @@ export default function Content() {
       <PageHeader title="Content" description="Catalog taxonomy — categories, designs and size variants. Accepted agreement terms are not editable here." />
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <TabsRoot defaultValue="categories">
-        <TabsList><TabsTrigger value="categories">Categories</TabsTrigger><TabsTrigger value="designs">Designs</TabsTrigger><TabsTrigger value="variants">Variants</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="categories">Categories</TabsTrigger><TabsTrigger value="designs">Designs</TabsTrigger><TabsTrigger value="variants">Variants</TabsTrigger>
+            <TabsTrigger value="landing">Landing page</TabsTrigger></TabsList>
         <TabsContent value="categories">
           <div className="mb-3"><Button size="sm" onClick={() => { setAdding('category'); setForm({ name: '', parent: '', category: '', photos: '4' }); }}>+ Category</Button></div>
           <DataTable columns={catCols} rows={categories} loading={categories === null && !error} rowKey={(c) => c.id} empty={{ title: 'No categories' }} />
@@ -48,6 +50,9 @@ export default function Content() {
         <TabsContent value="designs">
           <div className="mb-3"><Button size="sm" onClick={() => { setAdding('design'); setForm({ name: '', parent: '', category: '', photos: '4' }); }}>+ Design</Button></div>
           <DataTable columns={desCols} rows={designs} loading={designs === null && !error} rowKey={(d) => d.id} empty={{ title: 'No designs' }} />
+        </TabsContent>
+        <TabsContent value="landing">
+          <LandingTab />
         </TabsContent>
         <TabsContent value="variants">
           <DataTable columns={varCols} rows={variants} loading={variants === null && !error} rowKey={(v) => v.id} empty={{ title: 'No size variants' }} />

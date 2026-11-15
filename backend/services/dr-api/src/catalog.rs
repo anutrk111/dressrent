@@ -779,3 +779,20 @@ pub async fn agreement(
         Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
 }
+
+/// Public landing sections — published only, no auth.
+#[utoipa::path(get, path = "/api/v1/public/landing", responses((status = 200)))]
+pub async fn public_landing(State(state): State<AppState>) -> Response {
+    match dr_persistence::admin_ops::landing_public(&state.pool).await {
+        Ok(sections) => {
+            let map: serde_json::Map<String, serde_json::Value> =
+                sections.into_iter().collect();
+            Json(serde_json::json!({"sections": map})).into_response()
+        }
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"error":"unavailable"})),
+        )
+            .into_response(),
+    }
+}

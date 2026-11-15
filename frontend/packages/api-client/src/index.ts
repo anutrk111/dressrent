@@ -258,6 +258,14 @@ export const getWorkerQueue = (b: string, t: string, state?: string) => req<{ it
 export const workerPause = (b: string, t: string, scope: string, reason: string) => req(b, 'POST', '/api/v1/admin/workers/pause', t, { scope, reason });
 export const workerResume = (b: string, t: string, scope: string) => req(b, 'POST', '/api/v1/admin/workers/resume', t, { scope, reason: '' });
 export const workerDlqRetry = (b: string, t: string, id: string, reason: string) => req(b, 'POST', `/api/v1/admin/workers/dead-letters/${id}/retry`, t, { reason });
+export interface LandingSection { key: string; payload: Record<string, unknown>; status: string; version: number; updated_at: string }
+export interface LandingSectionVersion { version: number; payload: Record<string, unknown>; status: string; created_at: string }
+export const listLanding = (b: string, t: string) => req<{ sections: LandingSection[]; request_id: string }>(b, 'GET', '/api/v1/admin/landing', t);
+export const saveLanding = (b: string, t: string, key: string, payload: Record<string, unknown>, expected_version: number) => req(b, 'PUT', `/api/v1/admin/landing/${key}`, t, { payload, expected_version });
+export const setLandingStatus = (b: string, t: string, key: string, status: string) => req(b, 'POST', `/api/v1/admin/landing/${key}/status`, t, { status });
+export const listLandingVersions = (b: string, t: string, key: string) => req<{ versions: LandingSectionVersion[]; request_id: string }>(b, 'GET', `/api/v1/admin/landing/${key}/versions`, t);
+export const rollbackLanding = (b: string, t: string, key: string, version: number, reason: string) => req(b, 'POST', `/api/v1/admin/landing/${key}/rollback`, t, { version, reason });
+export const getPublicLanding = (b: string) => req<{ sections: Record<string, Record<string, unknown>> }>(b, 'GET', '/api/v1/public/landing', '');
 export const getAdminOrder = (b: string, t: string, id: string) => req<{ order: AdminOrderDetail | null; request_id: string }>(b, 'GET', `/api/v1/admin/orders/${id}`, t);
 
 export interface PartnerApplication { id: string; applicant_user_id: string; kind: string; boutique_name: string | null; state: string; revision: number; decision_reason: string | null; created_at: string; decided_at: string | null }
