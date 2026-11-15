@@ -29,6 +29,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Only mock adapters exist; production start-up is rejected by
     // validate_registry above until real adapters are implemented (CR-2-08).
     let providers = dr_integrations::Providers::mock();
+    // Optional GA4 supplemental analytics — fire-and-forget, never affects
+    // worker processing. Unconfigured -> None.
+    let analytics = match (
+        std::env::var("GA4_MEASUREMENT_ID"),
+        std::env::var("GA4_API_SECRET"),
+    ) {
+        (Ok(mid), Ok(sec)) => Some(std::sync::Arc::new(
+            dr_integrations::analytics::Ga4Client::new(mid, sec),
+        )),
+        _ => None,
+    };
     let heartbeat_secs: u64 = std::env::var("WORKER_HEARTBEAT_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -62,7 +73,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 if !dr_persistence::worker_scope_paused_pub(&pool, "outbox").await.unwrap_or(true) {
                     match dr_persistence::run_outbox_once(&pool, &providers).await {
-                        Ok(Some((kind, false))) => tracing::warn!(kind = %kind, "outbox_item_failed"),
+                        Ok(Some((kind, ok))) => {
+                            if ok
+                                && let Some(ga) = analytics.clone()
+                            {
+                                let mut ev = dr_integrations::analytics::AnalyticsEvent::new(
+                                    "outbox_item_processed",
+                                    "worker",
+                                );
+                                ev.prop("kind", serde_json::json!(kind));
+                                tokio::spawn(async move { ga.send(&ev).await });
+                            }
+                            if !ok {
+                                tracing::warn!(kind = %kind, "outbox_item_failed");
+                            }
+                        }
                         Ok(_) => {},
                         Err(_) => tracing::warn!("outbox_claim_failed"),
                     }
