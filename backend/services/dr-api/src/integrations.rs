@@ -668,3 +668,36 @@ pub async fn set_enablement(
         Err(e) => map_store_error(e, id, |_| unreachable!("no build step")),
     }
 }
+
+/// Ops Console test-event: emits a synthetic analytics event through the
+/// configured GA4 client. Honest about limits — send() is fire-and-forget,
+/// so this reports "queued" not "delivered". 503 when analytics is not
+/// configured; never fakes success.
+#[utoipa::path(post, path = "/api/v1/admin/integrations/analytics/test-event", responses((status = 200, body = serde_json::Value)))]
+pub async fn analytics_test_event(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "integrations.manage", None, None, id).await {
+        return r;
+    }
+    let Some(ga) = state.analytics.clone() else {
+        return ApiError::response(
+            "ANALYTICS_NOT_CONFIGURED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    let mut ev = dr_integrations::analytics::AnalyticsEvent::new("ops_test_event", "api");
+    ev.consent_state = "granted".into();
+    ev.prop("source_detail", serde_json::json!("ops_console"));
+    let client = ga.clone();
+    tokio::spawn(async move { client.send(&ev).await });
+    Json(serde_json::json!({
+        "queued": true,
+        "note": "fire-and-forget — delivery not confirmed",
+        "request_id": id.0,
+    }))
+    .into_response()
+}

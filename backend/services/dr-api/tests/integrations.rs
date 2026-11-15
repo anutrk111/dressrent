@@ -139,7 +139,7 @@ async fn config_row(pool: &PgPool, category: &str) -> Option<(Uuid, Vec<u8>, Vec
     .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_permissions_on_all_endpoints(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -205,7 +205,7 @@ async fn it_permissions_on_all_endpoints(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_create_masks_and_encrypts_secrets(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -266,7 +266,7 @@ async fn it_create_masks_and_encrypts_secrets(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_update_merges_secrets_and_bumps_revision(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -380,7 +380,7 @@ async fn it_update_merges_secrets_and_bumps_revision(pool: PgPool) {
     assert_eq!(s, StatusCode::CONFLICT);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_delete_returns_not_configured_view(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -409,7 +409,7 @@ async fn it_delete_returns_not_configured_view(pool: PgPool) {
     assert_eq!(body["code"], "NOT_CONFIGURED");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_validation_and_error_bodies(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -492,7 +492,7 @@ async fn it_validation_and_error_bodies(pool: PgPool) {
     assert!(!raw.contains("LEAKME"));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_audit_rows_and_atomicity(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -551,7 +551,7 @@ async fn it_audit_rows_and_atomicity(pool: PgPool) {
     common::clear_fault(&pool, "audit_int", "audit_events").await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_test_endpoint_records_outcome_without_side_effects(pool: PgPool) {
     let transport = RecordingTransport::statuses(&[200]);
     let recorder = transport.clone();
@@ -607,7 +607,7 @@ async fn it_test_endpoint_records_outcome_without_side_effects(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_test_401_maps_auth_rejected_sanitized(pool: PgPool) {
     let app = app_with(&pool, RecordingTransport::statuses(&[401]), false);
     let tok = admin(&app, &pool).await;
@@ -626,7 +626,7 @@ async fn it_test_401_maps_auth_rejected_sanitized(pool: PgPool) {
     assert!(!raw.contains("fake-key-secret-value") && !raw.contains("rzp_test_abcdefghij"));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_mock_and_other_never_verify(pool: PgPool) {
     let transport = RecordingTransport::statuses(&[200]);
     let recorder = transport.clone();
@@ -678,7 +678,7 @@ async fn it_mock_and_other_never_verify(pool: PgPool) {
     assert!(recorder.sent().is_empty());
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_concurrent_test_conflict(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -701,7 +701,7 @@ async fn it_concurrent_test_conflict(pool: PgPool) {
     assert_eq!(body["code"], "TEST_IN_PROGRESS");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_enablement_rules(pool: PgPool) {
     let app = app_with(&pool, RecordingTransport::statuses(&[200]), false);
     let tok = admin(&app, &pool).await;
@@ -787,7 +787,7 @@ async fn it_enablement_rules(pool: PgPool) {
     assert!(body["integration"]["verified_revision"].is_null());
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_release_env_rejects_mock(pool: PgPool) {
     let app = app_with(&pool, RecordingTransport::statuses(&[]), true);
     let tok = admin(&app, &pool).await;
@@ -820,7 +820,7 @@ async fn it_release_env_rejects_mock(pool: PgPool) {
     assert_eq!(body["code"], "MOCK_NOT_ALLOWED");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn it_no_keyring_degrades_writes_and_tests(pool: PgPool) {
     let app = app_no_keyring(&pool);
     let tok = admin(&app, &pool).await;
@@ -855,4 +855,41 @@ async fn it_no_keyring_degrades_writes_and_tests(pool: PgPool) {
     .await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["code"], "ENCRYPTION_KEY_UNAVAILABLE");
+}
+
+/// Analytics test-event: 503 when unconfigured (for_tests has no GA4),
+/// permission-gated otherwise.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn analytics_test_event_unconfigured(pool: PgPool) {
+    let app = app(&pool);
+    let tok = admin(&app, &pool).await;
+    let (st, v, _) = call(
+        &app,
+        "POST",
+        "/api/v1/admin/integrations/analytics/test-event",
+        Some(&tok),
+        "{}",
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(v["code"], "ANALYTICS_NOT_CONFIGURED");
+    // Non-admin rejected
+    let user_tok = login_token(
+        &app,
+        &pool,
+        &format!(
+            "+9195{:08}",
+            (Uuid::new_v4().as_u128() % 100_000_000) as u64
+        ),
+    )
+    .await;
+    let (st2, _, _) = call(
+        &app,
+        "POST",
+        "/api/v1/admin/integrations/analytics/test-event",
+        Some(&user_tok),
+        "{}",
+    )
+    .await;
+    assert!(st2 == StatusCode::FORBIDDEN || st2 == StatusCode::UNAUTHORIZED);
 }

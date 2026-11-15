@@ -518,6 +518,10 @@ pub fn router(state: AppState) -> Router {
                 .delete(integrations::delete_integration),
         )
         .route(
+            "/api/v1/admin/integrations/analytics/test-event",
+            post(integrations::analytics_test_event),
+        )
+        .route(
             "/api/v1/admin/integrations/{category}/test",
             post(integrations::test_integration),
         )
