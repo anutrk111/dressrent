@@ -41,6 +41,9 @@ pub struct AppState {
     /// Gateway webhook signing secret. None => webhook endpoint fails closed.
     pub webhook_secret: Option<Arc<[u8]>>,
     pub integrations: Arc<integrations::IntegrationsRuntime>,
+    /// GA4 Measurement Protocol client — None when unconfigured; sends are
+    /// fire-and-forget and can never fail a request path.
+    pub analytics: Option<std::sync::Arc<dr_integrations::analytics::Ga4Client>>,
 }
 
 /// Test-only webhook secret; production requires GATEWAY_WEBHOOK_SECRET and
@@ -60,6 +63,7 @@ impl AppState {
             otp_fixed_code: Some("123456".into()),
             webhook_secret: Some(TEST_WEBHOOK_SECRET.to_vec().into()),
             integrations: integrations::IntegrationsRuntime::for_tests(),
+            analytics: None,
         }
     }
     /// Test construction with a chosen probe transport / release mode.
