@@ -39,7 +39,7 @@ export function AppShell({ permissions, isAdmin, mobile, children }: {
         <nav className="flex-1 overflow-y-auto p-2">
           {groups.map((g) => (
             <div key={g.label} className="mb-4">
-              {!collapsed && <p className="mb-1 px-2 text-xs font-medium uppercase tracking-wide text-sidebar-muted">{g.label}</p>}
+              {!collapsed && <p className="mb-1 px-2 text-xs font-medium uppercase tracking-wide text-sidebar-muted">{g.label}{g.sub ? <span className="ml-1 font-normal normal-case text-sidebar-muted/70">· {g.sub}</span> : null}</p>}
               {g.items.map((i) => {
                 const candidates = palette
                   .map((x) => x.href)
