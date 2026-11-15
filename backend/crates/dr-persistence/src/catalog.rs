@@ -761,3 +761,36 @@ pub async fn listing_detail(
             .collect(),
     }))
 }
+
+/// P6 company-owned listing intake: creates a DRAFT listing with
+/// ownership='COMPANY', no partner_profile_id/application_id. Publication
+/// requires a separate review transition (publication_state DRAFT -> ACTIVE
+/// via admin approval) — this function never publishes directly.
+pub async fn create_company_listing(
+    pool: &PgPool,
+    category_id: Uuid,
+    design_id: Option<Uuid>,
+    intake_reference: Option<&str>,
+    actor: Uuid,
+) -> Result<Uuid, CatalogError> {
+    let mut tx = pool.begin().await?;
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO listings (ownership,partner_profile_id,application_id,category_id,design_id,publication_state,custody_note,intake_reference) VALUES ('COMPANY',NULL,NULL,$1,$2,'DRAFT',$3,$4) RETURNING id",
+    )
+    .bind(category_id)
+    .bind(design_id)
+    .bind(intake_reference)
+    .bind(intake_reference)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.company_listing_intake',$2,$3)",
+    )
+    .bind(actor)
+    .bind(id)
+    .bind(serde_json::json!({"category_id":category_id,"design_id":design_id,"intake_reference":intake_reference}))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
