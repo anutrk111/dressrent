@@ -303,3 +303,49 @@ async fn worker_control_pause_and_dlq_retry(pool: PgPool) {
             .unwrap()
     );
 }
+
+/// landing CMS: save→publish→public read→rollback.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn landing_cms_lifecycle(pool: PgPool) {
+    let actor = Uuid::new_v4();
+    let payload = serde_json::json!({"heading":"Hello","subheading":"World"});
+    // save draft v1
+    let v = dr_persistence::admin_ops::landing_save(&pool, "hero", &payload, 0, actor)
+        .await
+        .unwrap();
+    assert_eq!(v, Ok(1));
+    // stale version rejected
+    let stale = dr_persistence::admin_ops::landing_save(&pool, "hero", &payload, 0, actor)
+        .await
+        .unwrap();
+    assert_eq!(stale, Err(()));
+    // publish → public sees it
+    assert!(
+        dr_persistence::admin_ops::landing_set_status(&pool, "hero", "published", actor)
+            .await
+            .unwrap()
+    );
+    let public = dr_persistence::admin_ops::landing_public(&pool)
+        .await
+        .unwrap();
+    assert_eq!(public.len(), 1);
+    assert_eq!(public[0].0, "hero");
+    // unpublish → public empty
+    assert!(
+        dr_persistence::admin_ops::landing_set_status(&pool, "hero", "unpublished", actor)
+            .await
+            .unwrap()
+    );
+    assert!(
+        dr_persistence::admin_ops::landing_public(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // rollback to v1
+    assert!(
+        dr_persistence::admin_ops::landing_rollback(&pool, "hero", 1, actor)
+            .await
+            .unwrap()
+    );
+}

@@ -720,6 +720,153 @@ pub async fn workers_dlq_retry(
     }
 }
 
+// ---- Landing CMS admin (megaplan P4) ----
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct LandingSectionsResponse {
+    pub sections: Vec<admin_ops::LandingSection>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct LandingSectionResponse {
+    pub section: Option<admin_ops::LandingSection>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct LandingVersionsResponse {
+    pub versions: Vec<admin_ops::LandingSectionVersion>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Deserialize, ToSchema)]
+pub struct LandingSaveRequest {
+    pub payload: serde_json::Value,
+    pub expected_version: i32,
+}
+#[derive(serde::Deserialize, ToSchema)]
+pub struct LandingStatusRequest {
+    pub status: String,
+}
+#[derive(serde::Deserialize, ToSchema)]
+pub struct LandingRollbackRequest {
+    pub version: i32,
+    pub reason: String,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/landing", responses((status = 200, body = LandingSectionsResponse), (status = 403)))]
+pub async fn landing_list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "content.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::landing_list(&state.pool).await {
+        Ok(sections) => Json(LandingSectionsResponse {
+            sections,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(put, path = "/api/v1/admin/landing/{key}", request_body = LandingSaveRequest, responses((status = 200), (status = 403), (status = 409)))]
+pub async fn landing_save(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(key): Path<String>,
+    Json(body): Json<LandingSaveRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "content.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::landing_save(
+        &state.pool,
+        &key,
+        &body.payload,
+        body.expected_version,
+        user.0,
+    )
+    .await
+    {
+        Ok(Ok(v)) => Json(serde_json::json!({"version":v,"request_id":id.0})).into_response(),
+        Ok(Err(())) => err("VERSION_CONFLICT_OR_INVALID", StatusCode::CONFLICT, id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/landing/{key}/status", request_body = LandingStatusRequest, responses((status = 200), (status = 403), (status = 404)))]
+pub async fn landing_status(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(key): Path<String>,
+    Json(body): Json<LandingStatusRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "content.manage", None, None, id).await {
+        return r;
+    }
+    if !["draft", "published", "unpublished"].contains(&body.status.as_str()) {
+        return err("INVALID_STATUS", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match admin_ops::landing_set_status(&state.pool, &key, &body.status, user.0).await {
+        Ok(true) => {
+            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.status',NULL,$2)")
+                .bind(user.0).bind(serde_json::json!({"key":key,"status":body.status})).execute(&state.pool).await;
+            Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response()
+        }
+        Ok(false) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/landing/{key}/versions", responses((status = 200, body = LandingVersionsResponse), (status = 403)))]
+pub async fn landing_versions(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(key): Path<String>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "content.manage", None, None, id).await {
+        return r;
+    }
+    match admin_ops::landing_versions(&state.pool, &key).await {
+        Ok(versions) => Json(LandingVersionsResponse {
+            versions,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/landing/{key}/rollback", request_body = LandingRollbackRequest, responses((status = 200), (status = 403), (status = 404)))]
+pub async fn landing_rollback(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(key): Path<String>,
+    Json(body): Json<LandingRollbackRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "content.manage", None, None, id).await {
+        return r;
+    }
+    if body.reason.trim().is_empty() {
+        return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match admin_ops::landing_rollback(&state.pool, &key, body.version, user.0).await {
+        Ok(true) => {
+            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.rollback',NULL,$2)")
+                .bind(user.0).bind(serde_json::json!({"key":key,"version":body.version,"reason":body.reason})).execute(&state.pool).await;
+            Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response()
+        }
+        Ok(false) => err("VERSION_NOT_FOUND", StatusCode::NOT_FOUND, id),
+        Err(e) => map(e, id),
+    }
+}
+
 #[derive(serde::Serialize, ToSchema)]
 pub struct PartnerApplicationsResponse {
     pub applications: Vec<admin_ops::PartnerApplicationRow>,

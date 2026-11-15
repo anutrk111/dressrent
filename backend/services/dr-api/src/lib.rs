@@ -252,6 +252,7 @@ pub fn router(state: AppState) -> Router {
             post(catalog::renew_commitment),
         )
         .route("/api/v1/catalog", get(catalog::get_catalog))
+        .route("/api/v1/public/landing", get(catalog::public_landing))
         .route("/api/v1/listings/{id}", get(catalog::get_listing))
         .route("/api/v1/slots", get(availability::list_slots))
         .route("/api/v1/me/orders", get(checkout::my_orders))
@@ -373,6 +374,20 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/orders", get(admin::orders_list))
         .route("/api/v1/admin/orders/{id}", get(admin::order_detail))
         .route("/api/v1/admin/payment-report", get(admin::payment_report))
+        .route("/api/v1/admin/landing", get(admin::landing_list))
+        .route("/api/v1/admin/landing/{key}", put(admin::landing_save))
+        .route(
+            "/api/v1/admin/landing/{key}/status",
+            post(admin::landing_status),
+        )
+        .route(
+            "/api/v1/admin/landing/{key}/versions",
+            get(admin::landing_versions),
+        )
+        .route(
+            "/api/v1/admin/landing/{key}/rollback",
+            post(admin::landing_rollback),
+        )
         .route("/api/v1/admin/workers/health", get(admin::workers_health))
         .route("/api/v1/admin/workers/queue", get(admin::workers_queue))
         .route("/api/v1/admin/workers/pause", post(admin::workers_pause))
