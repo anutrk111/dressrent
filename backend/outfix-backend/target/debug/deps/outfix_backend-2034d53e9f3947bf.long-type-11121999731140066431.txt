@@ -1,2 +1,0 @@
-fn(State<Pool<Postgres>>, axum::extract::Path<Uuid>, axum::Json<models::DepositSettle>, axum::http::Request<Body>) -> impl std::future::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {settle_deposit}
-fn(State<Pool<Postgres>>, axum::extract::Path<Uuid>, axum::Json<models::DepositSettle>, axum::http::Request<Body>) -> impl std::future::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {settle_deposit}: Handler<_, _>

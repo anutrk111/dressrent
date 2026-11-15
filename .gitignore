@@ -1,4 +1,4 @@
-/target/
+target/  # cargo build output at any depth
 node_modules/
 .next/
 .expo/
