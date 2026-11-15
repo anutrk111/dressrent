@@ -606,3 +606,20 @@ fn mode_computation() {
         Mode::LiveUnverified
     );
 }
+
+#[test]
+fn whatsapp_template_payload_shape() {
+    use crate::drivers::whatsapp::MetaWhatsAppSender;
+    let s = MetaWhatsAppSender::new(
+        "1234567890".into(),
+        "token".into(),
+        "order_confirmed".into(),
+        "en".into(),
+    );
+    let p = s.template_payload("+919876543210");
+    assert_eq!(p["messaging_product"], "whatsapp");
+    assert_eq!(p["to"], "+919876543210");
+    assert_eq!(p["type"], "template");
+    assert_eq!(p["template"]["name"], "order_confirmed");
+    assert_eq!(p["template"]["language"]["code"], "en");
+}
