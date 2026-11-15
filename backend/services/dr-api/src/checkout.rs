@@ -120,6 +120,10 @@ pub struct CheckoutResponse {
 pub struct PaymentOrderResponse {
     pub payment_id: Uuid,
     pub amount_paise: i64,
+    /// Real provider order id (order_...) when a driver is configured;
+    /// null for the internal placeholder used by mock/dev flows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_order_id: Option<String>,
     pub request_id: Uuid,
 }
 #[derive(Serialize, ToSchema)]
@@ -251,15 +255,91 @@ pub async fn create_payment_order(
     user: AuthUser,
     Path(session): Path<Uuid>,
 ) -> Response {
-    match checkout::create_payment_order(&state.pool, user.0, session).await {
-        Ok((payment, amount)) => Json(PaymentOrderResponse {
-            payment_id: payment,
-            amount_paise: amount,
-            request_id: id.0,
-        })
-        .into_response(),
-        Err(e) => map(e, id),
+    let (payment, amount) = match checkout::create_payment_order(&state.pool, user.0, session).await
+    {
+        Ok(v) => v,
+        Err(e) => return map(e, id),
+    };
+    // Provider order creation: when PAYMENT is configured for razorpay with
+    // credentials, create the real provider order and store its id. Failure
+    // is fail-closed — we never hand the client a fake/placeholder order.
+    let provider_order_id = match razorpay_order(&state, payment, amount, id).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    Json(PaymentOrderResponse {
+        payment_id: payment,
+        amount_paise: amount,
+        provider_order_id,
+        request_id: id.0,
+    })
+    .into_response()
+}
+
+/// Create a Razorpay order when the PAYMENT integration is configured for
+/// it. Returns Ok(None) when razorpay is not the configured provider (mock
+/// flow unchanged). Returns Err(response) on any provider/config failure —
+/// the caller must not return a payment order in that case.
+async fn razorpay_order(
+    state: &AppState,
+    payment: Uuid,
+    amount: i64,
+    id: RequestId,
+) -> Result<Option<String>, Response> {
+    let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
+        Ok(Some(c)) if c.provider == "razorpay" => c,
+        _ => return Ok(None),
+    };
+    let Some(keyring) = state.integrations.keyring.as_ref() else {
+        return Err(err(
+            "ENCRYPTION_KEY_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    };
+    let secrets = match keyring.open_map(
+        stored.key_id.as_deref(),
+        stored.secret_nonce.as_deref(),
+        stored.secret_ciphertext.as_deref(),
+        &dr_integrations::secret_box::aad("PAYMENT", "razorpay", &stored.environment),
+    ) {
+        Ok(m) => m,
+        Err(_) => {
+            return Err(err(
+                "INTEGRATION_SECRET_UNREADABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
+    let (Some(key_id), Some(key_secret)) = (secrets.get("key_id"), secrets.get("key_secret"))
+    else {
+        return Err(err(
+            "PAYMENT_NOT_CONFIGURED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    };
+    let client =
+        dr_integrations::drivers::razorpay::RazorpayClient::new(key_id.clone(), key_secret.clone());
+    let order_id = client
+        .create_order(amount, &payment.to_string())
+        .await
+        .map_err(|_| err("PROVIDER_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
+    // Persist the real provider order id — the placeholder is replaced.
+    if let Err(_) = sqlx::query("UPDATE payments SET provider_order_id=$2 WHERE id=$1")
+        .bind(payment)
+        .bind(&order_id)
+        .execute(&state.pool)
+        .await
+    {
+        return Err(err(
+            "DATABASE_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
     }
+    Ok(Some(order_id))
 }
 
 /// Signed webhook: authenticate the RAW bytes with the keyed gateway secret
