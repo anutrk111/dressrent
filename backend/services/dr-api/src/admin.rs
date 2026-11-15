@@ -576,6 +576,41 @@ mod payment_dt_tests {
             .unwrap();
         assert_eq!(rfc.to_rfc3339(), "2026-01-31T04:30:00+00:00");
     }
+
+    #[test]
+    fn cursor_pair_validation() {
+        // both absent -> ok
+        assert!(parse_payment_cursor(None, None).is_ok());
+        // both present + valid -> ok
+        let u = Uuid::new_v4();
+        let r = parse_payment_cursor(Some("2026-01-31T10:00:00Z"), Some(&u.to_string())).unwrap();
+        assert!(r.0.is_some() && r.1 == Some(u));
+        // single-sided -> err
+        assert!(parse_payment_cursor(Some("2026-01-31T10:00:00Z"), None).is_err());
+        assert!(parse_payment_cursor(None, Some(&u.to_string())).is_err());
+        // malformed -> err
+        assert!(parse_payment_cursor(Some("not-a-date"), Some(&u.to_string())).is_err());
+        assert!(parse_payment_cursor(Some("2026-01-31T10:00:00Z"), Some("bad-uuid")).is_err());
+    }
+}
+
+/// Parse the keyset cursor pair: both absent -> (None,None); both present
+/// and valid -> (Some,Some); anything else -> Err (caller returns 422).
+fn parse_payment_cursor(
+    at: Option<&str>,
+    id: Option<&str>,
+) -> Result<(Option<chrono::DateTime<chrono::Utc>>, Option<Uuid>), ()> {
+    match (at, id) {
+        (None, None) => Ok((None, None)),
+        (Some(a), Some(b)) => {
+            let at = chrono::DateTime::parse_from_rfc3339(a)
+                .map(|d| d.with_timezone(&chrono::Utc))
+                .map_err(|_| ())?;
+            let cid = b.parse::<Uuid>().map_err(|_| ())?;
+            Ok((Some(at), Some(cid)))
+        }
+        _ => Err(()),
+    }
 }
 
 /// Transaction-level payment report — masked PII, provider name only.
@@ -594,39 +629,25 @@ pub async fn payment_report(
     if let Err(r) = require_permission(&state, user, "finance.manage", None, None, id).await {
         return r;
     }
-    // Date filters: accept RFC3339 or YYYY-MM-DD. A bare date is inclusive —
-    // `to=2026-01-31` means "through end of that UTC day" (exclusive bound =
-    // next day 00:00). Malformed values are a 422, never silently broadened.
-    fn parse_dt(
-        s: &Option<String>,
-        end_of_day: bool,
-    ) -> Result<Option<chrono::DateTime<chrono::Utc>>, ()> {
-        let Some(raw) = s.as_deref() else {
-            return Ok(None);
-        };
-        if let Ok(d) = chrono::DateTime::parse_from_rfc3339(raw) {
-            return Ok(Some(d.with_timezone(&chrono::Utc)));
-        }
-        if let Ok(d) = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-            let dt = d.and_hms_opt(0, 0, 0).unwrap().and_utc();
-            return Ok(Some(if end_of_day {
-                dt + chrono::Duration::days(1)
-            } else {
-                dt
-            }));
-        }
-        Err(())
-    }
-    let (from, to) = match (parse_dt(&f.from, false), parse_dt(&f.to, true)) {
+    // Same date semantics as the CSV export: bare YYYY-MM-DD is an IST
+    // calendar date (docs/17); RFC3339 stays a precise instant.
+    let (from, to) = match (
+        parse_payment_dt(&f.from, false),
+        parse_payment_dt(&f.to, true),
+    ) {
         (Ok(a), Ok(b)) => (a, b),
         _ => return err("INVALID_DATE_FILTER", StatusCode::UNPROCESSABLE_ENTITY, id),
     };
-    let cursor_at = f
-        .cursor_at
-        .as_deref()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|d| d.with_timezone(&chrono::Utc));
-    let cursor_id = f.cursor_id.as_deref().and_then(|s| s.parse::<Uuid>().ok());
+    if let (Some(a), Some(b)) = (from, to)
+        && a >= b
+    {
+        return err("INVALID_DATE_RANGE", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    let (cursor_at, cursor_id) =
+        match parse_payment_cursor(f.cursor_at.as_deref(), f.cursor_id.as_deref()) {
+            Ok(c) => c,
+            Err(()) => return err("INVALID_CURSOR", StatusCode::UNPROCESSABLE_ENTITY, id),
+        };
     match admin_ops::payment_report(
         &state.pool,
         from,
