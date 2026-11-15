@@ -49,7 +49,16 @@ export default function Workers() {
         <Card><CardContent className="p-3 text-sm">Scheduled pending <b>{health?.scheduled_pending ?? '—'}</b></CardContent></Card>
         <Card><CardContent className="p-3 text-sm">Oldest pending {health?.oldest_pending_at ? <DateTimeText iso={health.oldest_pending_at} /> : '—'}</CardContent></Card>
         <Card><CardContent className="p-3 text-sm">Workers {health?.heartbeats.length ?? 0} heartbeat{health?.heartbeats.length === 1 ? '' : 's'}</CardContent></Card>
+        <Card><CardContent className="p-3 text-sm">Provider commands pending <b>{health?.provider_commands_pending ?? '—'}</b> · unknown <b>{health?.provider_commands_unknown ?? '—'}</b> · payment events {health?.payment_events_unprocessed ?? '—'}</CardContent></Card>
       </div>
+      {health && health.alerts.length > 0 ? (
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2" role="alert">
+          <p className="text-sm font-medium text-destructive">Active alerts</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {health.alerts.map((a) => <Badge key={a} variant="destructive">{a.replaceAll('_', ' ')}</Badge>)}
+          </div>
+        </div>
+      ) : null}
       {health && health.heartbeats.length === 0 ? <p className="mb-4 text-sm text-muted-foreground">No worker detected — no heartbeat recorded yet.</p> : null}
       <Card className="mb-4">
         <CardHeader><CardTitle className="text-sm">Scopes</CardTitle></CardHeader>
