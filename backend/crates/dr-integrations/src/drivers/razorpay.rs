@@ -161,6 +161,27 @@ impl RazorpayClient {
             .ok_or(RazorpayError::InvalidResponse)
     }
 
+    /// Refund a captured payment. `receipt` = our business_ref — Razorpay
+    /// dedupes on it, giving provider-side idempotency for retries.
+    pub async fn refund(
+        &self,
+        payment_id: &str,
+        amount_paise: i64,
+        receipt: &str,
+    ) -> Result<String, RazorpayError> {
+        let body = serde_json::json!({
+            "amount": amount_paise,
+            "receipt": receipt,
+        });
+        let v = self
+            .post(&format!("/v1/payments/{payment_id}/refund"), &body)
+            .await?;
+        v.get("id")
+            .and_then(|i| i.as_str())
+            .map(str::to_string)
+            .ok_or(RazorpayError::InvalidResponse)
+    }
+
     /// Fetch a payment by id — used for reconciliation after lost responses.
     pub async fn fetch_payment(
         &self,
@@ -183,5 +204,77 @@ impl RazorpayClient {
             s if s >= 500 => Err(RazorpayError::Server),
             _ => Err(RazorpayError::InvalidResponse),
         }
+    }
+}
+
+/// PaymentGateway impl backed by RazorpayClient. `payment_ref` resolution:
+/// the trait's `key` is our business_ref; the provider payment id is looked
+/// up by the caller-supplied resolver (DB-backed in production wiring).
+pub struct RazorpayGateway {
+    pub client: RazorpayClient,
+    /// Resolves business_ref -> provider payment id ("pay_...").
+    pub resolve_payment: std::sync::Arc<
+        dyn Fn(
+                String,
+            )
+                -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, ()>> + Send>>
+            + Send
+            + Sync,
+    >,
+}
+
+#[async_trait::async_trait]
+impl crate::PaymentGateway for RazorpayGateway {
+    fn capabilities(&self) -> crate::Capabilities {
+        crate::Capabilities {
+            idempotency: true, // receipt = business_ref dedupes provider-side
+            lookup: true,      // fetch_payment reconciles by provider id
+        }
+    }
+    async fn create_order(
+        &self,
+        key: &str,
+        paise: i64,
+    ) -> Result<crate::Receipt, crate::ProviderError> {
+        let id = self
+            .client
+            .create_order(paise, key)
+            .await
+            .map_err(|_| crate::ProviderError)?;
+        Ok(crate::Receipt {
+            reference: id,
+            outcome: crate::Outcome::Pending,
+        })
+    }
+    async fn lookup(&self, reference: &str) -> Result<crate::Receipt, crate::ProviderError> {
+        let v = self
+            .client
+            .fetch_payment(reference)
+            .await
+            .map_err(|_| crate::ProviderError)?;
+        let status = v["status"].as_str().unwrap_or("");
+        let outcome = match status {
+            "captured" => crate::Outcome::Succeeded,
+            "failed" => crate::Outcome::Failed,
+            _ => crate::Outcome::Pending,
+        };
+        Ok(crate::Receipt {
+            reference: reference.to_string(),
+            outcome,
+        })
+    }
+    async fn refund(&self, key: &str, paise: i64) -> Result<crate::Receipt, crate::ProviderError> {
+        let payment_id = (self.resolve_payment)(key.to_string())
+            .await
+            .map_err(|_| crate::ProviderError)?;
+        let id = self
+            .client
+            .refund(&payment_id, paise, key)
+            .await
+            .map_err(|_| crate::ProviderError)?;
+        Ok(crate::Receipt {
+            reference: id,
+            outcome: crate::Outcome::Pending,
+        })
     }
 }
