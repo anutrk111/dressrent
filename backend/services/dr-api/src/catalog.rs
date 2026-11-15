@@ -785,8 +785,7 @@ pub async fn agreement(
 pub async fn public_landing(State(state): State<AppState>) -> Response {
     match dr_persistence::admin_ops::landing_public(&state.pool).await {
         Ok(sections) => {
-            let map: serde_json::Map<String, serde_json::Value> =
-                sections.into_iter().collect();
+            let map: serde_json::Map<String, serde_json::Value> = sections.into_iter().collect();
             Json(serde_json::json!({"sections": map})).into_response()
         }
         Err(_) => (

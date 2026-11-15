@@ -4,7 +4,6 @@ import type { PaymentReportRow } from '@dressrent/api-client';
 import { Button, Column, DataTable, DateTimeText, IdChip, Input, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, StatusBadge } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../../lib/session';
-import { downloadCsv } from '../../../../lib/csv';
 
 const STATES = ['CREATED', 'CAPTURED', 'REFUND_PENDING', 'REFUNDED', 'FAILED'];
 const inr = (p: number) => `₹${(p / 100).toLocaleString('en-IN')}`;
@@ -13,16 +12,31 @@ export default function PaymentReport() {
   const [rows, setRows] = useState<PaymentReportRow[] | null>(null);
   const [error, setError] = useState('');
   const [f, setF] = useState({ from: '', to: '', state: '', order: '' });
+  const filters = useCallback(() => ({
+    ...(f.from ? { from: f.from } : {}),
+    // Inclusive To date: send YYYY-MM-DD; API treats bare date as through end of day (UTC).
+    ...(f.to ? { to: f.to } : {}),
+    ...(f.state ? { state: f.state } : {}),
+    ...(f.order ? { order: f.order } : {}),
+  }), [f]);
   const load = useCallback(() => {
     setError(''); setRows(null);
-    void getPaymentReport(BFF, '', {
-      ...(f.from ? { from: new Date(f.from).toISOString() } : {}),
-      ...(f.to ? { to: new Date(f.to).toISOString() } : {}),
-      ...(f.state ? { state: f.state } : {}),
-      ...(f.order ? { order: f.order } : {}),
-      limit: 2000,
-    }).then((r) => setRows(r.payments)).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
-  }, [f]);
+    void getPaymentReport(BFF, '', { ...filters(), limit: 2000 })
+      .then((r) => setRows(r.payments)).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
+  }, [filters]);
+  // Server-side CSV export — browser downloads directly; memory stays
+  // bounded (no full result set held as JS objects). The endpoint pages
+  // through all matching rows and marks explicit truncation if capped.
+  const exportUrl = () => {
+    const q = new URLSearchParams();
+    const fl = filters();
+    if (fl.from) q.set('from', fl.from);
+    if (fl.to) q.set('to', fl.to);
+    if (fl.state) q.set('state', fl.state);
+    if (fl.order) q.set('order', fl.order);
+    const qs = q.toString();
+    return `${BFF}/api/v1/admin/payment-report/export${qs ? `?${qs}` : ''}`;
+  };
   useEffect(() => { load(); }, [load]);
   const cols: Column<PaymentReportRow>[] = [
     { key: 'ref', header: 'Payment', cell: (r) => <span className="font-mono text-xs">{r.id.slice(0, 8)}…</span> },
@@ -49,11 +63,8 @@ export default function PaymentReport() {
         </div>
         <div className="grid gap-1 text-xs">Order ref<Input aria-label="Order ref contains" value={f.order} onChange={(e) => setF({ ...f, order: e.target.value })} placeholder="contains…" /></div>
         <Button size="sm" variant="outline" onClick={load}>Apply</Button>
-        <Button size="sm" variant="outline" disabled={!rows?.length} onClick={() => rows && downloadCsv('payment-report', rows as unknown as Record<string, unknown>[], [
-          { key: 'id', label: 'Payment' }, { key: 'order_ref', label: 'Order' }, { key: 'customer_mobile_masked', label: 'Customer' },
-          { key: 'amount_paise', label: 'Amount paise' }, { key: 'state', label: 'State' }, { key: 'provider', label: 'Provider' },
-          { key: 'verified_by', label: 'Verified by' }, { key: 'created_at', label: 'Created' }, { key: 'captured_at', label: 'Captured' },
-        ])}>Export CSV</Button>
+        <Button size="sm" variant="outline" disabled={!rows?.length}
+          onClick={() => { const a = document.createElement('a'); a.href = exportUrl(); a.download = 'payment-report.csv'; document.body.appendChild(a); a.click(); a.remove(); }}>Export CSV</Button>
       </div>
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <DataTable columns={cols} rows={rows} loading={rows === null && !error} rowKey={(r) => r.id}

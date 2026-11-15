@@ -375,6 +375,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/orders/{id}", get(admin::order_detail))
         .route("/api/v1/admin/payment-report", get(admin::payment_report))
         .route(
+            "/api/v1/admin/payment-report/export",
+            get(admin::payment_report_export),
+        )
+        .route(
             "/api/v1/admin/units/{id}/calendar",
             get(admin::unit_calendar),
         )

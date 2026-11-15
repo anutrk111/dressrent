@@ -52,8 +52,11 @@ pub async fn request_tryon(
     if !enabled {
         return Err(NotifyError::TryonDisabled);
     }
+    // Try-on input must be the owner's finalized TRYON_INPUT media in the
+    // PRIVATE classification — identity docs, listing evidence and other
+    // purposes are rejected (review fix).
     let ok: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=$1 AND owner_user_id=$2 AND state='FINALIZED')",
+        "SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=$1 AND owner_user_id=$2 AND state='FINALIZED' AND purpose='TRYON_INPUT' AND classification='PRIVATE')",
     )
     .bind(source_media)
     .bind(user)
@@ -99,6 +102,16 @@ pub async fn request_tryon(
 /// so a provider-side render is erased too (AT-41).
 pub async fn expire_tryons(pool: &PgPool) -> Result<u64, NotifyError> {
     let mut tx = pool.begin().await?;
+    // Pause-aware: lock the 'tryon_sweep' control row (review fix).
+    let paused: Option<bool> = sqlx::query_scalar(
+        "SELECT paused FROM worker_controls WHERE scope='tryon_sweep' FOR UPDATE",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if paused.unwrap_or(false) {
+        tx.commit().await?;
+        return Ok(0);
+    }
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE tryon_sessions SET state='DELETED' WHERE state IN ('QUEUED','RENDERED','EXPIRED','FAILED') AND retention_until<=now() RETURNING id",
     )

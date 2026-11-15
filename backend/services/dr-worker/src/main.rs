@@ -48,19 +48,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             _ = tick.tick()=>{
-                if !dr_persistence::worker_scope_paused_pub(&pool, "scheduled").await.unwrap_or(false)
+                if !dr_persistence::worker_scope_paused_pub(&pool, "scheduled").await.unwrap_or(true)
                     && dr_persistence::dispatch_scheduled(&pool).await.is_err()
                 {
                     tracing::warn!("scheduler_failed");
                 }
-                if !dr_persistence::worker_scope_paused_pub(&pool, "tryon_sweep").await.unwrap_or(false) {
+                if !dr_persistence::worker_scope_paused_pub(&pool, "tryon_sweep").await.unwrap_or(true) {
                     match dr_persistence::notifications::expire_tryons(&pool).await {
                         Ok(0) => {},
                         Ok(n) => tracing::info!(expired = n, "tryon_retention_sweep"),
                         Err(_) => tracing::warn!("tryon_sweep_failed"),
                     }
                 }
-                if !dr_persistence::worker_scope_paused_pub(&pool, "outbox").await.unwrap_or(false) {
+                if !dr_persistence::worker_scope_paused_pub(&pool, "outbox").await.unwrap_or(true) {
                     match dr_persistence::run_outbox_once(&pool, &providers).await {
                         Ok(Some((kind, false))) => tracing::warn!(kind = %kind, "outbox_item_failed"),
                         Ok(_) => {},

@@ -242,11 +242,12 @@ export interface AdminOrderDetailPayment { id: string; amount_paise: number; sta
 export interface AdminOrderDetailTimelineEntry { at: string; summary: string }
 export interface AdminOrderDetail { id: string; order_ref: string; state: string; created_at: string; user_id: string; customer_mobile_masked: string | null; items: AdminOrderDetailItem[]; visits: AdminOrderDetailVisit[]; payments: AdminOrderDetailPayment[]; timeline: AdminOrderDetailTimelineEntry[] }
 export interface PaymentReportRow { id: string; order_ref: string | null; user_id: string; customer_mobile_masked: string | null; amount_paise: number; state: string; provider: string | null; verified_by: string | null; captured_at: string | null; created_at: string }
-export const getPaymentReport = (b: string, t: string, f?: { from?: string; to?: string; state?: string; provider?: string; order?: string; limit?: number }) => {
+export const getPaymentReport = (b: string, t: string, f?: { from?: string; to?: string; state?: string; provider?: string; order?: string; limit?: number; cursor_at?: string; cursor_id?: string }) => {
   const q = new URLSearchParams();
   if (f?.from) q.set('from', f.from); if (f?.to) q.set('to', f.to);
   if (f?.state) q.set('state', f.state); if (f?.provider) q.set('provider', f.provider);
   if (f?.order) q.set('order', f.order); if (f?.limit) q.set('limit', String(f.limit));
+  if (f?.cursor_at) q.set('cursor_at', f.cursor_at); if (f?.cursor_id) q.set('cursor_id', f.cursor_id);
   const qs = q.toString();
   return req<{ payments: PaymentReportRow[]; request_id: string }>(b, 'GET', `/api/v1/admin/payment-report${qs ? `?${qs}` : ''}`, t);
 };

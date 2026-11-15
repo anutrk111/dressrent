@@ -524,12 +524,67 @@ pub struct PaymentReportResponse {
     pub request_id: Uuid,
 }
 
+/// Business timezone for date-only report filters: Asia/Kolkata (UTC+5:30,
+/// no DST) — same convention as analytics (docs/17).
+fn ist_day_start_utc(d: chrono::NaiveDate) -> chrono::DateTime<chrono::Utc> {
+    (d.and_hms_opt(0, 0, 0).unwrap() - chrono::Duration::minutes(330)).and_utc()
+}
+
+/// Parse a report date filter: RFC3339 stays precise; bare YYYY-MM-DD is an
+/// IST calendar date. `next_day` yields the exclusive end bound.
+fn parse_payment_dt(
+    s: &Option<String>,
+    next_day: bool,
+) -> Result<Option<chrono::DateTime<chrono::Utc>>, ()> {
+    let Some(raw) = s.as_deref() else {
+        return Ok(None);
+    };
+    if let Ok(d) = chrono::DateTime::parse_from_rfc3339(raw) {
+        return Ok(Some(d.with_timezone(&chrono::Utc)));
+    }
+    if let Ok(d) = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+        let d = if next_day {
+            d + chrono::Duration::days(1)
+        } else {
+            d
+        };
+        return Ok(Some(ist_day_start_utc(d)));
+    }
+    Err(())
+}
+
+#[cfg(test)]
+mod payment_dt_tests {
+    use super::*;
+    #[test]
+    fn ist_date_boundaries() {
+        // 2026-01-31 IST day = 2026-01-30 18:30Z .. 2026-01-31 18:30Z
+        let from = parse_payment_dt(&Some("2026-01-31".into()), false)
+            .unwrap()
+            .unwrap();
+        let to = parse_payment_dt(&Some("2026-01-31".into()), true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(from.to_rfc3339(), "2026-01-30T18:30:00+00:00");
+        assert_eq!(to.to_rfc3339(), "2026-01-31T18:30:00+00:00");
+        // malformed rejected
+        assert!(parse_payment_dt(&Some("31/01/2026".into()), false).is_err());
+        assert!(parse_payment_dt(&Some("2026-13-01".into()), false).is_err());
+        // RFC3339 precise
+        let rfc = parse_payment_dt(&Some("2026-01-31T10:00:00+05:30".into()), false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(rfc.to_rfc3339(), "2026-01-31T04:30:00+00:00");
+    }
+}
+
 /// Transaction-level payment report — masked PII, provider name only.
 #[utoipa::path(get, path = "/api/v1/admin/payment-report", params(
     ("from" = Option<String>, Query), ("to" = Option<String>, Query),
     ("state" = Option<String>, Query), ("provider" = Option<String>, Query),
-    ("order" = Option<String>, Query), ("limit" = Option<i64>, Query)
-), responses((status = 200, body = PaymentReportResponse), (status = 403)))]
+    ("order" = Option<String>, Query), ("limit" = Option<i64>, Query),
+    ("cursor_at" = Option<String>, Query), ("cursor_id" = Option<String>, Query)
+), responses((status = 200, body = PaymentReportResponse), (status = 403), (status = 422)))]
 pub async fn payment_report(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
@@ -539,15 +594,39 @@ pub async fn payment_report(
     if let Err(r) = require_permission(&state, user, "finance.manage", None, None, id).await {
         return r;
     }
-    let from = f
-        .from
+    // Date filters: accept RFC3339 or YYYY-MM-DD. A bare date is inclusive —
+    // `to=2026-01-31` means "through end of that UTC day" (exclusive bound =
+    // next day 00:00). Malformed values are a 422, never silently broadened.
+    fn parse_dt(
+        s: &Option<String>,
+        end_of_day: bool,
+    ) -> Result<Option<chrono::DateTime<chrono::Utc>>, ()> {
+        let Some(raw) = s.as_deref() else {
+            return Ok(None);
+        };
+        if let Ok(d) = chrono::DateTime::parse_from_rfc3339(raw) {
+            return Ok(Some(d.with_timezone(&chrono::Utc)));
+        }
+        if let Ok(d) = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+            let dt = d.and_hms_opt(0, 0, 0).unwrap().and_utc();
+            return Ok(Some(if end_of_day {
+                dt + chrono::Duration::days(1)
+            } else {
+                dt
+            }));
+        }
+        Err(())
+    }
+    let (from, to) = match (parse_dt(&f.from, false), parse_dt(&f.to, true)) {
+        (Ok(a), Ok(b)) => (a, b),
+        _ => return err("INVALID_DATE_FILTER", StatusCode::UNPROCESSABLE_ENTITY, id),
+    };
+    let cursor_at = f
+        .cursor_at
         .as_deref()
         .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
         .map(|d| d.with_timezone(&chrono::Utc));
-    let to =
-        f.to.as_deref()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-            .map(|d| d.with_timezone(&chrono::Utc));
+    let cursor_id = f.cursor_id.as_deref().and_then(|s| s.parse::<Uuid>().ok());
     match admin_ops::payment_report(
         &state.pool,
         from,
@@ -555,6 +634,8 @@ pub async fn payment_report(
         f.state.as_deref(),
         f.provider.as_deref() == Some("configured"),
         f.order.as_deref(),
+        cursor_at,
+        cursor_id,
         f.limit.unwrap_or(500),
     )
     .await
@@ -568,6 +649,111 @@ pub async fn payment_report(
     }
 }
 
+/// Server-side CSV export — streams all filtered rows in bounded pages.
+/// Same filters/cursor contract as the JSON report; finance.manage only.
+#[utoipa::path(get, path = "/api/v1/admin/payment-report/export", params(
+    ("from" = Option<String>, Query), ("to" = Option<String>, Query),
+    ("state" = Option<String>, Query), ("provider" = Option<String>, Query),
+    ("order" = Option<String>, Query)
+), responses((status = 200, description = "CSV download", content_type = "text/csv"), (status = 403), (status = 422)))]
+pub async fn payment_report_export(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<PaymentReportFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "finance.manage", None, None, id).await {
+        return r;
+    }
+    let (from, to) = match (
+        parse_payment_dt(&f.from, false),
+        parse_payment_dt(&f.to, true),
+    ) {
+        (Ok(a), Ok(b)) => (a, b),
+        _ => return err("INVALID_DATE_FILTER", StatusCode::UNPROCESSABLE_ENTITY, id),
+    };
+    if let (Some(a), Some(b)) = (from, to)
+        && a >= b
+    {
+        return err("INVALID_DATE_FILTER", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    // Bounded export: page through ALL matching rows server-side, cap at
+    // EXPORT_CAP; exceeding it is explicit via a trailing marker row.
+    const EXPORT_CAP: usize = 50_000;
+    const PAGE: i64 = 2000;
+    let mut out = String::from(
+        "payment_id,order_ref,customer_masked,amount_paise,state,provider,verified_by,created_at,captured_at\n",
+    );
+    let mut cursor_at: Option<chrono::DateTime<chrono::Utc>> = None;
+    let mut cursor_id: Option<Uuid> = None;
+    let mut total = 0usize;
+    let mut truncated = false;
+    loop {
+        let rows = match admin_ops::payment_report(
+            &state.pool,
+            from,
+            to,
+            f.state.as_deref(),
+            f.provider.as_deref() == Some("configured"),
+            f.order.as_deref(),
+            cursor_at,
+            cursor_id,
+            PAGE,
+        )
+        .await
+        {
+            Ok(r) => r,
+            Err(e) => return map(e, id),
+        };
+        if rows.is_empty() {
+            break;
+        }
+        for r in &rows {
+            if total >= EXPORT_CAP {
+                truncated = true;
+                break;
+            }
+            let esc = |v: &str| v.replace('"', "\"\"");
+            let opt = |v: &Option<String>| esc(v.as_deref().unwrap_or(""));
+            out.push_str(&format!(
+                "{},\"{}\",\"{}\",{},\"{}\",\"{}\",\"{}\",{},{}\n",
+                r.id,
+                opt(&r.order_ref),
+                opt(&r.customer_mobile_masked),
+                r.amount_paise,
+                esc(&r.state),
+                opt(&r.provider),
+                opt(&r.verified_by),
+                r.created_at,
+                r.captured_at.map(|d| d.to_rfc3339()).unwrap_or_default()
+            ));
+            total += 1;
+        }
+        if truncated || rows.len() < PAGE as usize {
+            break;
+        }
+        let last = rows.last().unwrap();
+        cursor_at = Some(last.created_at);
+        cursor_id = Some(last.id);
+    }
+    if truncated {
+        out.push_str(&format!(
+            "# TRUNCATED at {EXPORT_CAP} rows — refine filters for complete data\n"
+        ));
+    }
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=payment-report.csv",
+            ),
+        ],
+        out,
+    )
+        .into_response()
+}
+
 #[derive(serde::Deserialize, ToSchema)]
 pub struct PaymentReportFilter {
     pub from: Option<String>,
@@ -576,6 +762,8 @@ pub struct PaymentReportFilter {
     pub provider: Option<String>,
     pub order: Option<String>,
     pub limit: Option<i64>,
+    pub cursor_at: Option<String>,
+    pub cursor_id: Option<String>,
 }
 
 // ---- Worker control plane (megaplan P3) ----
@@ -713,7 +901,7 @@ pub async fn workers_dlq_retry(
     if body.reason.trim().is_empty() {
         return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
-    match admin_ops::retry_dead_letter(&state.pool, item_id, user.0).await {
+    match admin_ops::retry_dead_letter(&state.pool, item_id, user.0, body.reason.trim()).await {
         Ok(Ok(true)) => Json(serde_json::json!({"retried":true,"request_id":id.0})).into_response(),
         Ok(Ok(false)) => err("NOT_DEAD_OR_LEASED", StatusCode::CONFLICT, id),
         Ok(Err(())) => err("MANUAL_RESOLUTION_REQUIRED", StatusCode::CONFLICT, id),
@@ -813,11 +1001,7 @@ pub async fn landing_status(
         return err("INVALID_STATUS", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
     match admin_ops::landing_set_status(&state.pool, &key, &body.status, user.0).await {
-        Ok(true) => {
-            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.status',NULL,$2)")
-                .bind(user.0).bind(serde_json::json!({"key":key,"status":body.status})).execute(&state.pool).await;
-            Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response()
-        }
+        Ok(true) => Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response(),
         Ok(false) => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
         Err(e) => map(e, id),
     }
@@ -854,15 +1038,15 @@ pub async fn landing_rollback(
     if let Err(r) = require_permission(&state, user, "content.manage", None, None, id).await {
         return r;
     }
-    if body.reason.trim().is_empty() {
+    let reason = body.reason.trim();
+    if reason.is_empty() {
         return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
-    match admin_ops::landing_rollback(&state.pool, &key, body.version, user.0).await {
-        Ok(true) => {
-            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.rollback',NULL,$2)")
-                .bind(user.0).bind(serde_json::json!({"key":key,"version":body.version,"reason":body.reason})).execute(&state.pool).await;
-            Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response()
-        }
+    if reason.chars().count() > 500 {
+        return err("REASON_TOO_LONG", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match admin_ops::landing_rollback(&state.pool, &key, body.version, user.0, reason).await {
+        Ok(true) => Json(serde_json::json!({"ok":true,"request_id":id.0})).into_response(),
         Ok(false) => err("VERSION_NOT_FOUND", StatusCode::NOT_FOUND, id),
         Err(e) => map(e, id),
     }

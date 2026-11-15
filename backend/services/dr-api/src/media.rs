@@ -110,28 +110,54 @@ pub async fn upload_content(
     if body.is_empty() || body.len() > media::MAX_UPLOAD_BYTES {
         return err("PAYLOAD_TOO_LARGE", StatusCode::PAYLOAD_TOO_LARGE, id);
     }
-    let asset = match media::get_asset(&state.pool, media_id).await {
-        Ok(a) => a,
-        Err(MediaError::NotFound) => return err("NOT_FOUND", StatusCode::NOT_FOUND, id),
-        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
-    };
+    // Existence check preserves 404 semantics; the claim below is the
+    // authoritative gate for who may write bytes.
+    if let Err(e) = media::get_asset(&state.pool, media_id).await {
+        return match e {
+            MediaError::NotFound => err("NOT_FOUND", StatusCode::NOT_FOUND, id),
+            _ => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+        };
+    }
     let Some(mime) = media::sniff_mime(&body) else {
         return err("MEDIA_TYPE_REJECTED", StatusCode::UNPROCESSABLE_ENTITY, id);
     };
+    // Claim the upload slot BEFORE writing bytes — a finalized/claimed
+    // asset can no longer be overwritten by a replayed signed URL. The
+    // attempt key is immutable per claim: a superseded claimant's late
+    // write lands on an orphan key, never on the committed object.
+    let claim = match media::claim_upload(&state.pool, media_id).await {
+        Ok(Some(c)) => c,
+        Ok(None) => return err("MEDIA_STATE_INVALID", StatusCode::CONFLICT, id),
+        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    };
     if state
         .storage
-        .put(&asset.storage_key, body.to_vec())
+        .put(&claim.attempt_key, body.to_vec())
         .await
         .is_err()
     {
+        let _ = media::release_upload_claim(&state.pool, media_id, claim.token).await;
         return err("STORAGE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id);
     }
-    match media::mark_uploaded(&state.pool, media_id, mime, body.len() as i64).await {
+    match media::mark_uploaded(
+        &state.pool,
+        media_id,
+        claim.token,
+        &claim.attempt_key,
+        mime,
+        body.len() as i64,
+    )
+    .await
+    {
         Ok(()) => {
             Json(serde_json::json!({"media_id":media_id,"state":"UPLOADED","request_id":id.0}))
                 .into_response()
         }
-        Err(_) => err("MEDIA_STATE_INVALID", StatusCode::CONFLICT, id),
+        Err(_) => {
+            // Do NOT release on commit failure — another claimant may hold
+            // the slot; releasing with our token is a no-op anyway.
+            err("MEDIA_STATE_INVALID", StatusCode::CONFLICT, id)
+        }
     }
 }
 

@@ -19,6 +19,8 @@ pub enum CheckoutError {
     HoldExpired,
     #[error("UNIT_UNAVAILABLE")]
     UnitConflict,
+    #[error("ORDER_REF_CONFLICT")]
+    OrderRefConflict,
     #[error("CAPACITY_EXCEEDED")]
     CapacityExceeded,
     #[error("REFUND_CAP_EXCEEDED")]
@@ -746,15 +748,27 @@ pub async fn process_capture(
     }
 
     // Order, per-item allocations, ledger — same transaction as the holds.
-    let order_ref = format!("DR-{}", &session_id.to_string()[..8]);
-    let order: Uuid = sqlx::query_scalar(
+    // order_ref: full session UUID — collision-resistant (122-bit) and
+    // deterministic per session; the disposition guard above ensures a
+    // session produces at most one order, so no retry loop is needed.
+    let order_ref = format!("DR-{}", session_id);
+    let order: Uuid = match sqlx::query_scalar(
         "INSERT INTO orders (order_ref,user_id,checkout_session_id) VALUES ($1,$2,$3) RETURNING id",
     )
     .bind(&order_ref)
     .bind(user)
     .bind(session_id)
     .fetch_one(&mut *tx)
-    .await?;
+    .await
+    {
+        Ok(id) => id,
+        // Unique violation on order_ref: whole tx rolls back — payment
+        // stays undispositioned so the provider event can be retried.
+        Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("23505") => {
+            return Err(CheckoutError::OrderRefConflict);
+        }
+        Err(e) => return Err(CheckoutError::Database(e)),
+    };
     let mut rent_total = 0i64;
     let mut deposit_total = 0i64;
     for (i, item) in items.iter().enumerate() {

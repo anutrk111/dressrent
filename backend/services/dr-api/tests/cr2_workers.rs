@@ -178,7 +178,7 @@ async fn tryon_session(pool: &PgPool) -> (Uuid, Uuid, String) {
     let who = user(pool).await;
     let key = format!("selfie-{}", Uuid::new_v4());
     let media: Uuid = sqlx::query_scalar(
-        "INSERT INTO media_assets (owner_user_id,purpose,storage_key,classification,state) VALUES ($1,'SELFIE',$2,'PRIVATE','FINALIZED') RETURNING id",
+        "INSERT INTO media_assets (owner_user_id,purpose,storage_key,classification,state) VALUES ($1,'TRYON_INPUT',$2,'PRIVATE','FINALIZED') RETURNING id",
     )
     .bind(who)
     .bind(&key)
