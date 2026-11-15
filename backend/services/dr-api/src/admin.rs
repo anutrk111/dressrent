@@ -578,6 +578,148 @@ pub struct PaymentReportFilter {
     pub limit: Option<i64>,
 }
 
+// ---- Worker control plane (megaplan P3) ----
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct WorkerHealthResponse {
+    pub health: admin_ops::WorkerHealth,
+    pub request_id: Uuid,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct WorkerQueueResponse {
+    pub items: Vec<admin_ops::WorkerQueueRow>,
+    pub request_id: Uuid,
+}
+#[derive(serde::Deserialize, ToSchema)]
+pub struct WorkerPauseRequest {
+    pub scope: String,
+    pub reason: String,
+}
+#[derive(serde::Deserialize, ToSchema)]
+pub struct WorkerRetryRequest {
+    pub reason: String,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/workers/health", responses((status = 200, body = WorkerHealthResponse), (status = 403)))]
+pub async fn workers_health(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "worker.view", None, None, id).await {
+        return r;
+    }
+    match admin_ops::worker_health(&state.pool).await {
+        Ok(health) => Json(WorkerHealthResponse {
+            health,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/workers/queue", params(("state" = Option<String>, Query), ("limit" = Option<i64>, Query)), responses((status = 200, body = WorkerQueueResponse), (status = 403)))]
+pub async fn workers_queue(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<WorkerQueueFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "worker.view", None, None, id).await {
+        return r;
+    }
+    match admin_ops::worker_queue(&state.pool, f.state.as_deref(), f.limit.unwrap_or(100)).await {
+        Ok(items) => Json(WorkerQueueResponse {
+            items,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+#[derive(serde::Deserialize, ToSchema)]
+pub struct WorkerQueueFilter {
+    pub state: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/workers/pause", request_body = WorkerPauseRequest, responses((status = 200), (status = 403), (status = 404), (status = 422)))]
+pub async fn workers_pause(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<WorkerPauseRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "worker.control", None, None, id).await {
+        return r;
+    }
+    if body.reason.trim().is_empty() {
+        return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match admin_ops::set_worker_control(
+        &state.pool,
+        &body.scope,
+        true,
+        Some(body.reason.trim()),
+        user.0,
+    )
+    .await
+    {
+        Ok(true) => {
+            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'worker.pause',NULL,$2)")
+                .bind(user.0).bind(serde_json::json!({"scope":body.scope,"reason":body.reason})).execute(&state.pool).await;
+            Json(serde_json::json!({"paused":true,"scope":body.scope,"request_id":id.0}))
+                .into_response()
+        }
+        Ok(false) => err("UNKNOWN_SCOPE", StatusCode::NOT_FOUND, id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/workers/resume", request_body = WorkerPauseRequest, responses((status = 200), (status = 403), (status = 404)))]
+pub async fn workers_resume(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Json(body): Json<WorkerPauseRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "worker.control", None, None, id).await {
+        return r;
+    }
+    match admin_ops::set_worker_control(&state.pool, &body.scope, false, None, user.0).await {
+        Ok(true) => {
+            let _ = sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'worker.resume',NULL,$2)")
+                .bind(user.0).bind(serde_json::json!({"scope":body.scope})).execute(&state.pool).await;
+            Json(serde_json::json!({"paused":false,"scope":body.scope,"request_id":id.0}))
+                .into_response()
+        }
+        Ok(false) => err("UNKNOWN_SCOPE", StatusCode::NOT_FOUND, id),
+        Err(e) => map(e, id),
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/admin/workers/dead-letters/{id}/retry", request_body = WorkerRetryRequest, responses((status = 200), (status = 403), (status = 404), (status = 409)))]
+pub async fn workers_dlq_retry(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(item_id): Path<Uuid>,
+    Json(body): Json<WorkerRetryRequest>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "worker.control", None, None, id).await {
+        return r;
+    }
+    if body.reason.trim().is_empty() {
+        return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match admin_ops::retry_dead_letter(&state.pool, item_id, user.0).await {
+        Ok(true) => Json(serde_json::json!({"retried":true,"request_id":id.0})).into_response(),
+        Ok(false) => err("NOT_DEAD_OR_LEASED", StatusCode::CONFLICT, id),
+        Err(e) => map(e, id),
+    }
+}
+
 #[derive(serde::Serialize, ToSchema)]
 pub struct PartnerApplicationsResponse {
     pub applications: Vec<admin_ops::PartnerApplicationRow>,

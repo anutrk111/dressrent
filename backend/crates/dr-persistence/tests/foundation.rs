@@ -254,3 +254,52 @@ async fn payment_report_filters_and_masks(pool: PgPool) {
     .unwrap();
     assert_eq!(hit.len(), 1);
 }
+
+/// worker control: pause flag, health counts, dead-letter retry guards.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn worker_control_pause_and_dlq_retry(pool: PgPool) {
+    use sqlx::Row;
+    // health on empty system
+    let h = dr_persistence::admin_ops::worker_health(&pool)
+        .await
+        .unwrap();
+    assert_eq!(h.outbox_dead, 0);
+    assert!(h.controls.iter().any(|(s, p)| s == "outbox" && !*p));
+    // pause outbox
+    let actor = Uuid::new_v4();
+    assert!(
+        dr_persistence::admin_ops::set_worker_control(&pool, "outbox", true, Some("test"), actor)
+            .await
+            .unwrap()
+    );
+    assert!(
+        dr_persistence::admin_ops::worker_scope_paused(&pool, "outbox")
+            .await
+            .unwrap()
+    );
+    // dead-letter retry: only DEAD rows
+    let ev: Uuid = sqlx::query("INSERT INTO outbox_events (event_type,payload,state) VALUES ('t','{}','DEAD') RETURNING id")
+        .fetch_one(&pool).await.unwrap().get("id");
+    assert!(
+        dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor)
+            .await
+            .unwrap()
+    );
+    // second retry fails (now PENDING)
+    assert!(
+        !dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor)
+            .await
+            .unwrap()
+    );
+    // resume
+    assert!(
+        dr_persistence::admin_ops::set_worker_control(&pool, "outbox", false, None, actor)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !dr_persistence::admin_ops::worker_scope_paused(&pool, "outbox")
+            .await
+            .unwrap()
+    );
+}
