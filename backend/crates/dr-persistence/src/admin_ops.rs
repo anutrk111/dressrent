@@ -2507,6 +2507,8 @@ pub struct WorkerHealth {
     pub provider_commands_pending: i64,
     pub provider_commands_unknown: i64,
     pub payment_events_unprocessed: i64,
+    /// Threshold alerts — stable codes an ops dashboard/alerter can key on.
+    pub alerts: Vec<String>,
     pub controls: Vec<(String, bool)>,
 }
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -2573,6 +2575,31 @@ pub async fn worker_health(pool: &PgPool) -> Result<WorkerHealth, AdminError> {
         sqlx::query_scalar("SELECT count(*) FROM provider_events WHERE status <> 'PROCESSED'")
             .fetch_one(pool)
             .await?;
+    // Alert thresholds — counts/ages only; severity is ops policy, the
+    // codes are stable for dashboards and alert rules.
+    let mut alerts: Vec<String> = Vec::new();
+    if dead > 0 {
+        alerts.push("OUTBOX_DEAD_ITEMS".into());
+    }
+    if pending > 0
+        && oldest
+            .map(|t| chrono::Utc::now() - t > chrono::Duration::minutes(15))
+            .unwrap_or(false)
+    {
+        alerts.push("OUTBOX_STUCK".into());
+    }
+    if pc_unknown > 0 {
+        alerts.push("PROVIDER_OUTCOME_UNKNOWN".into());
+    }
+    if pc_pending > 100 {
+        alerts.push("PROVIDER_COMMAND_BACKLOG".into());
+    }
+    if pe_unprocessed > 0 {
+        alerts.push("PAYMENT_EVENTS_UNPROCESSED".into());
+    }
+    if sched_pending > 500 {
+        alerts.push("SCHEDULED_BACKLOG".into());
+    }
     Ok(WorkerHealth {
         heartbeats,
         outbox_pending: pending,
@@ -2583,6 +2610,7 @@ pub async fn worker_health(pool: &PgPool) -> Result<WorkerHealth, AdminError> {
         provider_commands_pending: pc_pending,
         provider_commands_unknown: pc_unknown,
         payment_events_unprocessed: pe_unprocessed,
+        alerts,
         controls,
     })
 }
