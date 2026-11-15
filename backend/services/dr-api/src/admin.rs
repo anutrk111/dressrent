@@ -486,6 +486,39 @@ scoped_list!(
 );
 
 #[derive(serde::Serialize, ToSchema)]
+pub struct AdminOrderDetailResponse {
+    pub order: Option<admin_ops::AdminOrderDetail>,
+    pub request_id: Uuid,
+}
+
+/// Booking detail for the Ops Console — items, visits, payments, safe timeline.
+/// PII-minimised: masked mobile only; no address snapshots or raw audit payloads.
+#[utoipa::path(get, path = "/api/v1/admin/orders/{id}", params(("id" = Uuid, Path)), responses((status = 200, body = AdminOrderDetailResponse), (status = 404), (status = 403)))]
+pub async fn order_detail(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(order_id): Path<Uuid>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "order.view", None, None, id).await {
+        return r;
+    }
+    match admin_ops::admin_order_detail(&state.pool, order_id).await {
+        Ok(Some(order)) => Json(AdminOrderDetailResponse {
+            order: Some(order),
+            request_id: id.0,
+        })
+        .into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"error":"not_found","request_id":id.0})),
+        )
+            .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[derive(serde::Serialize, ToSchema)]
 pub struct PartnerApplicationsResponse {
     pub applications: Vec<admin_ops::PartnerApplicationRow>,
     pub request_id: Uuid,

@@ -236,6 +236,13 @@ export const listPayouts = (b: string, t: string, state?: string) => req<{ payou
 export const listSettlements = (b: string, t: string, state?: string) => req<{ settlements: SettlementItem[] }>(b, 'GET', `/api/v1/admin/settlements${state ? `?state=${state}` : ''}`, t);
 export const listAdminOrders = (b: string, t: string, state?: string) => req<{ orders: AdminOrder[] }>(b, 'GET', `/api/v1/admin/orders${state ? `?state=${state}` : ''}`, t);
 
+export interface AdminOrderDetailItem { id: string; unit_serial: string | null; garment_name: string | null; size_label: string | null; rental_start: string | null; rental_end: string | null; rent_paise: number; deposit_paise: number; state: string; delivery_visit_id: string | null; pickup_visit_id: string | null }
+export interface AdminOrderDetailVisit { id: string; kind: string; state: string; slot_start: string | null; slot_end: string | null; city_name: string | null; item_refcount: number }
+export interface AdminOrderDetailPayment { id: string; amount_paise: number; state: string; provider: string | null; verified_by: string | null; captured_at: string | null; created_at: string }
+export interface AdminOrderDetailTimelineEntry { at: string; summary: string }
+export interface AdminOrderDetail { id: string; order_ref: string; state: string; created_at: string; user_id: string; customer_mobile_masked: string | null; items: AdminOrderDetailItem[]; visits: AdminOrderDetailVisit[]; payments: AdminOrderDetailPayment[]; timeline: AdminOrderDetailTimelineEntry[] }
+export const getAdminOrder = (b: string, t: string, id: string) => req<{ order: AdminOrderDetail | null; request_id: string }>(b, 'GET', `/api/v1/admin/orders/${id}`, t);
+
 export interface PartnerApplication { id: string; applicant_user_id: string; kind: string; boutique_name: string | null; state: string; revision: number; decision_reason: string | null; created_at: string; decided_at: string | null }
 export interface IdentitySubmission { id: string; user_id: string; purpose: string; revision: number; media_id: string | null; status: string; trigger_order_id: string | null; created_at: string }
 export const listPartnerApplications = (b: string, t: string, state?: string) => req<{ applications: PartnerApplication[] }>(b, 'GET', `/api/v1/admin/partner-applications${state ? `?state=${state}` : ''}`, t);
