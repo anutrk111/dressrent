@@ -2767,3 +2767,65 @@ pub async fn landing_public(pool: &PgPool) -> Result<Vec<(String, serde_json::Va
         .map(|r| (r.get("key"), r.get("payload")))
         .collect())
 }
+
+// ---- Unit calendar (megaplan P5) ----
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct UnitCalendarEntry {
+    pub kind: String, // RESERVATION | BLOCK | CLEANING
+    pub state: String,
+    pub range_start: Option<chrono::DateTime<chrono::Utc>>,
+    pub range_end: Option<chrono::DateTime<chrono::Utc>>,
+    pub detail: Option<String>, // unit serial context / cleaner name
+}
+
+/// Unit availability calendar — occupancy (reservations+blocks) and
+/// cleaning jobs overlapping [from,to). Read-only; order.view.
+pub async fn unit_calendar(
+    pool: &PgPool,
+    unit_id: Uuid,
+    from: chrono::DateTime<chrono::Utc>,
+    to: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<UnitCalendarEntry>, AdminError> {
+    let mut out = Vec::new();
+    let occ = sqlx::query(
+        "SELECT kind,state,lower(occupied_range) AS rs,upper(occupied_range) AS re \
+         FROM unit_occupancy WHERE unit_id=$1 AND occupied_range && tstzrange($2,$3) ORDER BY rs",
+    )
+    .bind(unit_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    for r in &occ {
+        out.push(UnitCalendarEntry {
+            kind: r.get("kind"),
+            state: r.get("state"),
+            range_start: r.get("rs"),
+            range_end: r.get("re"),
+            detail: None,
+        });
+    }
+    let cl = sqlx::query(
+        "SELECT cj.state, cj.dispatched_at, cj.returned_at, cj.cleaner_name \
+         FROM cleaning_job_items cji JOIN cleaning_jobs cj ON cj.id=cji.job_id \
+         WHERE cji.unit_id=$1 AND (cj.returned_at IS NULL OR cj.returned_at > $2) \
+           AND (cj.dispatched_at IS NULL OR cj.dispatched_at < $3)",
+    )
+    .bind(unit_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    for r in &cl {
+        out.push(UnitCalendarEntry {
+            kind: "CLEANING".into(),
+            state: r.get("state"),
+            range_start: r.get("dispatched_at"),
+            range_end: r.get("returned_at"),
+            detail: r.get("cleaner_name"),
+        });
+    }
+    out.sort_by_key(|e| e.range_start);
+    Ok(out)
+}

@@ -1,7 +1,8 @@
 'use client';
-import { createSlotTemplate, getBookingPolicy, listCities, listPincodes, listSlotInstances, listSlotTemplates, setPincode, setSlotCapacity, setSlotTemplateActive, updateBookingPolicy } from '@dressrent/api-client';
+import { createSlotTemplate, getBookingPolicy, getUnitCalendar, listCities, listPincodes, listSlotInstances, listSlotTemplates, listUnits, setPincode, setSlotCapacity, setSlotTemplateActive, updateBookingPolicy } from '@dressrent/api-client';
+import type { UnitCalendarEntry, Unit } from '@dressrent/api-client';
 import type { AdminCity, BookingPolicy, Pincode, SlotInstance, SlotTemplate } from '@dressrent/api-client';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, DataTable, DateTimeText, FormField, Input, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, SwitchRoot, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, DataTable, DateTimeText, FormField, Input, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, StatusBadge, SwitchRoot, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
 
@@ -16,10 +17,14 @@ export default function Planning() {
   const [pinCity, setPinCity] = useState('');
   const [tpl, setTpl] = useState({ city_id: '', kind: 'DELIVERY', start: '09:00', end: '12:00' });
   const [cap, setCap] = useState({ id: '', capacity: '' });
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [ucal, setUcal] = useState<{ unit: string; from: string; to: string }>({ unit: '', from: '', to: '' });
+  const [uentries, setUentries] = useState<UnitCalendarEntry[] | null>(null);
+  const [uerr, setUerr] = useState('');
   const load = useCallback(() => {
     setError('');
-    void Promise.all([listCities(BFF, ''), listPincodes(BFF, ''), listSlotTemplates(BFF, ''), listSlotInstances(BFF, ''), getBookingPolicy(BFF, '')])
-      .then(([c, p, t, s, pol]) => { setCities(c.cities); setPincodes(p.pincodes); setTemplates(t.templates); setInstances(s.instances); setPolicy(pol.policy); })
+    void Promise.all([listCities(BFF, ''), listPincodes(BFF, ''), listSlotTemplates(BFF, ''), listSlotInstances(BFF, ''), getBookingPolicy(BFF, ''), listUnits(BFF, '')])
+      .then(([c, p, t, s, pol, u]) => { setCities(c.cities); setPincodes(p.pincodes); setTemplates(t.templates); setInstances(s.instances); setPolicy(pol.policy); setUnits(u.units); })
       .catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
   }, []);
   useEffect(() => load(), [load]);
@@ -31,7 +36,8 @@ export default function Planning() {
       <PageHeader title="Planning" description="Serviceability, slot templates, capacity and booking policy — all server-driven." />
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <TabsRoot defaultValue="capacity">
-        <TabsList><TabsTrigger value="capacity">Slot capacity</TabsTrigger><TabsTrigger value="templates">Templates</TabsTrigger><TabsTrigger value="pincodes">Pincodes</TabsTrigger><TabsTrigger value="policy">Policy</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="capacity">Slot capacity</TabsTrigger><TabsTrigger value="templates">Templates</TabsTrigger><TabsTrigger value="pincodes">Pincodes</TabsTrigger><TabsTrigger value="policy">Policy</TabsTrigger>
+            <TabsTrigger value="unit-cal">Unit calendar</TabsTrigger></TabsList>
         <TabsContent value="capacity">
           <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
             <DataTable rows={instances} loading={instances === null && !error} rowKey={(s) => s.id} columns={[
@@ -111,6 +117,48 @@ export default function Planning() {
                 </FormField>
               </CardContent></Card>
           ) : <p className="text-sm text-muted-foreground">Loading policy…</p>}
+        </TabsContent>
+        <TabsContent value="unit-cal">
+          <Card>
+            <CardHeader><CardTitle className="text-sm">Unit availability</CardTitle>
+              <CardDescription>Occupancy (reservations + blocks) and cleaning jobs per unit. Read-only — blocks are created from the unit detail screen.</CardDescription></CardHeader>
+            <CardContent className="grid gap-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <FormField label="Unit">
+                  <SelectRoot value={ucal.unit} onValueChange={(v) => setUcal({ ...ucal, unit: v })}>
+                    <SelectTrigger className="w-56"><SelectValue placeholder="Select unit" /></SelectTrigger>
+                    <SelectContent>{units.map((u) => <SelectItem key={u.id} value={u.id}>{u.serial ?? u.id.slice(0, 8)}</SelectItem>)}</SelectContent>
+                  </SelectRoot>
+                </FormField>
+                <FormField label="From"><Input type="date" value={ucal.from} onChange={(e) => setUcal({ ...ucal, from: e.target.value })} /></FormField>
+                <FormField label="To"><Input type="date" value={ucal.to} onChange={(e) => setUcal({ ...ucal, to: e.target.value })} /></FormField>
+                <Button size="sm" variant="outline" disabled={!ucal.unit || !ucal.from || !ucal.to}
+                  onClick={() => {
+                    setUerr(''); setUentries(null);
+                    void getUnitCalendar(BFF, '', ucal.unit, new Date(ucal.from).toISOString(), new Date(ucal.to).toISOString())
+                      .then((r) => setUentries(r.entries)).catch((e) => setUerr(e instanceof Error ? e.message : 'FAILED'));
+                  }}>Load</Button>
+              </div>
+              {uerr ? <p role="alert" className="text-sm text-destructive">Error: {uerr}</p> : null}
+              {uentries !== null && uentries.length === 0 ? <p className="text-sm text-muted-foreground">No commitments, blocks or cleaning in this range.</p> : null}
+              {uentries !== null && uentries.length > 0 ? (
+                <div className="grid gap-2">
+                  {uentries.map((e, i) => (
+                    <div key={i} className="flex items-center justify-between rounded-md border border-border p-3 text-sm">
+                      <span className="flex items-center gap-2">
+                        <Badge variant="outline">{e.kind}</Badge>
+                        <StatusBadge state={e.state} />
+                        {e.detail ? <span className="text-xs text-muted-foreground">{e.detail}</span> : null}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {e.range_start ? <DateTimeText iso={e.range_start} /> : '—'} → {e.range_end ? <DateTimeText iso={e.range_end} /> : 'open'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
         </TabsContent>
       </TabsRoot>
     </>

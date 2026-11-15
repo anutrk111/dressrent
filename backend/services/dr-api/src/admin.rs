@@ -867,6 +867,51 @@ pub async fn landing_rollback(
     }
 }
 
+// ---- Unit calendar (megaplan P5) ----
+
+#[derive(serde::Serialize, ToSchema)]
+pub struct UnitCalendarResponse {
+    pub entries: Vec<admin_ops::UnitCalendarEntry>,
+    pub request_id: Uuid,
+}
+
+#[utoipa::path(get, path = "/api/v1/admin/units/{id}/calendar", params(("id" = Uuid, Path), ("from" = String, Query), ("to" = String, Query)), responses((status = 200, body = UnitCalendarResponse), (status = 403), (status = 422)))]
+pub async fn unit_calendar(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(unit_id): Path<Uuid>,
+    Query(f): Query<UnitCalendarFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "order.view", None, None, id).await {
+        return r;
+    }
+    let parse = |s: &Option<String>| {
+        s.as_deref()
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+            .map(|d| d.with_timezone(&chrono::Utc))
+    };
+    let (Some(from), Some(to)) = (parse(&f.from), parse(&f.to)) else {
+        return err("INVALID_RANGE", StatusCode::UNPROCESSABLE_ENTITY, id);
+    };
+    if to <= from {
+        return err("INVALID_RANGE", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    match admin_ops::unit_calendar(&state.pool, unit_id, from, to).await {
+        Ok(entries) => Json(UnitCalendarResponse {
+            entries,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+#[derive(serde::Deserialize, ToSchema)]
+pub struct UnitCalendarFilter {
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
 #[derive(serde::Serialize, ToSchema)]
 pub struct PartnerApplicationsResponse {
     pub applications: Vec<admin_ops::PartnerApplicationRow>,
