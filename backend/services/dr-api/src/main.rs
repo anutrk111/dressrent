@@ -167,9 +167,26 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let redis = redis::Client::open(config.required("REDIS_URL")?)?;
-    // Only mock adapters exist in P1; real adapters are validated at build time
-    // by validate_registry and wired here when implemented.
+    // Mock provider for OTP; storage selects a real S3-compatible driver
+    // when STORAGE_ADAPTER=s3 with S3_* env credentials, else mock (dev).
     let provider = std::sync::Arc::new(dr_integrations::MockProvider::default());
+    let storage: std::sync::Arc<dyn dr_integrations::ObjectStore> =
+        if config.adapter("STORAGE") == "s3" {
+            let endpoint = config.required("S3_ENDPOINT")?;
+            let bucket = config.required("S3_BUCKET")?;
+            let region = config.get("S3_REGION").unwrap_or("us-east-1").to_owned();
+            let access_key = config.required("S3_ACCESS_KEY")?;
+            let secret_key = config.required("S3_SECRET_KEY")?;
+            std::sync::Arc::new(dr_integrations::s3::S3Store::new(
+                endpoint.to_owned(),
+                bucket.to_owned(),
+                region,
+                access_key.to_owned(),
+                secret_key.to_owned(),
+            ))
+        } else {
+            provider.clone()
+        };
     let app = dr_api::router(AppState {
         pool,
         redis,
@@ -179,7 +196,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .to_vec()
             .into(),
         otp: provider.clone(),
-        storage: provider,
+        storage,
         otp_fixed_code: config.get("OTP_FIXED_CODE").map(str::to_owned),
         webhook_secret: config
             .get("GATEWAY_WEBHOOK_SECRET")

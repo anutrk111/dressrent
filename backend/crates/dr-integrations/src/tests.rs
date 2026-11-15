@@ -606,3 +606,31 @@ fn mode_computation() {
         Mode::LiveUnverified
     );
 }
+
+#[test]
+fn s3_sigv4_shape() {
+    use crate::s3::S3Store;
+    let s = S3Store::new(
+        "https://s3.ap-south-1.amazonaws.com".into(),
+        "bucket".into(),
+        "ap-south-1".into(),
+        "AKID".into(),
+        "secret".into(),
+    );
+    let auth = s.sign("PUT", "/bucket/k1", b"data", "20260101T000000Z");
+    assert!(
+        auth.starts_with("AWS4-HMAC-SHA256 Credential=AKID/20260101/ap-south-1/s3/aws4_request")
+    );
+    assert!(auth.contains("SignedHeaders=host;x-amz-date"));
+    assert!(auth.contains("Signature="));
+    // deterministic for same inputs
+    assert_eq!(
+        auth,
+        s.sign("PUT", "/bucket/k1", b"data", "20260101T000000Z")
+    );
+    // different payload -> different signature
+    assert_ne!(
+        auth,
+        s.sign("PUT", "/bucket/k1", b"other", "20260101T000000Z")
+    );
+}
