@@ -2,6 +2,7 @@
 import { listAdminOrders } from '@dressrent/api-client';
 import type { AdminOrder } from '@dressrent/api-client';
 import { Card, CardContent, DateTimeText, IdChip, PageHeader, StatusBadge } from '@dressrent/ui';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { BFF } from '../../../../lib/session';
 
@@ -29,7 +30,7 @@ export default function Orders() {
   });
   return (
     <>
-      <PageHeader title="Bookings" description="Orders grouped into lanes by order state — fulfillment detail is not exposed by this API." />
+      <PageHeader title="Bookings" description="Rental bookings grouped into lanes by order state — open a booking for items, visits, payments and timeline." />
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       {rows === null && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
       {rows !== null && rows.length === 0 ? (
@@ -43,7 +44,8 @@ export default function Orders() {
             </p>
             <div className="grid gap-3">
               {lanes.get(state)!.map((o) => (
-                <Card key={o.id}>
+                <Link key={o.id} href={`/finance/orders/${o.id}`} className="block">
+                <Card className="transition-colors hover:border-primary/50">
                   <CardContent className="p-3">
                     <div className="mb-1 flex items-center justify-between">
                       <span className="font-mono text-xs font-medium">{o.order_ref}</span>
@@ -53,6 +55,7 @@ export default function Orders() {
                     <DateTimeText iso={o.created_at} />
                   </CardContent>
                 </Card>
+                </Link>
               ))}
             </div>
           </div>

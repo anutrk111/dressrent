@@ -2188,3 +2188,219 @@ pub async fn update_design(
         .await?;
     Ok(())
 }
+
+// ---- Admin order detail (megaplan P1) ----
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OrderDetailItem {
+    pub id: Uuid,
+    pub unit_serial: Option<String>,
+    pub garment_name: Option<String>,
+    pub size_label: Option<String>,
+    pub rental_start: Option<chrono::DateTime<chrono::Utc>>,
+    pub rental_end: Option<chrono::DateTime<chrono::Utc>>,
+    pub rent_paise: i64,
+    pub deposit_paise: i64,
+    pub state: String,
+    pub delivery_visit_id: Option<Uuid>,
+    pub pickup_visit_id: Option<Uuid>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OrderDetailVisit {
+    pub id: Uuid,
+    pub kind: String,
+    pub state: String,
+    pub slot_start: Option<chrono::DateTime<chrono::Utc>>,
+    pub slot_end: Option<chrono::DateTime<chrono::Utc>>,
+    pub city_name: Option<String>,
+    pub item_refcount: i32,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OrderDetailPayment {
+    pub id: Uuid,
+    pub amount_paise: i64,
+    pub state: String,
+    pub provider: Option<String>,
+    pub verified_by: Option<String>,
+    pub captured_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct OrderDetailTimelineEntry {
+    pub at: chrono::DateTime<chrono::Utc>,
+    pub summary: String,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct AdminOrderDetail {
+    pub id: Uuid,
+    pub order_ref: String,
+    pub state: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub user_id: Uuid,
+    /// Masked customer mobile — middle digits replaced (PII minimisation).
+    pub customer_mobile_masked: Option<String>,
+    pub items: Vec<OrderDetailItem>,
+    pub visits: Vec<OrderDetailVisit>,
+    pub payments: Vec<OrderDetailPayment>,
+    /// Safe, allowlisted summaries only — no raw audit payloads.
+    pub timeline: Vec<OrderDetailTimelineEntry>,
+}
+
+fn mask_mobile(m: &str) -> String {
+    // Keep country-code-ish prefix + first 2 subscriber digits + last 3.
+    let chars: Vec<char> = m.chars().collect();
+    if chars.len() <= 6 {
+        return "•".repeat(chars.len().max(4));
+    }
+    let head: String = chars[..5].iter().collect();
+    let tail: String = chars[chars.len() - 3..].iter().collect();
+    format!("{head}•••••{tail}")
+}
+
+/// Admin booking detail — order + items + visits + payments + safe timeline.
+/// PII: customer mobile masked; no address snapshots, documents, or raw
+/// audit payloads. Authorization is enforced by the caller (order.view).
+pub async fn admin_order_detail(
+    pool: &PgPool,
+    order_id: Uuid,
+) -> Result<Option<AdminOrderDetail>, AdminError> {
+    let order = sqlx::query(
+        "SELECT o.id,o.order_ref,o.state,o.created_at,o.user_id,u.mobile AS customer_mobile \
+         FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=$1",
+    )
+    .bind(order_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(order) = order else { return Ok(None) };
+
+    let item_rows = sqlx::query(
+        "SELECT oi.id, oi.rent_paise, oi.deposit_paise, oi.state, oi.delivery_visit_id, oi.pickup_visit_id, \
+         lower(oi.rental_range) AS rental_start, upper(oi.rental_range) AS rental_end, \
+         gu.serial AS unit_serial, gu.readiness, \
+         d.name AS garment_name, v.size_label \
+         FROM order_items oi \
+         LEFT JOIN garment_units gu ON gu.id=oi.unit_id \
+         LEFT JOIN variants v ON v.id=gu.variant_id \
+         LEFT JOIN listings l ON l.id=v.listing_id \
+         LEFT JOIN designs d ON d.id=l.design_id \
+         WHERE oi.order_id=$1 ORDER BY oi.id",
+    )
+    .bind(order_id)
+    .fetch_all(pool)
+    .await?;
+    let items: Vec<OrderDetailItem> = item_rows
+        .iter()
+        .map(|r| OrderDetailItem {
+            id: r.get("id"),
+            unit_serial: r.get("unit_serial"),
+            garment_name: r.get("garment_name"),
+            size_label: r.get("size_label"),
+            rental_start: r.get("rental_start"),
+            rental_end: r.get("rental_end"),
+            rent_paise: r.get("rent_paise"),
+            deposit_paise: r.get("deposit_paise"),
+            state: r.get("state"),
+            delivery_visit_id: r.get("delivery_visit_id"),
+            pickup_visit_id: r.get("pickup_visit_id"),
+        })
+        .collect();
+
+    // Visits referenced by this order's items (delivery + pickup).
+    let visit_ids: Vec<Uuid> = items
+        .iter()
+        .flat_map(|i| [i.delivery_visit_id, i.pickup_visit_id])
+        .flatten()
+        .collect();
+    let mut visits = Vec::new();
+    if !visit_ids.is_empty() {
+        let rows = sqlx::query(
+            "SELECT v.id,v.kind,v.state,lower(si.slot_range) AS slot_start,upper(si.slot_range) AS slot_end, \
+             c.name AS city_name, v.item_refcount \
+             FROM visits v JOIN slot_instances si ON si.id=v.slot_id \
+             LEFT JOIN cities c ON c.id=si.city_id \
+             WHERE v.id = ANY($1) ORDER BY slot_start",
+        )
+        .bind(&visit_ids)
+        .fetch_all(pool)
+        .await?;
+        visits = rows
+            .iter()
+            .map(|r| OrderDetailVisit {
+                id: r.get("id"),
+                kind: r.get("kind"),
+                state: r.get("state"),
+                slot_start: r.get("slot_start"),
+                slot_end: r.get("slot_end"),
+                city_name: r.get("city_name"),
+                item_refcount: r.get("item_refcount"),
+            })
+            .collect();
+    }
+
+    let payment_rows = sqlx::query(
+        "SELECT id,amount_paise,state,provider_payment_id,verified_by,captured_at,created_at \
+         FROM payments WHERE order_id=$1 ORDER BY created_at",
+    )
+    .bind(order_id)
+    .fetch_all(pool)
+    .await?;
+    let payments: Vec<OrderDetailPayment> = payment_rows
+        .iter()
+        .map(|r| OrderDetailPayment {
+            id: r.get("id"),
+            amount_paise: r.get("amount_paise"),
+            state: r.get("state"),
+            provider: r
+                .get::<Option<String>, _>("provider_payment_id")
+                .map(|_| "configured".to_string()),
+            verified_by: r.get("verified_by"),
+            captured_at: r.get("captured_at"),
+            created_at: r.get("created_at"),
+        })
+        .collect();
+
+    // Safe timeline — typed columns only, allowlisted summaries.
+    let mut timeline: Vec<OrderDetailTimelineEntry> = vec![OrderDetailTimelineEntry {
+        at: order.get("created_at"),
+        summary: format!("Order {} created", order.get::<String, _>("order_ref")),
+    }];
+    for p in &payments {
+        timeline.push(OrderDetailTimelineEntry {
+            at: p.captured_at.unwrap_or(p.created_at),
+            summary: format!(
+                "Payment {} — {}",
+                &p.id.to_string()[..8],
+                p.state.to_lowercase()
+            ),
+        });
+    }
+    for v in &visits {
+        if let Some(st) = v.slot_start {
+            timeline.push(OrderDetailTimelineEntry {
+                at: st,
+                summary: format!(
+                    "{} visit {} — {}",
+                    v.kind.to_lowercase(),
+                    &v.id.to_string()[..8],
+                    v.state.to_lowercase()
+                ),
+            });
+        }
+    }
+    timeline.sort_by_key(|e| e.at);
+
+    Ok(Some(AdminOrderDetail {
+        id: order.get("id"),
+        order_ref: order.get("order_ref"),
+        state: order.get("state"),
+        created_at: order.get("created_at"),
+        user_id: order.get("user_id"),
+        customer_mobile_masked: order
+            .get::<Option<String>, _>("customer_mobile")
+            .map(|m| mask_mobile(&m)),
+        items,
+        visits,
+        payments,
+        timeline,
+    }))
+}

@@ -371,6 +371,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/payouts", get(admin::payouts))
         .route("/api/v1/admin/settlements", get(admin::settlements_list))
         .route("/api/v1/admin/orders", get(admin::orders_list))
+        .route("/api/v1/admin/orders/{id}", get(admin::order_detail))
         .route(
             "/api/v1/admin/partner-applications",
             get(admin::partner_applications_list),

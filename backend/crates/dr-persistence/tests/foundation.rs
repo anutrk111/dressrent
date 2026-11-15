@@ -149,3 +149,50 @@ async fn ops_overview_totals_exact_beyond_preview_cap(pool: PgPool) {
     assert_eq!(o.overdue_tasks.len(), 100);
     assert_eq!(o.overdue_tasks_total, 101);
 }
+
+/// admin_order_detail: assembles order+items+visits+payments with masked PII.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn admin_order_detail_assembles_and_masks(pool: PgPool) {
+    use sqlx::Row;
+    // Minimal fixture: user, checkout session, order, item, payment.
+    let user: Uuid = sqlx::query(
+        "INSERT INTO users (mobile,display_name) VALUES ('+919812345678','Test User') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+    .get("id");
+    let quote: Uuid = sqlx::query("INSERT INTO quotes (user_id,items,total_rent_paise,total_deposit_paise,expires_at) VALUES ($1,'[]'::jsonb,0,0,now()+interval '1 hour') RETURNING id")
+        .bind(user).fetch_one(&pool).await.unwrap().get("id");
+    let agr: Uuid =
+        sqlx::query_scalar("SELECT id FROM agreement_versions WHERE kind='CUSTOMER' LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let sess: Uuid = sqlx::query("INSERT INTO checkout_sessions (user_id,quote_id,agreement_version_id,hold_expires_at) VALUES ($1,$2,$3,now()+interval '1 hour') RETURNING id")
+        .bind(user).bind(quote).bind(agr).fetch_one(&pool).await.unwrap().get("id");
+    let order: Uuid = sqlx::query("INSERT INTO orders (order_ref,user_id,checkout_session_id) VALUES ('T-1',$1,$2) RETURNING id")
+        .bind(user).bind(sess).fetch_one(&pool).await.unwrap().get("id");
+    let detail = dr_persistence::admin_ops::admin_order_detail(&pool, order)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.order_ref, "T-1");
+    assert_eq!(detail.user_id, user);
+    assert!(detail.customer_mobile_masked.is_some());
+    let masked = detail.customer_mobile_masked.unwrap();
+    assert!(!masked.contains("98123"), "mobile must be masked: {masked}");
+    assert!(
+        detail
+            .timeline
+            .iter()
+            .any(|t| t.summary.contains("created"))
+    );
+    // nonexistent -> None
+    assert!(
+        dr_persistence::admin_ops::admin_order_detail(&pool, Uuid::new_v4())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
