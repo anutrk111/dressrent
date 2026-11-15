@@ -241,6 +241,15 @@ export interface AdminOrderDetailVisit { id: string; kind: string; state: string
 export interface AdminOrderDetailPayment { id: string; amount_paise: number; state: string; provider: string | null; verified_by: string | null; captured_at: string | null; created_at: string }
 export interface AdminOrderDetailTimelineEntry { at: string; summary: string }
 export interface AdminOrderDetail { id: string; order_ref: string; state: string; created_at: string; user_id: string; customer_mobile_masked: string | null; items: AdminOrderDetailItem[]; visits: AdminOrderDetailVisit[]; payments: AdminOrderDetailPayment[]; timeline: AdminOrderDetailTimelineEntry[] }
+export interface PaymentReportRow { id: string; order_ref: string | null; user_id: string; customer_mobile_masked: string | null; amount_paise: number; state: string; provider: string | null; verified_by: string | null; captured_at: string | null; created_at: string }
+export const getPaymentReport = (b: string, t: string, f?: { from?: string; to?: string; state?: string; provider?: string; order?: string; limit?: number }) => {
+  const q = new URLSearchParams();
+  if (f?.from) q.set('from', f.from); if (f?.to) q.set('to', f.to);
+  if (f?.state) q.set('state', f.state); if (f?.provider) q.set('provider', f.provider);
+  if (f?.order) q.set('order', f.order); if (f?.limit) q.set('limit', String(f.limit));
+  const qs = q.toString();
+  return req<{ payments: PaymentReportRow[]; request_id: string }>(b, 'GET', `/api/v1/admin/payment-report${qs ? `?${qs}` : ''}`, t);
+};
 export const getAdminOrder = (b: string, t: string, id: string) => req<{ order: AdminOrderDetail | null; request_id: string }>(b, 'GET', `/api/v1/admin/orders/${id}`, t);
 
 export interface PartnerApplication { id: string; applicant_user_id: string; kind: string; boutique_name: string | null; state: string; revision: number; decision_reason: string | null; created_at: string; decided_at: string | null }

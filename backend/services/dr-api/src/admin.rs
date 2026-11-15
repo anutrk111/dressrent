@@ -519,6 +519,66 @@ pub async fn order_detail(
 }
 
 #[derive(serde::Serialize, ToSchema)]
+pub struct PaymentReportResponse {
+    pub payments: Vec<admin_ops::PaymentReportRow>,
+    pub request_id: Uuid,
+}
+
+/// Transaction-level payment report — masked PII, provider name only.
+#[utoipa::path(get, path = "/api/v1/admin/payment-report", params(
+    ("from" = Option<String>, Query), ("to" = Option<String>, Query),
+    ("state" = Option<String>, Query), ("provider" = Option<String>, Query),
+    ("order" = Option<String>, Query), ("limit" = Option<i64>, Query)
+), responses((status = 200, body = PaymentReportResponse), (status = 403)))]
+pub async fn payment_report(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Query(f): Query<PaymentReportFilter>,
+) -> Response {
+    if let Err(r) = require_permission(&state, user, "finance.manage", None, None, id).await {
+        return r;
+    }
+    let from = f
+        .from
+        .as_deref()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.with_timezone(&chrono::Utc));
+    let to =
+        f.to.as_deref()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.with_timezone(&chrono::Utc));
+    match admin_ops::payment_report(
+        &state.pool,
+        from,
+        to,
+        f.state.as_deref(),
+        f.provider.as_deref() == Some("configured"),
+        f.order.as_deref(),
+        f.limit.unwrap_or(500),
+    )
+    .await
+    {
+        Ok(payments) => Json(PaymentReportResponse {
+            payments,
+            request_id: id.0,
+        })
+        .into_response(),
+        Err(e) => map(e, id),
+    }
+}
+
+#[derive(serde::Deserialize, ToSchema)]
+pub struct PaymentReportFilter {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub state: Option<String>,
+    pub provider: Option<String>,
+    pub order: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(serde::Serialize, ToSchema)]
 pub struct PartnerApplicationsResponse {
     pub applications: Vec<admin_ops::PartnerApplicationRow>,
     pub request_id: Uuid,
