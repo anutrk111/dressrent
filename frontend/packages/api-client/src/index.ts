@@ -560,3 +560,5 @@ export const testIntegration = (b: string, t: string, category: string) =>
   req<IntegrationTestResponse>(b, 'POST', `/api/v1/admin/integrations/${category}/test`, t, {});
 export const setIntegrationEnabled = (b: string, t: string, category: string, enabled: boolean, confirmLive = false) =>
   req<IntegrationResponse>(b, 'POST', `/api/v1/admin/integrations/${category}/enablement`, t, { enabled, confirm_live: confirmLive });
+export const analyticsTestEvent = (b: string, t: string) =>
+  req<{ queued: boolean; note?: string }>(b, 'POST', '/api/v1/admin/integrations/analytics/test-event', t, {});
