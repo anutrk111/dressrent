@@ -266,6 +266,9 @@ export const setLandingStatus = (b: string, t: string, key: string, status: stri
 export const listLandingVersions = (b: string, t: string, key: string) => req<{ versions: LandingSectionVersion[]; request_id: string }>(b, 'GET', `/api/v1/admin/landing/${key}/versions`, t);
 export const rollbackLanding = (b: string, t: string, key: string, version: number, reason: string) => req(b, 'POST', `/api/v1/admin/landing/${key}/rollback`, t, { version, reason });
 export const getPublicLanding = (b: string) => req<{ sections: Record<string, Record<string, unknown>> }>(b, 'GET', '/api/v1/public/landing', '');
+export interface UnitCalendarEntry { kind: string; state: string; range_start: string | null; range_end: string | null; detail: string | null }
+export const getUnitCalendar = (b: string, t: string, unit: string, from: string, to: string) =>
+  req<{ entries: UnitCalendarEntry[]; request_id: string }>(b, 'GET', `/api/v1/admin/units/${unit}/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, t);
 export const getAdminOrder = (b: string, t: string, id: string) => req<{ order: AdminOrderDetail | null; request_id: string }>(b, 'GET', `/api/v1/admin/orders/${id}`, t);
 
 export interface PartnerApplication { id: string; applicant_user_id: string; kind: string; boutique_name: string | null; state: string; revision: number; decision_reason: string | null; created_at: string; decided_at: string | null }
