@@ -40,7 +40,6 @@ export default function Overview() {
     }).catch(() => {});
   }, []);
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
-  const runsToday = (o?.upcoming_deliveries.length ?? 0) + (o?.pickup_backlog.length ?? 0);
   const card = (label: string, value: number | string | undefined, icon: React.ReactNode, href: string, hint?: string) => (
     <Link key={label} href={href} className="block rounded-xl transition-opacity hover:opacity-80">
       <StatCard label={label} value={value === undefined ? '…' : value} hint={hint} icon={icon} />
@@ -70,8 +69,9 @@ export default function Overview() {
       {/* PDF P1: summary cards */}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {card('Open ops reviews', m?.open_reviews, <Activity />, '/ops/reviews')}
-        {card("Today's runs", o ? runsToday : undefined, <Truck />, '/ops/dispatch', 'deliveries + pickups')}
-        {card('Tasks due today', m?.tasks_due_today, <Package />, '/ops/dispatch')}
+        {card('Scheduled drops ahead', o ? o.upcoming_deliveries.length : undefined, <Truck />, '/ops/dispatch', 'future delivery visits')}
+        {card('Pickup backlog', o ? o.pickup_backlog.length : undefined, <Package />, '/ops/dispatch', 'ended slots, incomplete')}
+        {card('Tasks overdue', o ? o.overdue_tasks.length : undefined, <Package />, '/ops/dispatch')}
         {card('Reconciliation queue', m?.recon_queue, <Landmark />, '/finance/reconciliation')}
       </div>
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -83,25 +83,39 @@ export default function Overview() {
 
       {/* PDF P1: today's runs + needs attention */}
       {o ? (
-        <div className="mb-6 grid gap-4 lg:grid-cols-2">
+        <div className="mb-6 grid gap-4 lg:grid-cols-3">
           <Card>
             <CardHeader className="flex-row items-center justify-between p-4 pb-2">
-              <CardTitle className="text-sm">Today's deliveries &amp; pickups</CardTitle>
+              <CardTitle className="text-sm">Scheduled drops</CardTitle>
               <Link href="/ops/dispatch" className="text-xs text-primary underline-offset-2 hover:underline">Open runsheet</Link>
             </CardHeader>
             <CardContent className="p-4 pt-0">
-              {o.upcoming_deliveries.length + o.pickup_backlog.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No runs scheduled.</p>
+              {o.upcoming_deliveries.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No upcoming delivery visits.</p>
               ) : (
                 <ul className="divide-y divide-border">
-                  {o.upcoming_deliveries.slice(0, 5).map((v) => visitRow(v, 'drop'))}
-                  {o.pickup_backlog.slice(0, 5).map((v) => visitRow(v, 'pickup'))}
+                  {o.upcoming_deliveries.slice(0, 6).map((v) => visitRow(v, 'drop'))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="flex-row items-center justify-between p-4 pb-2">
+              <CardTitle className="text-sm">Pickup backlog</CardTitle>
+              <Link href="/ops/dispatch" className="text-xs text-primary underline-offset-2 hover:underline">Open runsheet</Link>
+            </CardHeader>
+            <CardContent className="p-4 pt-0">
+              {o.pickup_backlog.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No overdue pickups.</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {o.pickup_backlog.slice(0, 6).map((v) => visitRow(v, 'pickup'))}
                 </ul>
               )}
             </CardContent>
           </Card>
           <div className="grid gap-4">
-            <QueueCard title="Needs attention" href="/ops/reviews" empty={(reviews?.length ?? 0) === 0 && o.overdue_tasks.length === 0}>
+            <QueueCard title="Overdue tasks" href="/ops/dispatch" empty={o.overdue_tasks.length === 0}>
               <ul className="divide-y divide-border">
                 {o.overdue_tasks.slice(0, 4).map((t) => (
                   <li key={t.id} className="flex items-center justify-between gap-2 py-1 text-xs">
@@ -109,6 +123,10 @@ export default function Overview() {
                     <DateTimeText iso={t.visit_starts_at ?? t.created_at} />
                   </li>
                 ))}
+              </ul>
+            </QueueCard>
+            <QueueCard title="Needs attention" href="/ops/reviews" empty={(reviews?.length ?? 0) === 0}>
+              <ul className="divide-y divide-border">
                 {(reviews ?? []).slice(0, 4).map((r) => (
                   <li key={r.id} className="flex items-center justify-between gap-2 py-1 text-xs">
                     <span>{r.kind} · {r.reason}</span>

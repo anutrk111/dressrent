@@ -1,7 +1,7 @@
 'use client';
 import { listNotifications, listNotificationTemplates } from '@dressrent/api-client';
 import type { AdminNotification, NotificationTemplate } from '@dressrent/api-client';
-import { Badge, Column, DataTable, DateTimeText, IdChip, PageHeader, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger } from '@dressrent/ui';
+import { Badge, Card, CardContent, Column, DataTable, DateTimeText, IdChip, PageHeader, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
 
@@ -24,11 +24,8 @@ export default function Messaging() {
     { key: 'created', header: 'Queued', cell: (n) => <DateTimeText iso={n.created_at} /> },
     { key: 'sent', header: 'Sent', cell: (n) => <DateTimeText iso={n.sent_at} /> },
   ];
-  const tCols: Column<NotificationTemplate>[] = [
-    { key: 'key', header: 'Key', cell: (t) => <span className="font-mono text-xs font-medium">{t.key}</span> },
-    { key: 'channel', header: 'Channel', cell: (t) => <Badge variant={t.channel === 'WHATSAPP' ? 'success' : 'info'}>{t.channel}</Badge> },
-    { key: 'active', header: 'Status', cell: (t) => t.active ? <Badge variant="success">ACTIVE</Badge> : <Badge variant="outline">OFF</Badge> },
-  ];
+  // PDF P7: template cards — body/preview fields are NOT exposed by the
+  // API (key/channel/active only), so editing/preview is unavailable.
   return (
     <>
       <PageHeader title="Messaging" description="Outbound queue — payloads never surface in lists (PII). Delivery/retry handled by the worker." />
@@ -40,8 +37,25 @@ export default function Messaging() {
             empty={{ title: 'Queue empty', hint: 'Notifications enqueue from domain events via the outbox.' }} />
         </TabsContent>
         <TabsContent value="templates">
-          <DataTable columns={tCols} rows={templates} loading={templates === null && !error} rowKey={(t) => t.id}
-            empty={{ title: 'No templates' }} />
+          <p className="mb-3 text-xs text-muted-foreground">
+            Template bodies and previews are not exposed by the API — editing, approval and activation
+            are unavailable until authorized backend endpoints exist. List below is read-only.
+          </p>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {(templates ?? []).map((t) => (
+              <Card key={t.id}>
+                <CardContent className="p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="font-mono text-xs font-medium">{t.key}</span>
+                    <Badge variant={t.channel === 'WHATSAPP' ? 'success' : 'info'}>{t.channel}</Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Preview unavailable — template body not exposed by API.</p>
+                  <p className="mt-2">{t.active ? <Badge variant="success">ACTIVE</Badge> : <Badge variant="outline">OFF</Badge>}</p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+          {templates !== null && templates.length === 0 ? <p className="text-sm text-muted-foreground">No templates.</p> : null}
         </TabsContent>
       </TabsRoot>
     </>

@@ -1,9 +1,16 @@
 'use client';
 import { listAdminOrders } from '@dressrent/api-client';
 import type { AdminOrder } from '@dressrent/api-client';
-import { Column, DataTable, DateTimeText, IdChip, PageHeader, StatusBadge } from '@dressrent/ui';
+import { Card, CardContent, DateTimeText, IdChip, PageHeader, StatusBadge } from '@dressrent/ui';
 import { useEffect, useState } from 'react';
 import { BFF } from '../../../../lib/session';
+
+/** PDF P2 booking lanes — orders grouped by real state into columns. */
+const LANE_ORDER = ['PENDING', 'CONFIRMED', 'DISPATCHED', 'DELIVERED', 'RETURNED', 'CANCELLED'];
+const LANE_LABEL: Record<string, string> = {
+  PENDING: 'Awaiting confirmation', CONFIRMED: 'Confirmed', DISPATCHED: 'Out for delivery',
+  DELIVERED: 'With customer', RETURNED: 'Returned', CANCELLED: 'Cancelled',
+};
 
 export default function Orders() {
   const [rows, setRows] = useState<AdminOrder[] | null>(null);
@@ -11,18 +18,46 @@ export default function Orders() {
   useEffect(() => {
     void listAdminOrders(BFF, '').then((r) => setRows(r.orders)).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
   }, []);
-  const cols: Column<AdminOrder>[] = [
-    { key: 'ref', header: 'Order ref', cell: (r) => <span className="font-mono text-xs">{r.order_ref}</span> },
-    { key: 'id', header: 'Id', cell: (r) => <IdChip value={r.id} /> },
-    { key: 'user', header: 'Customer', cell: (r) => <IdChip value={r.user_id} /> },
-    { key: 'state', header: 'State', cell: (r) => <StatusBadge state={r.state} /> },
-    { key: 'created', header: 'Created', cell: (r) => <DateTimeText iso={r.created_at} /> },
-  ];
+  const lanes = new Map<string, AdminOrder[]>();
+  for (const o of rows ?? []) {
+    const k = o.state.toUpperCase();
+    lanes.set(k, [...(lanes.get(k) ?? []), o]);
+  }
+  const ordered = [...lanes.keys()].sort((a, b) => {
+    const ia = LANE_ORDER.indexOf(a), ib = LANE_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
   return (
     <>
-      <PageHeader title="Orders" description="All orders — open a row to inspect items and payment state." />
+      <PageHeader title="Bookings" description="Orders grouped into lanes by state — open a booking to inspect." />
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
-      <DataTable columns={cols} rows={rows} loading={rows === null && !error} rowKey={(r) => r.id} empty={{ title: 'No orders yet' }} />
+      {rows === null && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {rows !== null && rows.length === 0 ? (
+        <Card><CardContent className="p-6 text-sm text-muted-foreground">No bookings yet.</CardContent></Card>
+      ) : null}
+      <div className="flex gap-4 overflow-x-auto pb-4">
+        {ordered.map((state) => (
+          <div key={state} className="w-72 shrink-0">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {LANE_LABEL[state] ?? state} · {lanes.get(state)!.length}
+            </p>
+            <div className="grid gap-3">
+              {lanes.get(state)!.map((o) => (
+                <Card key={o.id}>
+                  <CardContent className="p-3">
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="font-mono text-xs font-medium">{o.order_ref}</span>
+                      <StatusBadge state={o.state} />
+                    </div>
+                    <p className="mb-1 text-xs text-muted-foreground">Customer <IdChip value={o.user_id} /></p>
+                    <DateTimeText iso={o.created_at} />
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
     </>
   );
 }

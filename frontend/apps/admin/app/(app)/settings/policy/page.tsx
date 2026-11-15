@@ -1,7 +1,7 @@
 'use client';
-import { listAgreementVersions, listPolicyVersions, listRenewals } from '@dressrent/api-client';
-import type { AgreementVersion, PolicyVersion, Renewal } from '@dressrent/api-client';
-import { Badge, Column, DataTable, DateTimeText, IdChip, PageHeader, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger } from '@dressrent/ui';
+import { getBookingPolicy, listAgreementVersions, listPolicyVersions, listRenewals, updateBookingPolicy } from '@dressrent/api-client';
+import type { AgreementVersion, BookingPolicy, PolicyVersion, Renewal } from '@dressrent/api-client';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Column, DataTable, DateTimeText, FormField, IdChip, Input, PageHeader, StatusBadge, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../../lib/session';
 
@@ -41,6 +41,7 @@ export default function PolicyAgreements() {
     <>
       <PageHeader title="Policy & agreements" description="Accepted terms are immutable — provisional policy rows need a confirmed decision." />
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
+      <BookingRulesCard />
       <TabsRoot defaultValue="agreements">
         <TabsList><TabsTrigger value="agreements">Agreement versions</TabsTrigger><TabsTrigger value="policies">Policy revisions</TabsTrigger><TabsTrigger value="renewals">Renewals</TabsTrigger></TabsList>
         <TabsContent value="agreements">
@@ -57,5 +58,55 @@ export default function PolicyAgreements() {
         </TabsContent>
       </TabsRoot>
     </>
+  );
+}
+
+/** PDF P6 booking & payment rules — bound to real /admin/booking-policy. */
+function BookingRulesCard() {
+  const [p, setP] = useState<BookingPolicy | null>(null);
+  const [form, setForm] = useState({ hold_secs: '', horizon_days: '', min_lead_minutes: '', max_rental_days: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    void getBookingPolicy(BFF, '').then((r) => {
+      setP(r.policy);
+      setForm({
+        hold_secs: String(r.policy.hold_secs), horizon_days: String(r.policy.horizon_days),
+        min_lead_minutes: String(r.policy.min_lead_minutes),
+        max_rental_days: r.policy.max_rental_days === null ? '' : String(r.policy.max_rental_days),
+      });
+    }).catch(() => setErr('booking policy unavailable'));
+  }, []);
+  return (
+    <Card className="mb-6 max-w-2xl">
+      <CardHeader><CardTitle className="text-sm">Booking rules</CardTitle></CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        {err ? <p className="text-xs text-destructive">{err}</p> : null}
+        {!p && !err ? <p className="text-xs text-muted-foreground">Loading…</p> : null}
+        {p ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="Hold window (secs)"><Input value={form.hold_secs} onChange={(e) => setForm({ ...form, hold_secs: e.target.value })} /></FormField>
+              <FormField label="Horizon (days)"><Input value={form.horizon_days} onChange={(e) => setForm({ ...form, horizon_days: e.target.value })} /></FormField>
+              <FormField label="Min lead (minutes)"><Input value={form.min_lead_minutes} onChange={(e) => setForm({ ...form, min_lead_minutes: e.target.value })} /></FormField>
+              <FormField label="Max rental (days, blank=none)"><Input value={form.max_rental_days} onChange={(e) => setForm({ ...form, max_rental_days: e.target.value })} /></FormField>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              revision {p.revision}{p.provisional ? ' · PROVISIONAL' : ''} — changes apply to new bookings only.
+            </p>
+            <div><Button size="sm" loading={busy} onClick={() => {
+              setBusy(true); setErr('');
+              void updateBookingPolicy(BFF, '', {
+                hold_secs: Number(form.hold_secs), horizon_days: Number(form.horizon_days),
+                min_lead_minutes: Number(form.min_lead_minutes),
+                ...(form.max_rental_days.trim() === '' ? {} : { max_rental_days: Number(form.max_rental_days) }),
+              }).then((r) => { setP(r.policy); toast.success('Booking policy updated'); })
+                .catch((e) => setErr(e instanceof Error ? e.message : 'FAILED'))
+                .finally(() => setBusy(false));
+            }}>Save changes</Button></div>
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
