@@ -55,6 +55,7 @@ export default function Messaging() {
               </Card>
             ))}
           </div>
+          {templates === null && !error ? <p className="text-sm text-muted-foreground">Loading templates…</p> : null}
           {templates !== null && templates.length === 0 ? <p className="text-sm text-muted-foreground">No templates.</p> : null}
         </TabsContent>
       </TabsRoot>

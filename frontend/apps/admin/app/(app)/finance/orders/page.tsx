@@ -29,7 +29,7 @@ export default function Orders() {
   });
   return (
     <>
-      <PageHeader title="Bookings" description="Orders grouped into lanes by state — open a booking to inspect." />
+      <PageHeader title="Bookings" description="Orders grouped into lanes by order state — fulfillment detail is not exposed by this API." />
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       {rows === null && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
       {rows !== null && rows.length === 0 ? (

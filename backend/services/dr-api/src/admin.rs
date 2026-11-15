@@ -26,12 +26,22 @@ fn map(e: AdminError, id: RequestId) -> Response {
     }
 }
 
+/// Distinguishes "field absent" (None) from "present + null" (Some(None))
+/// for Option<Option<T>> patch fields — plain serde maps null -> None.
+fn de_present_null<'de, D>(d: D) -> Result<Option<Option<i32>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<i32>::deserialize(d).map(Some)
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct PolicyRequest {
     pub hold_secs: Option<i32>,
     pub horizon_days: Option<i32>,
     pub min_lead_minutes: Option<i32>,
     /// Present + null clears the maximum; absent leaves it unchanged.
+    #[serde(default, deserialize_with = "de_present_null")]
     pub max_rental_days: Option<Option<i32>>,
     /// CONFIRMED decision_records id required to clear `provisional`.
     pub confirm_decision_id: Option<String>,
@@ -1515,5 +1525,23 @@ mod measurement_tests {
         // exactly 40 chars ok, 41 rejected — counted as chars not bytes
         assert!(validate_measurements(&json!({"é".repeat(40): 90}), id()).is_none());
         assert!(validate_measurements(&json!({"é".repeat(41): 90}), id()).is_some());
+    }
+}
+
+#[cfg(test)]
+mod policy_request_tests {
+    use super::*;
+
+    #[test]
+    fn max_rental_days_distinguishes_absent_null_value() {
+        // absent -> None (leave unchanged)
+        let r: PolicyRequest = serde_json::from_str("{}").unwrap();
+        assert!(r.max_rental_days.is_none());
+        // explicit null -> Some(None) (clear)
+        let r: PolicyRequest = serde_json::from_str(r#"{"max_rental_days":null}"#).unwrap();
+        assert_eq!(r.max_rental_days, Some(None));
+        // value -> Some(Some(v))
+        let r: PolicyRequest = serde_json::from_str(r#"{"max_rental_days":30}"#).unwrap();
+        assert_eq!(r.max_rental_days, Some(Some(30)));
     }
 }
