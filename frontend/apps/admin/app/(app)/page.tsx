@@ -69,16 +69,16 @@ export default function Overview() {
       {/* PDF P1: summary cards */}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {card('Open ops reviews', m?.open_reviews, <Activity />, '/ops/reviews')}
-        {card('Scheduled drops ahead', o ? o.upcoming_deliveries.length : undefined, <Truck />, '/ops/dispatch', 'future delivery visits')}
-        {card('Pickup backlog', o ? o.pickup_backlog.length : undefined, <Package />, '/ops/dispatch', 'ended slots, incomplete')}
-        {card('Tasks overdue', o ? o.overdue_tasks.length : undefined, <Package />, '/ops/dispatch')}
+        {card('Scheduled drops ahead', o ? o.upcoming_deliveries_total : undefined, <Truck />, '/ops/dispatch', 'future delivery visits')}
+        {card('Pickup backlog', o ? o.pickup_backlog_total : undefined, <Package />, '/ops/dispatch', 'ended slots, incomplete')}
+        {card('Tasks overdue', o ? o.overdue_tasks_total : undefined, <Package />, '/ops/dispatch')}
         {card('Reconciliation queue', m?.recon_queue, <Landmark />, '/finance/reconciliation')}
       </div>
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {card('Partner applications', m?.pending_partner_applications, <UserCheck />, '/compliance', 'awaiting compliance')}
         {card('Identity reviews', m?.pending_identity_submissions ?? o?.identity_pending, <UserCheck />, '/identity', 'awaiting review')}
         {card('Listing applications', m?.pending_listing_applications, <Wallet />, '/valuation', 'in valuation pipeline')}
-        {card('Booking hold window', policy ? `${policy.hold_secs}s` : undefined, <CalendarDays />, '/settings/policy', policy ? `horizon ${policy.horizon_days}d` : undefined)}
+        {canPolicy ? card('Booking hold window', policy ? `${policy.hold_secs}s` : undefined, <CalendarDays />, '/settings/policy', policy ? `horizon ${policy.horizon_days}d` : undefined) : null}
       </div>
 
       {/* PDF P1: today's runs + needs attention */}

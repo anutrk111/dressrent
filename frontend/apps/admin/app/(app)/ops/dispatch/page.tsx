@@ -101,17 +101,23 @@ export default function Dispatch() {
 /** PDF P4 rider board — staff tasks grouped by assignee into columns.
  *  Exported separately so the page can render it as an extra tab. */
 export function RiderBoard({ tasks, staff }: { tasks: StaffTask[] | null; staff: StaffUser[] }) {
-  const name = (id: string | null) => staff.find((s) => s.id === id)?.display_name ?? staff.find((s) => s.id === id)?.mobile ?? 'Unassigned';
+  if (tasks === null) return <p className="text-sm text-muted-foreground">Loading rider board…</p>;
+  // Group by staff ID (not display name) so two staff sharing a name stay separate.
+  const name = (id: string | null) => {
+    if (!id) return 'Unassigned';
+    const u = staff.find((s) => s.id === id);
+    return u?.display_name ?? u?.mobile ?? 'Unknown staff';
+  };
   const groups = new Map<string, StaffTask[]>();
-  for (const t of tasks ?? []) {
-    const k = name(t.assigned_to);
+  for (const t of tasks) {
+    const k = t.assigned_to ?? 'unassigned';
     groups.set(k, [...(groups.get(k) ?? []), t]);
   }
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
       {[...groups.entries()].map(([who, list]) => (
         <div key={who} className="w-72 shrink-0">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{who} · {list.length}</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{name(who === 'unassigned' ? null : who)} · {list.length}</p>
           <div className="grid gap-2">
             {list.map((t) => (
               <Card key={t.id}><CardContent className="p-3">

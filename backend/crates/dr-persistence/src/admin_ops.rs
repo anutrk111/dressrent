@@ -452,12 +452,18 @@ pub struct OverviewRenewal {
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct OpsOverview {
     pub generated_at: chrono::DateTime<chrono::Utc>,
-    /// DELIVERY visits scheduled in the future.
+    /// DELIVERY visits scheduled in the future (preview capped at 50).
     pub upcoming_deliveries: Vec<OverviewVisit>,
-    /// PICKUP visits whose slot already ended without completion.
+    /// Exact total of upcoming delivery visits (unaffected by preview cap).
+    pub upcoming_deliveries_total: i64,
+    /// PICKUP visits whose slot already ended without completion (preview capped at 50).
     pub pickup_backlog: Vec<OverviewVisit>,
-    /// Open/in-progress staff tasks past their visit slot or older than 24h.
+    /// Exact total of overdue pickup visits (unaffected by preview cap).
+    pub pickup_backlog_total: i64,
+    /// Open/in-progress staff tasks past their visit slot or older than 24h (preview capped at 100).
     pub overdue_tasks: Vec<OverviewTask>,
+    /// Exact total of overdue tasks (unaffected by preview cap).
+    pub overdue_tasks_total: i64,
     /// Cleaning jobs still open.
     pub cleaning_open: Vec<OverviewCleaning>,
     pub identity_pending: i64,
@@ -467,18 +473,19 @@ pub struct OpsOverview {
     pub pending_renewals: Vec<OverviewRenewal>,
 }
 
-const OVERVIEW_VISIT_SELECT: &str = "SELECT v.id,v.kind,v.state,lower(si.slot_range) AS starts_at,upper(si.slot_range) AS ends_at,c.name AS city_name,v.item_refcount FROM visits v JOIN slot_instances si ON si.id=v.slot_id LEFT JOIN cities c ON c.id=si.city_id";
+const OVERVIEW_VISIT_TAIL: &str =
+    "FROM visits v JOIN slot_instances si ON si.id=v.slot_id LEFT JOIN cities c ON c.id=si.city_id";
 
 pub async fn ops_overview(pool: &PgPool) -> Result<OpsOverview, AdminError> {
     let generated_at: chrono::DateTime<chrono::Utc> =
         sqlx::query_scalar("SELECT now()").fetch_one(pool).await?;
     let deliveries = sqlx::query(&format!(
-        "{OVERVIEW_VISIT_SELECT} WHERE v.kind='DELIVERY' AND v.state='SCHEDULED' AND lower(si.slot_range) > now() ORDER BY starts_at LIMIT 50"
+        "SELECT v.id,v.kind,v.state,lower(si.slot_range) AS starts_at,upper(si.slot_range) AS ends_at,c.name AS city_name,v.item_refcount,count(*) OVER() AS total_count {OVERVIEW_VISIT_TAIL} WHERE v.kind='DELIVERY' AND v.state='SCHEDULED' AND lower(si.slot_range) > now() ORDER BY starts_at LIMIT 50"
     ))
     .fetch_all(pool)
     .await?;
     let pickups = sqlx::query(&format!(
-        "{OVERVIEW_VISIT_SELECT} WHERE v.kind='PICKUP' AND v.state='SCHEDULED' AND lower(si.slot_range) <= now() ORDER BY starts_at LIMIT 50"
+        "SELECT v.id,v.kind,v.state,lower(si.slot_range) AS starts_at,upper(si.slot_range) AS ends_at,c.name AS city_name,v.item_refcount,count(*) OVER() AS total_count {OVERVIEW_VISIT_TAIL} WHERE v.kind='PICKUP' AND v.state='SCHEDULED' AND lower(si.slot_range) <= now() ORDER BY starts_at LIMIT 50"
     ))
     .fetch_all(pool)
     .await?;
@@ -496,7 +503,7 @@ pub async fn ops_overview(pool: &PgPool) -> Result<OpsOverview, AdminError> {
             .collect()
     };
     let overdue = sqlx::query(
-        "SELECT t.id,t.kind,t.state,t.assigned_to,t.created_at,lower(si.slot_range) AS visit_starts_at FROM staff_tasks t LEFT JOIN visits v ON v.id=t.visit_id LEFT JOIN slot_instances si ON si.id=v.slot_id WHERE t.state IN ('OPEN','IN_PROGRESS') AND ((si.id IS NOT NULL AND upper(si.slot_range) < now()) OR (t.visit_id IS NULL AND t.created_at < now() - interval '24 hours')) ORDER BY visit_starts_at NULLS LAST, t.created_at LIMIT 100",
+        "SELECT t.id,t.kind,t.state,t.assigned_to,t.created_at,lower(si.slot_range) AS visit_starts_at,count(*) OVER() AS total_count FROM staff_tasks t LEFT JOIN visits v ON v.id=t.visit_id LEFT JOIN slot_instances si ON si.id=v.slot_id WHERE t.state IN ('OPEN','IN_PROGRESS') AND ((si.id IS NOT NULL AND upper(si.slot_range) < now()) OR (t.visit_id IS NULL AND t.created_at < now() - interval '24 hours')) ORDER BY visit_starts_at NULLS LAST, t.created_at LIMIT 100",
     )
     .fetch_all(pool)
     .await?;
@@ -559,11 +566,20 @@ pub async fn ops_overview(pool: &PgPool) -> Result<OpsOverview, AdminError> {
             decided_at: r.get("decided_at"),
         })
         .collect();
+    let deliveries_total: i64 = deliveries
+        .first()
+        .map(|r| r.get("total_count"))
+        .unwrap_or(0);
+    let pickups_total: i64 = pickups.first().map(|r| r.get("total_count")).unwrap_or(0);
+    let overdue_tasks_total: i64 = overdue.first().map(|r| r.get("total_count")).unwrap_or(0);
     Ok(OpsOverview {
         generated_at,
         upcoming_deliveries: map_visit(&deliveries),
+        upcoming_deliveries_total: deliveries_total,
         pickup_backlog: map_visit(&pickups),
+        pickup_backlog_total: pickups_total,
         overdue_tasks,
+        overdue_tasks_total,
         cleaning_open,
         identity_pending: identity.get("pending"),
         identity_oldest_pending_at: identity.get("oldest"),

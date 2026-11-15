@@ -203,8 +203,11 @@ export type OpsOverviewRenewal = components['schemas']['OverviewRenewal'];
 export interface OpsOverview {
   generated_at: string;
   upcoming_deliveries: OpsOverviewVisit[];
+  upcoming_deliveries_total: number;
   pickup_backlog: OpsOverviewVisit[];
+  pickup_backlog_total: number;
   overdue_tasks: OpsOverviewTask[];
+  overdue_tasks_total: number;
   cleaning_open: OpsOverviewCleaning[];
   identity_pending: number;
   identity_oldest_pending_at: string | null;

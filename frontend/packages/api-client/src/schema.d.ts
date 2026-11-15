@@ -2560,13 +2560,28 @@ export interface components {
             identity_oldest_pending_at?: string | null;
             /** Format: int64 */
             identity_pending: number;
-            /** @description Open/in-progress staff tasks past their visit slot or older than 24h. */
+            /** @description Open/in-progress staff tasks past their visit slot or older than 24h (preview capped at 100). */
             overdue_tasks: components["schemas"]["OverviewTask"][];
+            /**
+             * Format: int64
+             * @description Exact total of overdue tasks (unaffected by preview cap).
+             */
+            overdue_tasks_total: number;
             pending_renewals: components["schemas"]["OverviewRenewal"][];
-            /** @description PICKUP visits whose slot already ended without completion. */
+            /** @description PICKUP visits whose slot already ended without completion (preview capped at 50). */
             pickup_backlog: components["schemas"]["OverviewVisit"][];
-            /** @description DELIVERY visits scheduled in the future. */
+            /**
+             * Format: int64
+             * @description Exact total of overdue pickup visits (unaffected by preview cap).
+             */
+            pickup_backlog_total: number;
+            /** @description DELIVERY visits scheduled in the future (preview capped at 50). */
             upcoming_deliveries: components["schemas"]["OverviewVisit"][];
+            /**
+             * Format: int64
+             * @description Exact total of upcoming delivery visits (unaffected by preview cap).
+             */
+            upcoming_deliveries_total: number;
         };
         OpsOverviewResponse: {
             overview: components["schemas"]["OpsOverview"];
