@@ -2619,16 +2619,54 @@ pub async fn worker_scope_paused(pool: &PgPool, scope: &str) -> Result<bool, Adm
 
 /// Dead-letter retry: only DEAD rows with expired lease; concurrent/duplicate
 /// retries fail the WHERE clause (0 rows). Returns true if retried.
-pub async fn retry_dead_letter(pool: &PgPool, id: Uuid, actor: Uuid) -> Result<bool, AdminError> {
+/// Event kinds whose handlers may have external side effects — retrying
+/// these needs per-kind idempotency review (megaplan P3 hardening).
+const DLQ_RETRY_BLOCKED_PREFIXES: &[&str] = &[
+    "payment.",
+    "notification.",
+    "payout.",
+    "refund.",
+    "settlement.",
+];
+
+/// Dead-letter retry outcome: Ok(true) retried, Ok(false) not eligible,
+/// Err(()) blocked kind requiring manual resolution.
+pub async fn retry_dead_letter(
+    pool: &PgPool,
+    id: Uuid,
+    actor: Uuid,
+) -> Result<Result<bool, ()>, AdminError> {
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT event_type FROM outbox_events WHERE id=$1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    let Some(kind) = kind else {
+        return Ok(Ok(false));
+    };
+    if DLQ_RETRY_BLOCKED_PREFIXES
+        .iter()
+        .any(|p| kind.starts_with(p))
+    {
+        return Ok(Err(()));
+    }
     let n = sqlx::query(
-        "UPDATE outbox_events SET state='PENDING',attempts=0,next_attempt_at=now(),lease_until=NULL,lease_token=NULL \
+        "UPDATE outbox_events SET state='PENDING',attempts=0,next_attempt_at=now(),lease_until=NULL,lease_token=NULL,last_error=NULL \
          WHERE id=$1 AND state='DEAD' AND (lease_until IS NULL OR lease_until < now())",
-    ).bind(id).execute(pool).await?.rows_affected();
+    )
+    .bind(id)
+    .execute(pool)
+    .await?
+    .rows_affected();
     if n > 0 {
         sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'worker.dlq_retry',$2,$3)")
-            .bind(actor).bind(id).bind(serde_json::json!({"retried":true})).execute(pool).await?;
+            .bind(actor)
+            .bind(id)
+            .bind(serde_json::json!({"retried":true}))
+            .execute(pool)
+            .await?;
     }
-    Ok(n > 0)
+    Ok(Ok(n > 0))
 }
 
 // ---- Landing CMS (megaplan P4) ----

@@ -714,8 +714,9 @@ pub async fn workers_dlq_retry(
         return err("REASON_REQUIRED", StatusCode::UNPROCESSABLE_ENTITY, id);
     }
     match admin_ops::retry_dead_letter(&state.pool, item_id, user.0).await {
-        Ok(true) => Json(serde_json::json!({"retried":true,"request_id":id.0})).into_response(),
-        Ok(false) => err("NOT_DEAD_OR_LEASED", StatusCode::CONFLICT, id),
+        Ok(Ok(true)) => Json(serde_json::json!({"retried":true,"request_id":id.0})).into_response(),
+        Ok(Ok(false)) => err("NOT_DEAD_OR_LEASED", StatusCode::CONFLICT, id),
+        Ok(Err(())) => err("MANUAL_RESOLUTION_REQUIRED", StatusCode::CONFLICT, id),
         Err(e) => map(e, id),
     }
 }
