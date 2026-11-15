@@ -133,7 +133,7 @@ async fn load_whatsapp(
         .map_err(|_| "secret decrypt failed".to_string())?;
     let (Some(token), Some(pnid), Some(tpl), Some(lang)) = (
         secrets.get("access_token"),
-        c.settings.get("phone_number_id"),
+        secrets.get("phone_number_id"),
         c.settings.get("template_name"),
         c.settings.get("template_language"),
     ) else {
