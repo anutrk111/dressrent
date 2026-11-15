@@ -207,20 +207,24 @@ impl RazorpayClient {
     }
 }
 
+/// Async resolver: business_ref -> provider payment id.
+#[allow(clippy::type_complexity)]
+pub type PaymentResolver = std::sync::Arc<
+    dyn Fn(
+            String,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, ()>> + Send>>
+        + Send
+        + Sync,
+>;
+
 /// PaymentGateway impl backed by RazorpayClient. `payment_ref` resolution:
 /// the trait's `key` is our business_ref; the provider payment id is looked
 /// up by the caller-supplied resolver (DB-backed in production wiring).
 pub struct RazorpayGateway {
     pub client: RazorpayClient,
     /// Resolves business_ref -> provider payment id ("pay_...").
-    pub resolve_payment: std::sync::Arc<
-        dyn Fn(
-                String,
-            )
-                -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, ()>> + Send>>
-            + Send
-            + Sync,
-    >,
+    pub resolve_payment: PaymentResolver,
 }
 
 #[async_trait::async_trait]

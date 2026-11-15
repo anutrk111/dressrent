@@ -116,3 +116,41 @@ async fn razorpay_webhook_signature_gate(pool: PgPool) {
         StatusCode::OK
     );
 }
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn payment_verify_callback_scoped(pool: PgPool) {
+    let app = app(&pool);
+    let tok = admin_token(
+        &pool,
+        &app,
+        &format!(
+            "+9196{:08}",
+            (Uuid::new_v4().as_u128() % 100_000_000) as u64
+        ),
+    )
+    .await;
+    // Random session (no payment row) -> verified=false, not_applicable.
+    // Uses admin token; owner check yields no row -> safe default.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/v1/checkout-sessions/{}/payment-verify",
+                    Uuid::new_v4()
+                ))
+                .header("authorization", format!("Bearer {tok}"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"payment_id":"pay_x","signature":"aa"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(v["verified"], false);
+}
