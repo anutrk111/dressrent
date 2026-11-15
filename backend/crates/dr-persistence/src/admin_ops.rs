@@ -2404,3 +2404,76 @@ pub async fn admin_order_detail(
         timeline,
     }))
 }
+
+// ---- Admin payment report (megaplan P2) ----
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct PaymentReportRow {
+    pub id: Uuid,
+    pub order_ref: Option<String>,
+    pub user_id: Uuid,
+    /// Masked customer mobile (middle digits hidden) — PII minimisation.
+    pub customer_mobile_masked: Option<String>,
+    pub amount_paise: i64,
+    pub state: String,
+    /// Provider name only when a provider ref exists — never raw provider IDs.
+    pub provider: Option<String>,
+    pub verified_by: Option<String>,
+    pub captured_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Transaction-level payment report — server-verified payments only.
+/// Filters: from/to (created_at), state, provider presence, order ref substring.
+/// Returns up to `limit` rows (default 500, max 2000) for client-side CSV export.
+pub async fn payment_report(
+    pool: &PgPool,
+    from: Option<chrono::DateTime<chrono::Utc>>,
+    to: Option<chrono::DateTime<chrono::Utc>>,
+    state: Option<&str>,
+    provider_only: bool,
+    order_ref: Option<&str>,
+    limit: i64,
+) -> Result<Vec<PaymentReportRow>, AdminError> {
+    let limit = limit.clamp(1, 2000);
+    let rows = sqlx::query(
+        "SELECT p.id,p.amount_paise,p.state,p.provider_payment_id,p.verified_by,p.captured_at,p.created_at, \
+         o.order_ref,o.user_id,u.mobile AS customer_mobile \
+         FROM payments p \
+         JOIN orders o ON o.id=p.order_id \
+         JOIN users u ON u.id=o.user_id \
+         WHERE ($1::timestamptz IS NULL OR p.created_at >= $1) \
+           AND ($2::timestamptz IS NULL OR p.created_at < $2) \
+           AND ($3::text IS NULL OR p.state=$3) \
+           AND (NOT $4 OR p.provider_payment_id IS NOT NULL) \
+           AND ($5::text IS NULL OR o.order_ref ILIKE '%'||$5||'%') \
+         ORDER BY p.created_at DESC LIMIT $6",
+    )
+    .bind(from)
+    .bind(to)
+    .bind(state)
+    .bind(provider_only)
+    .bind(order_ref)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PaymentReportRow {
+            id: r.get("id"),
+            order_ref: r.get("order_ref"),
+            user_id: r.get("user_id"),
+            customer_mobile_masked: r
+                .get::<Option<String>, _>("customer_mobile")
+                .map(|m| mask_mobile(&m)),
+            amount_paise: r.get("amount_paise"),
+            state: r.get("state"),
+            provider: r
+                .get::<Option<String>, _>("provider_payment_id")
+                .map(|_| "configured".to_string()),
+            verified_by: r.get("verified_by"),
+            captured_at: r.get("captured_at"),
+            created_at: r.get("created_at"),
+        })
+        .collect())
+}

@@ -196,3 +196,61 @@ async fn admin_order_detail_assembles_and_masks(pool: PgPool) {
             .is_none()
     );
 }
+
+/// payment_report: filters + masked mobile + provider-name-only.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn payment_report_filters_and_masks(pool: PgPool) {
+    use sqlx::Row;
+    let user: Uuid =
+        sqlx::query("INSERT INTO users (mobile) VALUES ('+919898765432') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("id");
+    let quote: Uuid = sqlx::query("INSERT INTO quotes (user_id,items,total_rent_paise,total_deposit_paise,expires_at) VALUES ($1,'[]'::jsonb,0,0,now()+interval '1 hour') RETURNING id")
+        .bind(user).fetch_one(&pool).await.unwrap().get("id");
+    let agr: Uuid =
+        sqlx::query_scalar("SELECT id FROM agreement_versions WHERE kind='CUSTOMER' LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let sess: Uuid = sqlx::query("INSERT INTO checkout_sessions (user_id,quote_id,agreement_version_id,hold_expires_at) VALUES ($1,$2,$3,now()+interval '1 hour') RETURNING id")
+        .bind(user).bind(quote).bind(agr).fetch_one(&pool).await.unwrap().get("id");
+    let order: Uuid = sqlx::query("INSERT INTO orders (order_ref,user_id,checkout_session_id) VALUES ('PAY-1',$1,$2) RETURNING id")
+        .bind(user).bind(sess).fetch_one(&pool).await.unwrap().get("id");
+    sqlx::query("INSERT INTO payments (checkout_session_id,order_id,amount_paise,state,provider_payment_id) VALUES ($1,$2,10000,'CAPTURED','pay_xxx')")
+        .bind(sess).bind(order).execute(&pool).await.unwrap();
+    let all = dr_persistence::admin_ops::payment_report(&pool, None, None, None, false, None, 500)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].order_ref.as_deref(), Some("PAY-1"));
+    assert!(all[0].customer_mobile_masked.is_some());
+    assert_eq!(all[0].provider.as_deref(), Some("configured"));
+    // state filter excludes
+    let failed = dr_persistence::admin_ops::payment_report(
+        &pool,
+        None,
+        None,
+        Some("FAILED"),
+        false,
+        None,
+        500,
+    )
+    .await
+    .unwrap();
+    assert!(failed.is_empty());
+    // order ref filter
+    let hit = dr_persistence::admin_ops::payment_report(
+        &pool,
+        None,
+        None,
+        None,
+        false,
+        Some("PAY-"),
+        500,
+    )
+    .await
+    .unwrap();
+    assert_eq!(hit.len(), 1);
+}
