@@ -373,6 +373,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/orders", get(admin::orders_list))
         .route("/api/v1/admin/orders/{id}", get(admin::order_detail))
         .route("/api/v1/admin/payment-report", get(admin::payment_report))
+        .route("/api/v1/admin/workers/health", get(admin::workers_health))
+        .route("/api/v1/admin/workers/queue", get(admin::workers_queue))
+        .route("/api/v1/admin/workers/pause", post(admin::workers_pause))
+        .route("/api/v1/admin/workers/resume", post(admin::workers_resume))
+        .route(
+            "/api/v1/admin/workers/dead-letters/{id}/retry",
+            post(admin::workers_dlq_retry),
+        )
         .route(
             "/api/v1/admin/partner-applications",
             get(admin::partner_applications_list),

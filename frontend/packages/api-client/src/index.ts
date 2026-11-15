@@ -250,6 +250,14 @@ export const getPaymentReport = (b: string, t: string, f?: { from?: string; to?:
   const qs = q.toString();
   return req<{ payments: PaymentReportRow[]; request_id: string }>(b, 'GET', `/api/v1/admin/payment-report${qs ? `?${qs}` : ''}`, t);
 };
+export interface WorkerHeartbeatRow { worker_id: string; loop_kind: string; last_tick_at: string }
+export interface WorkerHealth { heartbeats: WorkerHeartbeatRow[]; outbox_pending: number; outbox_processing: number; outbox_dead: number; scheduled_pending: number; oldest_pending_at: string | null; controls: [string, boolean][] }
+export interface WorkerQueueRow { id: string; kind: string; state: string; attempts: number; age_seconds: number; last_error: string | null }
+export const getWorkerHealth = (b: string, t: string) => req<{ health: WorkerHealth; request_id: string }>(b, 'GET', '/api/v1/admin/workers/health', t);
+export const getWorkerQueue = (b: string, t: string, state?: string) => req<{ items: WorkerQueueRow[]; request_id: string }>(b, 'GET', `/api/v1/admin/workers/queue${state ? `?state=${state}` : ''}`, t);
+export const workerPause = (b: string, t: string, scope: string, reason: string) => req(b, 'POST', '/api/v1/admin/workers/pause', t, { scope, reason });
+export const workerResume = (b: string, t: string, scope: string) => req(b, 'POST', '/api/v1/admin/workers/resume', t, { scope, reason: '' });
+export const workerDlqRetry = (b: string, t: string, id: string, reason: string) => req(b, 'POST', `/api/v1/admin/workers/dead-letters/${id}/retry`, t, { reason });
 export const getAdminOrder = (b: string, t: string, id: string) => req<{ order: AdminOrderDetail | null; request_id: string }>(b, 'GET', `/api/v1/admin/orders/${id}`, t);
 
 export interface PartnerApplication { id: string; applicant_user_id: string; kind: string; boutique_name: string | null; state: string; revision: number; decision_reason: string | null; created_at: string; decided_at: string | null }

@@ -192,6 +192,26 @@ pub async fn run_outbox_once(
     }
     Ok(Some((event.kind, ok)))
 }
+/// Worker heartbeat upsert (megaplan P3).
+pub async fn worker_heartbeat(
+    pool: &PgPool,
+    worker_id: &str,
+    loop_kind: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO worker_heartbeats (worker_id,loop_kind,last_tick_at) VALUES ($1,$2,now()) ON CONFLICT (worker_id,loop_kind) DO UPDATE SET last_tick_at=now()")
+        .bind(worker_id).bind(loop_kind).execute(pool).await?;
+    Ok(())
+}
+
+/// Pause check for the worker loop — public wrapper over admin_ops.
+pub async fn worker_scope_paused_pub(pool: &PgPool, scope: &str) -> Result<bool, sqlx::Error> {
+    let p: Option<bool> = sqlx::query_scalar("SELECT paused FROM worker_controls WHERE scope=$1")
+        .bind(scope)
+        .fetch_optional(pool)
+        .await?;
+    Ok(p.unwrap_or(false))
+}
+
 pub async fn dispatch_scheduled(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     let rows=sqlx::query("SELECT id,kind,payload FROM scheduled_commands WHERE state='PENDING' AND due_at<=now() ORDER BY due_at FOR UPDATE SKIP LOCKED LIMIT 20")

@@ -2477,3 +2477,156 @@ pub async fn payment_report(
         })
         .collect())
 }
+
+// ---- Worker control plane (megaplan P3) ----
+
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct WorkerHeartbeatRow {
+    pub worker_id: String,
+    pub loop_kind: String,
+    pub last_tick_at: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct WorkerHealth {
+    pub heartbeats: Vec<WorkerHeartbeatRow>,
+    pub outbox_pending: i64,
+    pub outbox_processing: i64,
+    pub outbox_dead: i64,
+    pub scheduled_pending: i64,
+    pub oldest_pending_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub controls: Vec<(String, bool)>,
+}
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct WorkerQueueRow {
+    pub id: Uuid,
+    pub kind: String,
+    pub state: String,
+    pub attempts: i32,
+    pub age_seconds: i64,
+    pub last_error: Option<String>,
+}
+
+pub async fn worker_health(pool: &PgPool) -> Result<WorkerHealth, AdminError> {
+    let heartbeats = sqlx::query_as::<_, (String, String, chrono::DateTime<chrono::Utc>)>(
+        "SELECT worker_id,loop_kind,last_tick_at FROM worker_heartbeats ORDER BY last_tick_at DESC",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|(worker_id, loop_kind, last_tick_at)| WorkerHeartbeatRow {
+        worker_id,
+        loop_kind,
+        last_tick_at,
+    })
+    .collect();
+    let counts = sqlx::query(
+        "SELECT state,count(*) AS n FROM outbox_events WHERE state IN ('PENDING','PROCESSING','DEAD') GROUP BY state",
+    ).fetch_all(pool).await?;
+    let mut pending = 0i64;
+    let mut processing = 0i64;
+    let mut dead = 0i64;
+    for r in &counts {
+        match r.get::<String, _>("state").as_str() {
+            "PENDING" => pending = r.get("n"),
+            "PROCESSING" => processing = r.get("n"),
+            "DEAD" => dead = r.get("n"),
+            _ => {}
+        }
+    }
+    let oldest: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT min(created_at) FROM outbox_events WHERE state='PENDING'")
+            .fetch_one(pool)
+            .await?;
+    let sched_pending: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM scheduled_commands WHERE state='PENDING'")
+            .fetch_one(pool)
+            .await?;
+    let controls = sqlx::query_as::<_, (String, bool)>(
+        "SELECT scope,paused FROM worker_controls ORDER BY scope",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(WorkerHealth {
+        heartbeats,
+        outbox_pending: pending,
+        outbox_processing: processing,
+        outbox_dead: dead,
+        scheduled_pending: sched_pending,
+        oldest_pending_at: oldest,
+        controls,
+    })
+}
+
+pub async fn worker_queue(
+    pool: &PgPool,
+    state: Option<&str>,
+    limit: i64,
+) -> Result<Vec<WorkerQueueRow>, AdminError> {
+    let rows = sqlx::query(
+        "SELECT id,event_type AS kind,state,attempts,created_at,last_error FROM outbox_events \
+         WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT $2",
+    )
+    .bind(state)
+    .bind(limit.clamp(1, 500))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let created: chrono::DateTime<chrono::Utc> = r.get("created_at");
+            WorkerQueueRow {
+                id: r.get("id"),
+                kind: r.get("kind"),
+                state: r.get("state"),
+                attempts: r.get("attempts"),
+                age_seconds: (chrono::Utc::now() - created).num_seconds().max(0),
+                last_error: r.get("last_error"),
+            }
+        })
+        .collect())
+}
+
+/// Pause/resume a worker scope. Returns false if scope unknown.
+/// Same-row lock semantics: caller commits before reporting success.
+pub async fn set_worker_control(
+    pool: &PgPool,
+    scope: &str,
+    paused: bool,
+    reason: Option<&str>,
+    actor: Uuid,
+) -> Result<bool, AdminError> {
+    let n = sqlx::query(
+        "UPDATE worker_controls SET paused=$2,reason=$3,actor=$4,updated_at=now() WHERE scope=$1",
+    )
+    .bind(scope)
+    .bind(paused)
+    .bind(reason)
+    .bind(actor)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n > 0)
+}
+
+/// Atomic pause-aware claim helper state check — used by worker loop.
+pub async fn worker_scope_paused(pool: &PgPool, scope: &str) -> Result<bool, AdminError> {
+    let p: Option<bool> = sqlx::query_scalar("SELECT paused FROM worker_controls WHERE scope=$1")
+        .bind(scope)
+        .fetch_optional(pool)
+        .await?;
+    Ok(p.unwrap_or(false))
+}
+
+/// Dead-letter retry: only DEAD rows with expired lease; concurrent/duplicate
+/// retries fail the WHERE clause (0 rows). Returns true if retried.
+pub async fn retry_dead_letter(pool: &PgPool, id: Uuid, actor: Uuid) -> Result<bool, AdminError> {
+    let n = sqlx::query(
+        "UPDATE outbox_events SET state='PENDING',attempts=0,next_attempt_at=now(),lease_until=NULL,lease_token=NULL \
+         WHERE id=$1 AND state='DEAD' AND (lease_until IS NULL OR lease_until < now())",
+    ).bind(id).execute(pool).await?.rows_affected();
+    if n > 0 {
+        sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'worker.dlq_retry',$2,$3)")
+            .bind(actor).bind(id).bind(serde_json::json!({"retried":true})).execute(pool).await?;
+    }
+    Ok(n > 0)
+}
