@@ -98,42 +98,68 @@ pub async fn get_asset(pool: &PgPool, id: Uuid) -> Result<MediaAsset, MediaError
     })
 }
 
-/// Atomically claim the upload slot. Returns true if this caller won.
-/// Reclaims stale UPLOADING claims older than 10 minutes (crash recovery).
-pub async fn claim_upload(pool: &PgPool, id: Uuid) -> Result<bool, MediaError> {
-    let changed = sqlx::query(
-        "UPDATE media_assets SET state='UPLOADING',upload_claimed_at=now()          WHERE id=$1 AND (state='PENDING_UPLOAD' OR (state='UPLOADING' AND upload_claimed_at < now() - interval '10 minutes'))",
-    )
-    .bind(id)
-    .execute(pool)
-    .await?
-    .rows_affected();
-    Ok(changed == 1)
+/// Outcome of a won upload claim: fencing token + the immutable per-attempt
+/// storage key the claimant must write to and commit.
+pub struct UploadClaim {
+    pub token: Uuid,
+    pub attempt_key: String,
 }
 
-/// Release a claim after a failed storage write — back to PENDING_UPLOAD.
-pub async fn release_upload_claim(pool: &PgPool, id: Uuid) -> Result<(), MediaError> {
-    sqlx::query(
-        "UPDATE media_assets SET state='PENDING_UPLOAD',upload_claimed_at=NULL WHERE id=$1 AND state='UPLOADING'",
+/// Atomically claim the upload slot. Returns the fencing token and attempt
+/// key on success; None if another claimant holds it.
+/// Reclaims stale UPLOADING claims older than 10 minutes (crash recovery).
+/// The attempt key is unique per claim, so a superseded claimant can never
+/// overwrite bytes referenced by the asset.
+pub async fn claim_upload(pool: &PgPool, id: Uuid) -> Result<Option<UploadClaim>, MediaError> {
+    let token = Uuid::new_v4();
+    let row = sqlx::query(
+        "UPDATE media_assets SET state='UPLOADING',upload_claimed_at=now(),upload_claim_token=$2          WHERE id=$1 AND (state='PENDING_UPLOAD' OR (state='UPLOADING' AND upload_claimed_at < now() - interval '10 minutes'))          RETURNING storage_key",
     )
     .bind(id)
+    .bind(token)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| {
+        let base: String = r.get("storage_key");
+        UploadClaim {
+            token,
+            attempt_key: format!("{base}/{token}"),
+        }
+    }))
+}
+
+/// Release a claim after a failed storage write — token-guarded so a stale
+/// claimant cannot release a newer claim.
+pub async fn release_upload_claim(pool: &PgPool, id: Uuid, token: Uuid) -> Result<(), MediaError> {
+    sqlx::query(
+        "UPDATE media_assets SET state='PENDING_UPLOAD',upload_claimed_at=NULL,upload_claim_token=NULL          WHERE id=$1 AND state='UPLOADING' AND upload_claim_token=$2",
+    )
+    .bind(id)
+    .bind(token)
     .execute(pool)
     .await?;
     Ok(())
 }
 
+/// Commit an upload: only the current claim token may transition
+/// UPLOADING -> UPLOADED, and the asset's storage_key is atomically
+/// repointed to this attempt's immutable key.
 pub async fn mark_uploaded(
     pool: &PgPool,
     id: Uuid,
+    token: Uuid,
+    attempt_key: &str,
     detected_mime: &str,
     size: i64,
 ) -> Result<(), MediaError> {
     let changed = sqlx::query(
-        "UPDATE media_assets SET state='UPLOADED',detected_mime=$2,size_bytes=$3,upload_claimed_at=NULL WHERE id=$1 AND state='UPLOADING'",
+        "UPDATE media_assets SET state='UPLOADED',detected_mime=$3,size_bytes=$4,storage_key=$5,          upload_claimed_at=NULL,upload_claim_token=NULL          WHERE id=$1 AND state='UPLOADING' AND upload_claim_token=$2",
     )
     .bind(id)
+    .bind(token)
     .bind(detected_mime)
     .bind(size)
+    .bind(attempt_key)
     .execute(pool)
     .await?
     .rows_affected();

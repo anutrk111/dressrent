@@ -2603,17 +2603,31 @@ pub async fn set_worker_control(
     reason: Option<&str>,
     actor: Uuid,
 ) -> Result<bool, AdminError> {
+    // Control update + audit event commit in ONE transaction — an audit
+    // failure rolls back the pause/resume (review fix F2).
+    let mut tx = pool.begin().await?;
     let n = sqlx::query(
         "UPDATE worker_controls SET paused=$2,reason=$3,actor=$4,updated_at=now() WHERE scope=$1",
     )
     .bind(scope)
     .bind(paused)
-    .bind(reason)
+    .bind(reason.map(str::trim).filter(|r| !r.is_empty()))
     .bind(actor)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
-    Ok(n > 0)
+    if n == 0 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,$2,NULL,$3)")
+        .bind(actor)
+        .bind(if paused { "worker.pause" } else { "worker.resume" })
+        .bind(serde_json::json!({"scope":scope,"reason":reason.map(str::trim)}))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Atomic pause-aware claim helper state check — used by worker loop.
@@ -2737,11 +2751,38 @@ fn landing_payload_valid(key: &str, payload: &serde_json::Value) -> bool {
     let Some(obj) = payload.as_object() else {
         return false;
     };
+    // CTA href policy: site-relative paths (single leading '/', never
+    // protocol-relative '//' or backslash) or absolute https:// URLs only.
+    // Rejects javascript:/data:/other schemes, control chars, and
+    // malformed URLs. External hosts are limited to https per product
+    // policy — no other absolute schemes are allowlisted.
     let safe_href = |v: Option<&serde_json::Value>| -> bool {
-        match v.and_then(|x| x.as_str()) {
-            None => true,
-            Some(h) => h.starts_with('/') || h.starts_with("https://"),
+        let Some(h) = v.and_then(|x| x.as_str()) else {
+            return true;
+        };
+        if h.is_empty()
+            || h.chars()
+                .any(|c| c.is_control() || c == '\\' || c.is_whitespace())
+        {
+            return false;
         }
+        if let Some(rest) = h.strip_prefix('/') {
+            // relative path: single leading '/' only — rejects
+            // protocol-relative '//…' and '/\…' variants
+            return !rest.is_empty() && !rest.starts_with('/') && !rest.starts_with('\\');
+        }
+        // absolute: https only, must parse as a valid URL
+        if let Some(rest) = h.strip_prefix("https://") {
+            return !rest.is_empty()
+                && !rest.contains([' ', '\\'])
+                && rest.split('/').next().is_some_and(|host| {
+                    !host.is_empty()
+                        && host
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+                });
+        }
+        false
     };
     match key {
         "hero" => {
@@ -2780,6 +2821,12 @@ pub async fn landing_save(
         return Ok(Err(()));
     }
     let mut tx = pool.begin().await?;
+    // Serialize per key — including first creation where FOR UPDATE would
+    // lock nothing (no row yet). Advisory xact lock releases on commit.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(key)
+        .execute(&mut *tx)
+        .await?;
     let cur: Option<i32> =
         sqlx::query_scalar("SELECT version FROM landing_sections WHERE key=$1 FOR UPDATE")
             .bind(key)
@@ -2842,6 +2889,7 @@ pub async fn landing_rollback(
     key: &str,
     version: i32,
     actor: Uuid,
+    reason: &str,
 ) -> Result<bool, AdminError> {
     let mut tx = pool.begin().await?;
     let v = sqlx::query(
@@ -2865,7 +2913,7 @@ pub async fn landing_rollback(
     sqlx::query("INSERT INTO landing_section_versions (section_key,version,payload,status,actor) SELECT key,version,payload,'draft',$2 FROM landing_sections WHERE key=$1")
         .bind(key).bind(actor).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'content.rollback',NULL,$2)")
-        .bind(actor).bind(serde_json::json!({"key":key,"version":version})).execute(&mut *tx).await?;
+        .bind(actor).bind(serde_json::json!({"key":key,"version":version,"reason":reason.trim()})).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(true)
 }

@@ -361,7 +361,7 @@ async fn landing_cms_lifecycle(pool: PgPool) {
     );
     // rollback to v1
     assert!(
-        dr_persistence::admin_ops::landing_rollback(&pool, "hero", 1, actor)
+        dr_persistence::admin_ops::landing_rollback(&pool, "hero", 1, actor, "test rollback")
             .await
             .unwrap()
     );
@@ -469,14 +469,26 @@ async fn media_upload_claim_exclusive(pool: PgPool) {
             .get("id");
     let m: Uuid = sqlx::query("INSERT INTO media_assets (owner_user_id,purpose,storage_key,classification) VALUES ($1,'TRYON_INPUT','k1','PRIVATE') RETURNING id")
         .bind(user).fetch_one(&pool).await.unwrap().get("id");
-    assert!(dr_persistence::media::claim_upload(&pool, m).await.unwrap());
+    let c = dr_persistence::media::claim_upload(&pool, m).await.unwrap();
+    assert!(c.is_some());
+    let c = c.unwrap();
     // second claim while UPLOADING fails
-    assert!(!dr_persistence::media::claim_upload(&pool, m).await.unwrap());
-    // release -> claimable again
-    dr_persistence::media::release_upload_claim(&pool, m)
+    assert!(
+        dr_persistence::media::claim_upload(&pool, m)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // release (token-guarded) -> claimable again
+    dr_persistence::media::release_upload_claim(&pool, m, c.token)
         .await
         .unwrap();
-    assert!(dr_persistence::media::claim_upload(&pool, m).await.unwrap());
+    assert!(
+        dr_persistence::media::claim_upload(&pool, m)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 /// review fix 3: tryon rejects non-TRYON_INPUT media.
@@ -497,4 +509,185 @@ async fn tryon_rejects_wrong_purpose(pool: PgPool) {
             .await
             .is_err()
     );
+}
+
+/// F1: stale claim takeover — old claimant's commit fails, new claimant wins.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn media_claim_fencing(pool: PgPool) {
+    use sqlx::Row;
+    let user: Uuid =
+        sqlx::query("INSERT INTO users (mobile) VALUES ('+919900000003') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("id");
+    let m: Uuid = sqlx::query("INSERT INTO media_assets (owner_user_id,purpose,storage_key,classification) VALUES ($1,'TRYON_INPUT','kf','PRIVATE') RETURNING id")
+        .bind(user).fetch_one(&pool).await.unwrap().get("id");
+    // claim 1 wins
+    let c1 = dr_persistence::media::claim_upload(&pool, m)
+        .await
+        .unwrap()
+        .unwrap();
+    // concurrent claim loses
+    assert!(
+        dr_persistence::media::claim_upload(&pool, m)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // age the claim past the stale window, claim 2 takes over
+    sqlx::query(
+        "UPDATE media_assets SET upload_claimed_at=now()-interval '11 minutes' WHERE id=$1",
+    )
+    .bind(m)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let c2 = dr_persistence::media::claim_upload(&pool, m)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(c1.token, c2.token);
+    // old claimant commits -> rejected (token mismatch)
+    assert!(
+        dr_persistence::media::mark_uploaded(&pool, m, c1.token, &c1.attempt_key, "image/png", 10)
+            .await
+            .is_err()
+    );
+    // old claimant cannot release the new claim
+    dr_persistence::media::release_upload_claim(&pool, m, c1.token)
+        .await
+        .unwrap();
+    // new claimant commits -> wins, storage_key repointed to its attempt key
+    dr_persistence::media::mark_uploaded(&pool, m, c2.token, &c2.attempt_key, "image/png", 10)
+        .await
+        .unwrap();
+    let key: String = sqlx::query_scalar("SELECT storage_key FROM media_assets WHERE id=$1")
+        .bind(m)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(key, c2.attempt_key);
+    // finalized asset: any further claim rejected
+    sqlx::query("UPDATE media_assets SET state='FINALIZED' WHERE id=$1")
+        .bind(m)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        dr_persistence::media::claim_upload(&pool, m)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// F3: rollback persists trimmed reason in audit.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn landing_rollback_reason(pool: PgPool) {
+    use sqlx::Row;
+    let actor = Uuid::new_v4();
+    let p = serde_json::json!({"heading":"v1"});
+    assert_eq!(
+        dr_persistence::admin_ops::landing_save(&pool, "hero", &p, 0, actor)
+            .await
+            .unwrap(),
+        Ok(1)
+    );
+    dr_persistence::admin_ops::landing_set_status(&pool, "hero", "published", actor)
+        .await
+        .unwrap();
+    assert!(
+        dr_persistence::admin_ops::landing_rollback(&pool, "hero", 1, actor, "  revert bad copy  ")
+            .await
+            .unwrap()
+    );
+    let payload: serde_json::Value = sqlx::query_scalar(
+        "SELECT payload FROM audit_events WHERE event_type='content.rollback' ORDER BY created_at DESC LIMIT 1",
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!(payload["reason"], "revert bad copy");
+}
+
+/// F4: CTA URL validation cases.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn landing_cta_url_validation(pool: PgPool) {
+    let actor = Uuid::new_v4();
+    let cases = [
+        ("/catalog", true),
+        ("//evil.example", false),
+        ("/\\evil", false),
+        ("javascript:alert(1)", false),
+        ("data:text/html,x", false),
+        ("https://example.com/x", true),
+        ("http://example.com", false),
+        ("/path with space", false),
+    ];
+    let mut ver = 0i32;
+    for (href, ok) in cases.iter() {
+        let p = serde_json::json!({"heading":"h","cta_href":href});
+        let r = dr_persistence::admin_ops::landing_save(&pool, "hero", &p, ver, actor)
+            .await
+            .unwrap();
+        if r.is_ok() {
+            ver += 1;
+        }
+        assert_eq!(r.is_ok(), *ok, "href {href} expected ok={ok} got {r:?}");
+    }
+}
+
+/// F7: real concurrent saves — exactly one wins.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn landing_save_concurrent(pool: PgPool) {
+    let actor = Uuid::new_v4();
+    let p1 = serde_json::json!({"heading":"A"});
+    let p2 = serde_json::json!({"heading":"B"});
+    // first creation: two concurrent saves with expected_version=0
+    let (r1, r2) = tokio::join!(
+        dr_persistence::admin_ops::landing_save(&pool, "hero", &p1, 0, actor),
+        dr_persistence::admin_ops::landing_save(&pool, "hero", &p2, 0, actor),
+    );
+    let wins = [r1.unwrap(), r2.unwrap()]
+        .iter()
+        .filter(|r| r.is_ok())
+        .count();
+    assert_eq!(wins, 1, "exactly one concurrent create must succeed");
+    // version history has exactly one v1 row
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM landing_section_versions WHERE section_key='hero' AND version=1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+}
+
+/// F2: pause/resume write audit rows atomically with actor+scope+reason.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn worker_control_audit(pool: PgPool) {
+    use sqlx::Row;
+    let actor = Uuid::new_v4();
+    dr_persistence::admin_ops::set_worker_control(
+        &pool,
+        "scheduled",
+        true,
+        Some("  maint window  "),
+        actor,
+    )
+    .await
+    .unwrap();
+    let (etype, payload): (String, serde_json::Value) = sqlx::query_as(
+        "SELECT event_type,payload FROM audit_events WHERE event_type='worker.pause' ORDER BY created_at DESC LIMIT 1",
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!(etype, "worker.pause");
+    assert_eq!(payload["scope"], "scheduled");
+    assert_eq!(payload["reason"], "maint window");
+    dr_persistence::admin_ops::set_worker_control(&pool, "scheduled", false, None, actor)
+        .await
+        .unwrap();
+    let n: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE event_type='worker.resume'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(n >= 1);
 }

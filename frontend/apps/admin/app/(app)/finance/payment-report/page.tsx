@@ -4,7 +4,6 @@ import type { PaymentReportRow } from '@dressrent/api-client';
 import { Button, Column, DataTable, DateTimeText, IdChip, Input, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, StatusBadge } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../../lib/session';
-import { downloadCsv } from '../../../../lib/csv';
 
 const STATES = ['CREATED', 'CAPTURED', 'REFUND_PENDING', 'REFUNDED', 'FAILED'];
 const inr = (p: number) => `₹${(p / 100).toLocaleString('en-IN')}`;
@@ -25,22 +24,18 @@ export default function PaymentReport() {
     void getPaymentReport(BFF, '', { ...filters(), limit: 2000 })
       .then((r) => setRows(r.payments)).catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
   }, [filters]);
-  // Export ALL filtered rows via keyset cursor — never silently truncates.
-  const exportAll = async () => {
-    const all: PaymentReportRow[] = [];
-    let cursor: { at?: string; id?: string } = {};
-    for (;;) {
-      const r = await getPaymentReport(BFF, '', { ...filters(), limit: 2000, ...(cursor.at ? { cursor_at: cursor.at, cursor_id: cursor.id } : {}) });
-      all.push(...r.payments);
-      if (r.payments.length < 2000) break;
-      const last = r.payments[r.payments.length - 1]!;
-      cursor = { at: last.created_at, id: last.id };
-    }
-    downloadCsv('payment-report', all as unknown as Record<string, unknown>[], [
-      { key: 'id', label: 'Payment' }, { key: 'order_ref', label: 'Order' }, { key: 'customer_mobile_masked', label: 'Customer' },
-      { key: 'amount_paise', label: 'Amount paise' }, { key: 'state', label: 'State' }, { key: 'provider', label: 'Provider' },
-      { key: 'verified_by', label: 'Verified by' }, { key: 'created_at', label: 'Created' }, { key: 'captured_at', label: 'Captured' },
-    ]);
+  // Server-side CSV export — browser downloads directly; memory stays
+  // bounded (no full result set held as JS objects). The endpoint pages
+  // through all matching rows and marks explicit truncation if capped.
+  const exportUrl = () => {
+    const q = new URLSearchParams();
+    const fl = filters();
+    if (fl.from) q.set('from', fl.from);
+    if (fl.to) q.set('to', fl.to);
+    if (fl.state) q.set('state', fl.state);
+    if (fl.order) q.set('order', fl.order);
+    const qs = q.toString();
+    return `${BFF}/api/v1/admin/payment-report/export${qs ? `?${qs}` : ''}`;
   };
   useEffect(() => { load(); }, [load]);
   const cols: Column<PaymentReportRow>[] = [
@@ -68,7 +63,8 @@ export default function PaymentReport() {
         </div>
         <div className="grid gap-1 text-xs">Order ref<Input aria-label="Order ref contains" value={f.order} onChange={(e) => setF({ ...f, order: e.target.value })} placeholder="contains…" /></div>
         <Button size="sm" variant="outline" onClick={load}>Apply</Button>
-        <Button size="sm" variant="outline" disabled={!rows?.length} onClick={() => void exportAll().catch((e) => setError(e instanceof Error ? e.message : 'FAILED'))}>Export CSV</Button>
+        <Button size="sm" variant="outline" disabled={!rows?.length}
+          onClick={() => { const a = document.createElement('a'); a.href = exportUrl(); a.download = 'payment-report.csv'; document.body.appendChild(a); a.click(); a.remove(); }}>Export CSV</Button>
       </div>
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <DataTable columns={cols} rows={rows} loading={rows === null && !error} rowKey={(r) => r.id}
