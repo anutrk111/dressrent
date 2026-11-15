@@ -208,6 +208,7 @@ pub fn providers(category: Category) -> Vec<ProviderSpec> {
                     field("template_name", "Approved template name", FieldKind::Text, true),
                     field("template_language", "Template language code", FieldKind::Text, true),
                     field("access_token", "Access token", FieldKind::Secret, true),
+                    field("app_secret", "App secret (webhook verify)", FieldKind::Secret, false),
                 ],
                 testable: true,
                 note: Some(
