@@ -1,10 +1,10 @@
 #![cfg(feature = "db-tests")]
 use dr_persistence::*;
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p0_idempotency_replay_and_conflict(pool: PgPool) {
     let actor = Uuid::new_v4();
     let body = json!({"value":1});
@@ -21,7 +21,7 @@ async fn p0_idempotency_replay_and_conflict(pool: PgPool) {
             .unwrap();
     assert_eq!(count, 1);
 }
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p0_outbox_crash_recovery(pool: PgPool) {
     let id = enqueue(&pool, "foundation.noop", &json!({})).await.unwrap();
     let first = claim(&pool).await.unwrap().unwrap();
@@ -54,7 +54,7 @@ async fn p0_outbox_crash_recovery(pool: PgPool) {
     consume_noop(&pool, &recovered).await.unwrap();
     ack(&pool, &recovered).await.unwrap();
 }
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p0_audit_append_only(pool: PgPool) {
     sqlx::query("INSERT INTO audit_events(event_type) VALUES ('test')")
         .execute(&pool)
@@ -68,7 +68,7 @@ async fn p0_audit_append_only(pool: PgPool) {
         assert!(sqlx::query(sql).execute(&pool).await.is_err());
     }
 }
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p0_migrate_idempotent(pool: PgPool) {
     let before: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
         .fetch_one(&pool)
@@ -82,7 +82,7 @@ async fn p0_migrate_idempotent(pool: PgPool) {
         .unwrap();
     assert_eq!(before, after);
 }
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p0_decisions_proposed(pool: PgPool) {
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM decision_records WHERE status='PROPOSED'")
@@ -95,4 +95,57 @@ async fn p0_decisions_proposed(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(count, 13);
+}
+
+/// ops_overview preview arrays stay capped while *_total fields report
+/// exact counts even when records exceed the cap.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn ops_overview_totals_exact_beyond_preview_cap(pool: PgPool) {
+    let city: Uuid = sqlx::query_scalar("SELECT id FROM cities LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for i in 0..102 {
+        let (kind, past) = if i < 51 {
+            ("DELIVERY", false)
+        } else {
+            ("PICKUP", true)
+        };
+        let range = if past {
+            "tstzrange(now() - interval '3 hours', now() - interval '2 hours')"
+        } else {
+            "tstzrange(now() + interval '1 hour', now() + interval '2 hours')"
+        };
+        let slot: Uuid = sqlx::query(&format!(
+            "INSERT INTO slot_instances (city_id,kind,slot_range,capacity) VALUES ($1,$2,{range},10) RETURNING id"
+        ))
+        .bind(city)
+        .bind(kind)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get("id");
+        sqlx::query("INSERT INTO visits (slot_id,kind,address_key) VALUES ($1,$2,$3)")
+            .bind(slot)
+            .bind(kind)
+            .bind(format!("addr-{i}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    for _ in 0..101 {
+        sqlx::query("INSERT INTO staff_tasks (kind,state,created_at) VALUES ('DELIVERY','OPEN',now() - interval '48 hours')")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let o = dr_persistence::admin_ops::ops_overview(&pool)
+        .await
+        .unwrap();
+    assert_eq!(o.upcoming_deliveries.len(), 50);
+    assert_eq!(o.upcoming_deliveries_total, 51);
+    assert_eq!(o.pickup_backlog.len(), 50);
+    assert_eq!(o.pickup_backlog_total, 51);
+    assert_eq!(o.overdue_tasks.len(), 100);
+    assert_eq!(o.overdue_tasks_total, 101);
 }

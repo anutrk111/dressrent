@@ -36,7 +36,7 @@ export default function Dispatch() {
       <PageHeader title="Dispatch" description="Assign work to field staff — pickers replace raw IDs." />
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <TabsRoot defaultValue="tasks">
-        <TabsList><TabsTrigger value="tasks">Tasks</TabsTrigger><TabsTrigger value="assign">Assign task</TabsTrigger><TabsTrigger value="cleaning">Cleaning</TabsTrigger><TabsTrigger value="visits">Visits</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="tasks">Tasks</TabsTrigger><TabsTrigger value="assign">Assign task</TabsTrigger><TabsTrigger value="cleaning">Cleaning</TabsTrigger><TabsTrigger value="visits">Visits</TabsTrigger><TabsTrigger value="board">Rider board</TabsTrigger></TabsList>
         <TabsContent value="tasks">
           <DataTable columns={taskCols} rows={tasks} loading={tasks === null && !error} rowKey={(t) => t.id}
             empty={{ title: 'No staff tasks', hint: 'Assign work from the Assign tab.' }} />
@@ -81,6 +81,9 @@ export default function Dispatch() {
             { key: 'returned', header: 'Returned', cell: (j) => <DateTimeText iso={j.returned_at} /> },
           ]} empty={{ title: 'No cleaning jobs' }} />
         </TabsContent>
+        <TabsContent value="board">
+          <RiderBoard tasks={tasks} staff={staff} error={error} />
+        </TabsContent>
         <TabsContent value="visits">
           <DataTable rows={visits} loading={visits === null && !error} rowKey={(v) => v.id} columns={[
             { key: 'id', header: 'Visit', cell: (v: Visit) => <IdChip value={v.id} /> },
@@ -92,5 +95,48 @@ export default function Dispatch() {
         </TabsContent>
       </TabsRoot>
     </>
+  );
+}
+
+/** PDF P4 rider board — staff tasks grouped by assignee into columns.
+ *  Exported separately so the page can render it as an extra tab. */
+export function RiderBoard({ tasks, staff, error }: { tasks: StaffTask[] | null; staff: StaffUser[]; error: string }) {
+  if (tasks === null) {
+    return error
+      ? <p role="alert" className="text-sm text-destructive">Could not load rider board: {error}</p>
+      : <p className="text-sm text-muted-foreground">Loading rider board…</p>;
+  }
+  // Group by staff ID (not display name) so two staff sharing a name stay separate.
+  const name = (id: string | null) => {
+    if (!id) return 'Unassigned';
+    const u = staff.find((s) => s.id === id);
+    return u?.display_name ?? u?.mobile ?? 'Unknown staff';
+  };
+  const groups = new Map<string, StaffTask[]>();
+  for (const t of tasks) {
+    const k = t.assigned_to ?? 'unassigned';
+    groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
+  return (
+    <div className="flex gap-4 overflow-x-auto pb-4">
+      {[...groups.entries()].map(([who, list]) => (
+        <div key={who} className="w-72 shrink-0">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{name(who === 'unassigned' ? null : who)} · {list.length}</p>
+          <div className="grid gap-2">
+            {list.map((t) => (
+              <Card key={t.id}><CardContent className="p-3">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-xs font-medium">{t.kind}</span>
+                  <StatusBadge state={t.state} />
+                </div>
+                {t.order_item_id ? <p className="mb-1"><IdChip value={t.order_item_id} /></p> : null}
+                <DateTimeText iso={t.created_at} />
+              </CardContent></Card>
+            ))}
+          </div>
+        </div>
+      ))}
+      {groups.size === 0 ? <p className="text-sm text-muted-foreground">No assigned tasks yet.</p> : null}
+    </div>
   );
 }
