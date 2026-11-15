@@ -280,16 +280,27 @@ async fn worker_control_pause_and_dlq_retry(pool: PgPool) {
     // dead-letter retry: only DEAD rows
     let ev: Uuid = sqlx::query("INSERT INTO outbox_events (event_type,payload,state) VALUES ('t','{}','DEAD') RETURNING id")
         .fetch_one(&pool).await.unwrap().get("id");
-    assert!(
+    assert_eq!(
         dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor)
             .await
-            .unwrap()
+            .unwrap(),
+        Ok(true)
     );
     // second retry fails (now PENDING)
-    assert!(
-        !dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor)
+    assert_eq!(
+        dr_persistence::admin_ops::retry_dead_letter(&pool, ev, actor)
             .await
-            .unwrap()
+            .unwrap(),
+        Ok(false)
+    );
+    // blocked kind (payment.*) -> Err(())
+    let pay: Uuid = sqlx::query("INSERT INTO outbox_events (event_type,payload,state) VALUES ('payment.event','{}','DEAD') RETURNING id")
+        .fetch_one(&pool).await.unwrap().get("id");
+    assert_eq!(
+        dr_persistence::admin_ops::retry_dead_letter(&pool, pay, actor)
+            .await
+            .unwrap(),
+        Err(())
     );
     // resume
     assert!(
