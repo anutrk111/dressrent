@@ -715,3 +715,31 @@ async fn company_listing_intake(pool: PgPool) {
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE event_type='catalog.company_listing_intake' AND aggregate_id=$1").bind(id).fetch_one(&pool).await.unwrap();
     assert_eq!(n, 1);
 }
+
+/// P6: company listing DRAFT -> ACTIVE via PUBLISH; partner rows can't.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn company_listing_publish(pool: PgPool) {
+    let cat: Uuid =
+        sqlx::query_scalar("INSERT INTO categories (name) VALUES ('publish_test') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let actor = Uuid::new_v4();
+    let id = dr_persistence::catalog::create_company_listing(&pool, cat, None, None, actor)
+        .await
+        .unwrap();
+    // PUBLISH: DRAFT -> ACTIVE
+    let st = dr_persistence::admin_ops::set_listing_state(&pool, id, "PUBLISH", actor)
+        .await
+        .unwrap();
+    assert_eq!(st, "ACTIVE");
+    // Second PUBLISH fails (no longer DRAFT)
+    assert!(
+        dr_persistence::admin_ops::set_listing_state(&pool, id, "PUBLISH", actor)
+            .await
+            .is_err()
+    );
+    // audit recorded
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE event_type='catalog.listing_state' AND aggregate_id=$1").bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!(n, 1);
+}
