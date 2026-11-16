@@ -6,6 +6,7 @@ pub type Values = BTreeMap<String, String>;
 pub struct Config {
     values: Values,
     pub production: bool,
+    env: String,
 }
 #[derive(Debug, Error)]
 #[error("STARTUP_GUARD:{0}")]
@@ -16,15 +17,18 @@ impl Config {
         Self::parse(std::env::vars().collect(), dev_routes)
     }
     pub fn parse(values: Values, dev_routes: bool) -> Result<Self, ConfigError> {
+        // APP_ENV is mandatory — a missing value must never silently become
+        // development. Only the four named environments are accepted.
         let env = values
             .get("APP_ENV")
             .cloned()
-            .unwrap_or_else(|| "development".into());
+            .ok_or(ConfigError("MISSING_ENV"))?;
         if !["development", "test", "staging", "production"].contains(&env.as_str()) {
             return Err(ConfigError("INVALID_ENV"));
         }
         let config = Self {
             production: env == "production",
+            env: env.clone(),
             values,
         };
         // Staging uses the production provider guard as well.
@@ -56,6 +60,14 @@ impl Config {
     }
     pub fn adapter(&self, provider: &str) -> &str {
         self.get(&format!("{provider}_ADAPTER")).unwrap_or("mock")
+    }
+    /// The validated APP_ENV value (never a silent default).
+    pub fn env_name(&self) -> &str {
+        &self.env
+    }
+    /// Staging enforces the same provider/startup guards as production.
+    pub fn release_env(&self) -> bool {
+        self.production || self.env == "staging"
     }
     fn validate_release(&self, dev_routes: bool) -> Result<(), ConfigError> {
         for p in ["OTP", "STORAGE", "PAYMENT", "PAYOUT", "WHATSAPP"] {
@@ -226,6 +238,41 @@ mod tests {
             Config::parse(v, false).err().unwrap().0,
             "ENCRYPTION_KEY_REUSED"
         );
+    }
+    #[test]
+    fn app_env_is_required_and_validated() {
+        // Missing APP_ENV fails closed — never defaults to development.
+        let mut v = valid();
+        v.remove("APP_ENV");
+        assert_eq!(Config::parse(v, false).err().unwrap().0, "MISSING_ENV");
+        // Invalid values rejected.
+        for bad in ["prod", "PRODUCTION", "", "local"] {
+            let mut v = valid();
+            v.insert("APP_ENV".into(), bad.into());
+            assert_eq!(Config::parse(v, false).err().unwrap().0, "INVALID_ENV");
+        }
+        // development/test skip the release guard; staging/production apply it.
+        for (env, ok) in [
+            ("development", true),
+            ("test", true),
+            ("staging", true), // valid() satisfies release guards
+            ("production", true),
+        ] {
+            let mut v = valid();
+            v.insert("APP_ENV".into(), env.into());
+            let c = Config::parse(v, false).unwrap();
+            assert_eq!(c.env_name(), env);
+            assert_eq!(c.release_env(), env == "staging" || env == "production");
+            assert!(ok);
+        }
+        // A mock adapter passes in development but fails the release guard.
+        let mut v = valid();
+        v.insert("APP_ENV".into(), "development".into());
+        v.insert("PAYMENT_ADAPTER".into(), "mock".into());
+        assert!(Config::parse(v, false).is_ok());
+        let mut v = valid();
+        v.insert("PAYMENT_ADAPTER".into(), "mock".into());
+        assert_eq!(Config::parse(v, false).err().unwrap().0, "MOCK_PROVIDER");
     }
     #[test]
     fn p0_redaction_nested_fields() {

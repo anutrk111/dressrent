@@ -726,3 +726,36 @@ fn webhook_hmac_verify() {
     );
     assert_eq!(parse_slack_style_header("v1=abc"), None);
 }
+
+#[test]
+fn registry_accepts_only_implemented_drivers() {
+    use crate::registry::*;
+    // Implemented real drivers validate.
+    assert!(validate_selection("PAYMENT", "razorpay").is_ok());
+    assert!(validate_selection("WHATSAPP", "meta_whatsapp").is_ok());
+    assert!(validate_selection("STORAGE", "s3").is_ok());
+    assert!(validate_selection("STORAGE", "s3_compatible").is_ok());
+    // Dev-only adapters pass the registry (release guard rejects them).
+    assert!(validate_selection("PAYMENT", "mock").is_ok());
+    assert!(validate_selection("TRYON", "disabled").is_ok());
+    // Unknown IDs fail closed.
+    assert!(validate_selection("PAYMENT", "stripe").is_err());
+    assert!(validate_selection("WHATSAPP", "twilio").is_err());
+    assert!(validate_selection("OTP", "razorpay").is_err()); // wrong category
+    // Known-but-unimplemented real drivers fail closed.
+    assert!(validate_selection("PAYOUT", "razorpayx").is_err());
+    assert!(validate_selection("OTP", "msg91").is_err());
+    // Full-set validation reports selections.
+    let sels = validate_adapters([
+        ("OTP", "mock"),
+        ("STORAGE", "s3"),
+        ("PAYMENT", "razorpay"),
+        ("PAYOUT", "mock"),
+        ("WHATSAPP", "meta_whatsapp"),
+        ("TRYON", "disabled"),
+    ])
+    .unwrap();
+    assert_eq!(sels.len(), 6);
+    assert!(sels.iter().all(|s| !s.flow_verified)); // no sandbox evidence yet
+    assert!(validate_adapters([("PAYMENT", "not-a-driver")]).is_err());
+}
