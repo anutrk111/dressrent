@@ -251,10 +251,12 @@ pub fn providers(category: Category) -> Vec<ProviderSpec> {
                 field("provider_name", "Provider name", FieldKind::Text, true),
                 field("api_base_url", "API base URL", FieldKind::Url, true),
                 field("api_key", "API key", FieldKind::Secret, true),
+                field("consent_required", "Consent required", FieldKind::Bool, false),
+                field("retention_days", "Output retention days", FieldKind::Text, false),
             ],
             testable: false,
             note: Some(
-                "Provider not selected (docs/11); credentials can be stored but cannot be verified.",
+                "Provider not selected (docs/11); input restricted to owner FINALIZED TRYON_INPUT/PRIVATE media, quota + erasure enforced. Credentials can be stored but cannot be verified; no driver ships until a vendor is chosen.",
             ),
         }),
         Category::Otp => out.push(ProviderSpec {
