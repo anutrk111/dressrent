@@ -2,13 +2,23 @@
 import Link from 'next/link';
 import { Badge, Button, Card, CardContent, EmptyState, Input, MoneyText, cn } from '@dressrent/ui';
 import { Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { track } from '../lib/analytics';
 
 export interface CatalogItem { listing_id: string; category: string; rent_paise: number; deposit_paise: number }
 
 export function CatalogBrowser({ items, failed }: { items: CatalogItem[]; failed: boolean }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<string | null>(null);
+  // Debounced search analytics — consent-gated inside track().
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (q.trim().length >= 3) {
+        track('catalog_search', 'discovery', { query_len: q.trim().length });
+      }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [q]);
   const categories = useMemo(() => [...new Set(items.map((i) => i.category))].sort(), [items]);
   const filtered = items.filter((i) =>
     (!cat || i.category === cat) && (!q || i.category.toLowerCase().includes(q.toLowerCase())),
