@@ -3775,7 +3775,9 @@
           "WHATSAPP",
           "STORAGE",
           "TRYON",
-          "OTP"
+          "OTP",
+          "NOTIFICATION",
+          "ANALYTICS"
         ]
       },
       "CategoryRow": {

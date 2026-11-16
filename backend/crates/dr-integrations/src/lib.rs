@@ -1,9 +1,11 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+pub mod connector;
 pub mod probe;
 pub mod secret_box;
 pub mod settings;
+pub mod webhook;
 
 #[derive(Debug, thiserror::Error)]
 #[error("PROVIDER_UNAVAILABLE")]

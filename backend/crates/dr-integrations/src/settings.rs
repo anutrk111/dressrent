@@ -13,15 +13,21 @@ pub enum Category {
     Storage,
     Tryon,
     Otp,
+    /// SMS/notification-channel providers (distinct from WhatsApp).
+    Notification,
+    /// Server-side analytics delivery (e.g. GA4 Measurement Protocol).
+    Analytics,
 }
 impl Category {
-    pub const ALL: [Category; 6] = [
+    pub const ALL: [Category; 8] = [
         Category::Payment,
         Category::Payout,
         Category::Whatsapp,
         Category::Storage,
         Category::Tryon,
         Category::Otp,
+        Category::Notification,
+        Category::Analytics,
     ];
     /// DB/JSON uppercase form.
     pub fn as_str(self) -> &'static str {
@@ -32,6 +38,8 @@ impl Category {
             Category::Storage => "STORAGE",
             Category::Tryon => "TRYON",
             Category::Otp => "OTP",
+            Category::Notification => "NOTIFICATION",
+            Category::Analytics => "ANALYTICS",
         }
     }
     pub fn from_upper(s: &str) -> Option<Self> {
@@ -42,6 +50,8 @@ impl Category {
             "STORAGE" => Category::Storage,
             "TRYON" => Category::Tryon,
             "OTP" => Category::Otp,
+            "NOTIFICATION" | "SMS" => Category::Notification,
+            "ANALYTICS" => Category::Analytics,
             _ => return None,
         })
     }
@@ -246,6 +256,32 @@ pub fn providers(category: Category) -> Vec<ProviderSpec> {
             note: Some(
                 "SMS/OTP sender and DLT onboarding unverified (docs/11); credentials can be stored but cannot be verified.",
             ),
+        }),
+        Category::Notification => out.push(ProviderSpec {
+            key: "generic_rest",
+            label: "Custom REST connector (restricted)",
+            candidate: false,
+            environments: vec![Environment::Sandbox],
+            fields: vec![
+                field("base_url", "Base URL (https only)", FieldKind::Text, true),
+                field("api_key", "API key", FieldKind::Secret, true),
+            ],
+            testable: true,
+            note: Some(
+                "Restricted declarative connector — low-risk notifications only; never for payments, payouts, OTP, or private media.",
+            ),
+        }),
+        Category::Analytics => out.push(ProviderSpec {
+            key: "ga4_measurement_protocol",
+            label: "GA4 Measurement Protocol",
+            candidate: false,
+            environments: vec![Environment::Sandbox, Environment::Live],
+            fields: vec![
+                field("measurement_id", "Measurement ID", FieldKind::Identifier, true),
+                field("api_secret", "API secret", FieldKind::Secret, true),
+            ],
+            testable: true,
+            note: Some("Server-side supplemental delivery only — not a replacement for web/mobile tagging."),
         }),
     }
     out
