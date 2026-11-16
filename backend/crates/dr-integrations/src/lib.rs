@@ -5,6 +5,7 @@ pub mod analytics;
 pub mod connector;
 pub mod drivers;
 pub mod probe;
+pub mod registry;
 pub mod s3;
 pub mod secret_box;
 pub mod settings;
@@ -286,19 +287,8 @@ impl Providers {
         }
     }
 }
-/// Prevent unimplemented real adapter names from being silently replaced with mocks.
-pub fn validate_registry<'a>(
-    adapters: impl IntoIterator<Item = &'a str>,
-) -> Result<(), ProviderError> {
-    if adapters
-        .into_iter()
-        .all(|a| matches!(a, "mock" | "disabled"))
-    {
-        Ok(())
-    } else {
-        Err(ProviderError)
-    }
-}
+pub use registry::{Selection, validate_adapters, validate_registry, validate_selection};
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

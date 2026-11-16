@@ -22,9 +22,23 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if command != "run" {
         return Err("UNKNOWN_COMMAND".into());
     }
-    dr_integrations::validate_registry(
-        ["OTP", "STORAGE", "PAYMENT", "PAYOUT", "WHATSAPP", "TRYON"].map(|p| config.adapter(p)),
+    // Typed registry gate: only registered, implemented drivers may be
+    // selected; unknown/unimplemented IDs fail closed. Selections are
+    // logged (provider id + implemented flag — never secrets).
+    let selections = dr_integrations::validate_adapters(
+        dr_integrations::registry::CATEGORIES
+            .iter()
+            .map(|c| (*c, config.adapter(c))),
     )?;
+    for sel in &selections {
+        tracing::info!(
+            category = %sel.category,
+            provider = %sel.provider,
+            implemented = sel.implemented,
+            flow_verified = sel.flow_verified,
+            "adapter_selected"
+        );
+    }
     let pool = dr_persistence::connect(config.required("DATABASE_URL")?).await?;
     // Real drivers load from integration_configs when configured +
     // decryptable; everything else stays mock until its driver lands.

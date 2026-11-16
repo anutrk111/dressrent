@@ -102,9 +102,23 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", serde_json::json!({"rotated": rotated}));
         return Ok(());
     }
-    dr_integrations::validate_registry(
-        ["OTP", "STORAGE", "PAYMENT", "PAYOUT", "WHATSAPP", "TRYON"].map(|p| config.adapter(p)),
+    // Typed registry gate: only registered, implemented drivers may be
+    // selected; unknown/unimplemented IDs fail closed. Selections are
+    // logged (provider id + implemented flag — never secrets).
+    let selections = dr_integrations::validate_adapters(
+        dr_integrations::registry::CATEGORIES
+            .iter()
+            .map(|c| (*c, config.adapter(c))),
     )?;
+    for sel in &selections {
+        tracing::info!(
+            category = %sel.category,
+            provider = %sel.provider,
+            implemented = sel.implemented,
+            flow_verified = sel.flow_verified,
+            "adapter_selected"
+        );
+    }
     let release_env = config.production || config.get("APP_ENV") == Some("staging");
     let keyring = integration_keyring(&config)?;
     // Every enabled saved config must decrypt and validate at startup; a
