@@ -23,7 +23,7 @@ async fn media_asset(pool: &PgPool, owner: Uuid, class: &str, state: &str) -> Uu
     a.id
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_registration_rejects_foreign_and_unfinalized_documents(pool: PgPool) {
     let me = common::user(&pool).await;
     let other = common::user(&pool).await;
@@ -41,7 +41,7 @@ async fn cr2b_registration_rejects_foreign_and_unfinalized_documents(pool: PgPoo
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_resubmit_rejects_wrong_class_short_checklist_and_foreign(pool: PgPool) {
     let (partner, user, application) = seed_listing_needs_info(&pool).await;
     let foreign = media_asset(&pool, common::user(&pool).await, "EVIDENCE", "FINALIZED").await;
@@ -85,7 +85,7 @@ async fn cr2b_resubmit_rejects_wrong_class_short_checklist_and_foreign(pool: PgP
     let _ = partner;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_duplicate_evidence_id_cannot_fill_two_slots(pool: PgPool) {
     let (_p, user, application) = seed_listing_needs_info(&pool).await;
     let need: i64 = sqlx::query_scalar(
@@ -132,7 +132,7 @@ async fn seed_listing_needs_info(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
     (partner, user, app)
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_concurrent_resubmit_single_winner(pool: PgPool) {
     let (_p, user, application) = seed_listing_needs_info(&pool).await;
     let need: i64 = sqlx::query_scalar(
@@ -178,7 +178,7 @@ async fn cr2b_concurrent_resubmit_single_winner(pool: PgPool) {
     assert_eq!(state, "VALUATION_PENDING");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_finalize_idempotent_repeat_ok(pool: PgPool) {
     let user = common::user(&pool).await;
     let m = media::create_asset(&pool, user, "LISTING_EVIDENCE", "EVIDENCE", "image/jpeg")
@@ -200,7 +200,7 @@ async fn cr2b_finalize_idempotent_repeat_ok(pool: PgPool) {
     assert_eq!(state, "FINALIZED");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_my_partner_payable_shape(pool: PgPool) {
     use dr_persistence::order_ops::my_partner;
     let user = common::user(&pool).await;
@@ -212,7 +212,7 @@ async fn cr2b_my_partner_payable_shape(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_my_partner_includes_listing_apps_and_offers(pool: PgPool) {
     use dr_persistence::order_ops::my_partner;
     let user = common::user(&pool).await;
@@ -268,7 +268,7 @@ async fn seed_offer(pool: &PgPool, owner: Uuid, expired: bool) -> Uuid {
     .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_owner_accept_and_unauthorized_reject(pool: PgPool) {
     let owner = common::user(&pool).await;
     let offer = seed_offer(&pool, owner, false).await;
@@ -290,7 +290,7 @@ async fn cr2b_owner_accept_and_unauthorized_reject(pool: PgPool) {
     assert!(catalog::accept_offer(&pool, offer, owner).await.is_err());
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_expired_offer_marks_expired_and_fails(pool: PgPool) {
     let owner = common::user(&pool).await;
     let offer = seed_offer(&pool, owner, true).await;
@@ -306,7 +306,7 @@ async fn cr2b_expired_offer_marks_expired_and_fails(pool: PgPool) {
     assert_eq!(state, "EXPIRED");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_unrelated_user_cannot_resubmit(pool: PgPool) {
     let (_p, _u, application) = seed_listing_needs_info(&pool).await;
     let stranger = common::user(&pool).await;
@@ -319,7 +319,7 @@ async fn cr2b_unrelated_user_cannot_resubmit(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_revoked_member_cannot_resubmit(pool: PgPool) {
     // Boutique partner owned by owner; member submits then is revoked.
     let owner = common::user(&pool).await;
@@ -451,7 +451,7 @@ async fn cr2b_revoked_member_cannot_resubmit(pool: PgPool) {
     assert_eq!(state2, "VALUATION_PENDING");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_agreement_read_scoped_to_visible_offer(pool: PgPool) {
     use axum::{
         body::Body,
@@ -506,7 +506,7 @@ async fn cr2b_agreement_read_scoped_to_visible_offer(pool: PgPool) {
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2b_agreement_body_hash_consistent_and_immutable(pool: PgPool) {
     // Every version's stored hash must equal sha256(body).
     let bad: i64 = sqlx::query_scalar(

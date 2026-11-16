@@ -17,7 +17,7 @@ async fn codes(pool: &PgPool) -> Vec<&'static str> {
         .collect()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_invariants_clean_after_healthy_flow(pool: PgPool) {
     let report = invariants::check(&pool).await.unwrap();
     assert!(report.violations.is_empty(), "{:?}", report.violations);
@@ -41,7 +41,7 @@ async fn crp0_invariants_clean_after_healthy_flow(pool: PgPool) {
     assert!(codes(&pool).await.is_empty(), "{:?}", codes(&pool).await);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_invariants_detect_each_corruption(pool: PgPool) {
     let (payment, items, _) = captured_order(&pool, 1).await;
     let (refund, _) =
@@ -139,7 +139,7 @@ async fn crp0_invariants_detect_each_corruption(pool: PgPool) {
 }
 
 /// Plan name: two items with different windows are priced and held separately.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_two_items_different_ranges(pool: PgPool) {
     let (a, b) = (unit(&pool).await, unit(&pool).await);
     let who = user(&pool).await;

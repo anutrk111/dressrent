@@ -43,7 +43,7 @@ async fn event_status(pool: &PgPool, event_id: &str) -> String {
         .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_unsigned_webhook_rejected(pool: PgPool) {
     let app = app(&pool);
     let (session, amount) = payable(&pool).await;
@@ -65,7 +65,7 @@ async fn crp0_unsigned_webhook_rejected(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_wrong_signature_rejected(pool: PgPool) {
     let app = app(&pool);
     let (session, amount) = payable(&pool).await;
@@ -90,7 +90,7 @@ async fn crp0_wrong_signature_rejected(pool: PgPool) {
 
 /// The old unkeyed scheme (plain SHA-256 of the body, computable by anyone)
 /// must never authenticate an event.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_mock_signature_blocked_in_production(pool: PgPool) {
     let app = app(&pool);
     let (session, amount) = payable(&pool).await;
@@ -114,7 +114,7 @@ async fn crp0_mock_signature_blocked_in_production(pool: PgPool) {
 }
 
 /// Same event id, different bytes: stored event quarantined, nothing processed.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_same_event_id_different_hash_quarantined(pool: PgPool) {
     let app = app(&pool);
     let (session, amount) = payable(&pool).await;
@@ -150,7 +150,7 @@ async fn crp0_same_event_id_different_hash_quarantined(pool: PgPool) {
 
 /// Crash after the inbox insert (before any processing): the event is durable
 /// and a later worker pass processes it exactly once.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_event_crash_after_inbox_insert_recovers(pool: PgPool) {
     let app = app(&pool);
     let (session, amount) = payable(&pool).await;
@@ -184,7 +184,7 @@ async fn crp0_event_crash_after_inbox_insert_recovers(pool: PgPool) {
 
 /// Crash after the business effect committed but before the outbox ack: the
 /// redelivered item is a no-op (still exactly one order and ledger posting).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_event_crash_after_effect_before_ack_recovers_once(pool: PgPool) {
     let app = app(&pool);
     let (session, amount) = payable(&pool).await;
@@ -219,7 +219,7 @@ async fn crp0_event_crash_after_effect_before_ack_recovers_once(pool: PgPool) {
 
 /// Duplicate delivery and a capture that arrives BEFORE its payment order
 /// exists: retried, then applied exactly once.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_duplicate_and_out_of_order_event_once(pool: PgPool) {
     let app = app(&pool);
     let (u, d) = (unit(&pool).await, slot(&pool, "DELIVERY", 5).await);
@@ -268,7 +268,7 @@ async fn crp0_duplicate_and_out_of_order_event_once(pool: PgPool) {
 
 /// Authentic-but-wrong event (amount differs from the internal payment):
 /// quarantined for reconciliation, never confirmed.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_provider_mismatch_quarantined(pool: PgPool) {
     let app = app(&pool);
     let (session, amount) = payable(&pool).await;
@@ -302,7 +302,7 @@ async fn crp0_provider_mismatch_quarantined(pool: PgPool) {
 }
 
 /// Exhausted retries become DEAD on both the event and the outbox item.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_event_dead_letter_visible(pool: PgPool) {
     let app = app(&pool);
     let who = user(&pool).await;
@@ -332,7 +332,7 @@ async fn crp0_event_dead_letter_visible(pool: PgPool) {
 
 /// Rejections never echo payload/secret material, and a REAL quarantine path
 /// stores only a fixed error code (no payload text).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_webhook_logs_redacted(pool: PgPool) {
     let app = app(&pool);
     let (session, amount) = payable(&pool).await;

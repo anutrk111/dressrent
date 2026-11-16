@@ -217,7 +217,7 @@ async fn seed_confirmed(pool: &PgPool, app: &axum::Router, token: &str) -> (Uuid
 
 /// Full ops chain: collection → cleaning → delivery → pickup, with a valid
 /// append-only custody trail (AT-24/25/26/28).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_24_custody_chain(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919980000001").await;
@@ -512,7 +512,7 @@ async fn at_24_custody_chain(pool: PgPool) {
 }
 
 /// Non-assignee can't complete; non-staff can't assign (AT-26 scope).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p6_task_scope(pool: PgPool) {
     let app = app(&pool);
     let customer = login(&app, "+919980000010").await;

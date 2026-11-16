@@ -25,7 +25,7 @@ async fn order_owner(pool: &PgPool, order: Uuid) -> Uuid {
         .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_19_no_verified_payment_no_submission(pool: PgPool) {
     let who = user(&pool).await;
     let media = id_media(&pool, who).await;
@@ -36,7 +36,7 @@ async fn at_19_no_verified_payment_no_submission(pool: PgPool) {
     assert!(matches!(err, OrderOpsError::Forbidden), "{err:?}");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_19_verified_payment_required(pool: PgPool) {
     let (payment, _, _) = captured_order(&pool, 1).await;
     let order: Uuid = sqlx::query_scalar(
@@ -69,7 +69,7 @@ async fn at_19_verified_payment_required(pool: PgPool) {
     assert!(matches!(err, OrderOpsError::InvalidState), "{err:?}");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_19_media_must_be_owned_and_finalized(pool: PgPool) {
     let (payment, _, _) = captured_order(&pool, 1).await;
     let order: Uuid = sqlx::query_scalar(
@@ -88,7 +88,7 @@ async fn at_19_media_must_be_owned_and_finalized(pool: PgPool) {
     assert!(matches!(err, OrderOpsError::InvalidState), "{err:?}");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_20_approved_identity_writes_reusable_verification(pool: PgPool) {
     let (payment, _, _) = captured_order(&pool, 1).await;
     let order: Uuid = sqlx::query_scalar(

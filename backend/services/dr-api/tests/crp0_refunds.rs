@@ -34,7 +34,7 @@ async fn refund_state(pool: &PgPool, id: Uuid) -> String {
         .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_refund_same_key_same_body_replay(pool: PgPool) {
     let (payment, items, _) = captured_order(&pool, 1).await;
     let (a, replay_a) =
@@ -78,7 +78,7 @@ async fn crp0_refund_same_key_same_body_replay(pool: PgPool) {
     assert_system_invariants(&pool).await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_refund_same_key_changed_amount_409(pool: PgPool) {
     let (payment, items, _) = captured_order(&pool, 1).await;
     checkout::reserve_refund(&pool, payment, 5000, "r-2", (items[0], "DEPOSIT"))
@@ -97,7 +97,7 @@ async fn crp0_refund_same_key_changed_amount_409(pool: PgPool) {
 }
 
 /// Racing reservations never exceed the item's funded deposit.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_parallel_refunds_never_exceed_capture(pool: PgPool) {
     let (payment, items, _) = captured_order(&pool, 1).await; // deposit 20000
     let mut tasks = Vec::new();
@@ -125,7 +125,7 @@ async fn crp0_parallel_refunds_never_exceed_capture(pool: PgPool) {
 }
 
 /// One item's deposit never subsidises another item's refund.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_item_deposit_isolation(pool: PgPool) {
     let (payment, items, _) = captured_order(&pool, 2).await;
     checkout::reserve_refund(&pool, payment, 20000, "iso-a", (items[0], "DEPOSIT"))
@@ -144,7 +144,7 @@ async fn crp0_item_deposit_isolation(pool: PgPool) {
 
 /// Provider executes the refund but the response is lost: UNKNOWN, reservation
 /// kept, reconciled by lookup - the provider never sees a second refund.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_lost_refund_response_no_duplicate(pool: PgPool) {
     let gw = MockProvider::default();
     let (payment, items, _) = captured_order(&pool, 1).await;
@@ -181,7 +181,7 @@ async fn crp0_lost_refund_response_no_duplicate(pool: PgPool) {
     assert_system_invariants(&pool).await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_unknown_keeps_reservation(pool: PgPool) {
     let gw = MockProvider::default();
     let (payment, items, _) = captured_order(&pool, 1).await;
@@ -206,7 +206,7 @@ async fn crp0_unknown_keeps_reservation(pool: PgPool) {
     assert_system_invariants(&pool).await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_definitive_failure_releases_once(pool: PgPool) {
     let gw = MockProvider::default();
     let (payment, items, _) = captured_order(&pool, 1).await;
@@ -230,7 +230,7 @@ async fn crp0_definitive_failure_releases_once(pool: PgPool) {
 }
 
 /// Late capture full refund: reserved once, executed once, cash fully unwound.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_full_refund_once_after_late_capture(pool: PgPool) {
     let gw = MockProvider::default();
     let (u, d, p) = (
@@ -315,7 +315,7 @@ async fn crp0_full_refund_once_after_late_capture(pool: PgPool) {
 }
 
 /// Cancelling one item reserves only that item's allocations (BR-27/50/55).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_cancel_reserves_only_that_item(pool: PgPool) {
     let (payment, items, _) = captured_order(&pool, 2).await;
     let owner: Uuid = sqlx::query_scalar(

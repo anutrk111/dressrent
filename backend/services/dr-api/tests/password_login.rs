@@ -56,7 +56,7 @@ async fn admin_user(pool: &PgPool, mobile: &str, login: &str, password: &str) ->
 
 const PW: &str = "Correct-Horse-9";
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn admin_logs_in_with_id_and_password(pool: PgPool) {
     admin_user(&pool, "+919100000001", "Ops.Admin", PW).await;
     let app = app(&pool);
@@ -85,7 +85,7 @@ async fn admin_logs_in_with_id_and_password(pool: PgPool) {
     assert_eq!(s, StatusCode::OK);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn wrong_password_and_unknown_id_are_indistinguishable(pool: PgPool) {
     admin_user(&pool, "+919100000002", "real.admin", PW).await;
     let app = app(&pool);
@@ -110,7 +110,7 @@ async fn wrong_password_and_unknown_id_are_indistinguishable(pool: PgPool) {
     assert_eq!((s2, &b2["code"]), (s1, &b1["code"]));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn five_failures_lock_even_the_correct_password(pool: PgPool) {
     admin_user(&pool, "+919100000003", "lock.admin", PW).await;
     let app = app(&pool);
@@ -135,7 +135,7 @@ async fn five_failures_lock_even_the_correct_password(pool: PgPool) {
     assert_eq!(b["code"], "LOGIN_LOCKED");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn concurrent_guesses_cannot_dodge_the_lock(pool: PgPool) {
     admin_user(&pool, "+919100000004", "race.admin", PW).await;
     let app = app(&pool);
@@ -164,7 +164,7 @@ async fn concurrent_guesses_cannot_dodge_the_lock(pool: PgPool) {
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn customers_and_suspended_accounts_cannot_use_password_login(pool: PgPool) {
     // Customer with credentials but no ops role / not admin.
     let c: Uuid =
@@ -195,7 +195,7 @@ async fn customers_and_suspended_accounts_cannot_use_password_login(pool: PgPool
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn staff_with_role_binding_can_log_in_and_weak_passwords_are_refused(pool: PgPool) {
     let u: Uuid =
         sqlx::query_scalar("INSERT INTO users (mobile) VALUES ('+919100000007') RETURNING id")
@@ -225,7 +225,7 @@ async fn staff_with_role_binding_can_log_in_and_weak_passwords_are_refused(pool:
     assert_eq!(s, StatusCode::OK, "{b}");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn password_is_stored_as_argon2_hash_never_plaintext(pool: PgPool) {
     let id = admin_user(&pool, "+919100000008", "hash.admin", PW).await;
     let h: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id=$1")

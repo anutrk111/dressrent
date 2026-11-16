@@ -171,7 +171,7 @@ async fn create_staff(
 }
 
 // 1. ADMIN creates a FIELD_STAFF user; row + audit prove secure handling.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn admin_creates_user_with_credentials_and_audit(pool: PgPool) {
     let app = app(&pool);
     let (actor, tok) = admin_actor(&pool, &app, "+919200000001", "root.a1").await;
@@ -214,7 +214,7 @@ async fn admin_creates_user_with_credentials_and_audit(pool: PgPool) {
 
 // 2+3. Forced first-login change: single-use token, policy errors, then a
 // normal session afterwards.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn forced_password_change_then_normal_login(pool: PgPool) {
     let app = app(&pool);
     let (_a, tok) = admin_actor(&pool, &app, "+919210000001", "root.a2").await;
@@ -283,7 +283,7 @@ async fn forced_password_change_then_normal_login(pool: PgPool) {
 }
 
 // 4. Customers and anonymous callers cannot reach any mutation.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn mutations_require_users_manage(pool: PgPool) {
     let app = app(&pool);
     let ct = common::login_token(&app, &pool, "+917701234567").await;
@@ -335,7 +335,7 @@ async fn mutations_require_users_manage(pool: PgPool) {
 
 // 5. A manager holding only DISPATCHER's permission set cannot grant wider
 // roles; granting DISPATCHER itself is allowed.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn escalation_cannot_grant_beyond_actor_permissions(pool: PgPool) {
     let app = app(&pool);
     mkrole(
@@ -388,7 +388,7 @@ async fn escalation_cannot_grant_beyond_actor_permissions(pool: PgPool) {
 }
 
 // 6. Grants in a scope the actor does not hold are rejected.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn city_scope_limits_what_actor_can_grant(pool: PgPool) {
     let app = app(&pool);
     mkrole(&pool, "T_UM", &["users.manage"]).await;
@@ -453,7 +453,7 @@ async fn city_scope_limits_what_actor_can_grant(pool: PgPool) {
 
 // 7. Existing customer mobile needs explicit confirm to be promoted; an
 // already-staff mobile is rejected outright.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn existing_customer_promoted_only_with_confirm(pool: PgPool) {
     let app = app(&pool);
     let (_a, tok) = admin_actor(&pool, &app, "+919250000001", "root.a7").await;
@@ -500,7 +500,7 @@ async fn existing_customer_promoted_only_with_confirm(pool: PgPool) {
 }
 
 // 8. Duplicate login ids and malformed inputs are rejected.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn duplicate_login_and_invalid_inputs_rejected(pool: PgPool) {
     let app = app(&pool);
     let (_a, tok) = admin_actor(&pool, &app, "+919260000001", "root.a8").await;
@@ -563,7 +563,7 @@ async fn duplicate_login_and_invalid_inputs_rejected(pool: PgPool) {
 }
 
 // 9. Concurrent identical creates converge on exactly one user and one grant.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn concurrent_creates_collapse_to_one_user(pool: PgPool) {
     let app = app(&pool);
     let (_a, tok) = admin_actor(&pool, &app, "+919270000001", "root.a9").await;
@@ -603,7 +603,7 @@ async fn concurrent_creates_collapse_to_one_user(pool: PgPool) {
 }
 
 // 10. Idempotency: same key+body replays, same key+different body conflicts.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn create_replays_under_idempotency_key(pool: PgPool) {
     let app = app(&pool);
     let (_a, tok) = admin_actor(&pool, &app, "+919280000001", "root.a10").await;
@@ -645,7 +645,7 @@ async fn create_replays_under_idempotency_key(pool: PgPool) {
 
 // 11. Reset forces a change, revokes sessions and clears the lockout;
 // self-reset is refused.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn reset_password_revokes_sessions_and_clears_lockout(pool: PgPool) {
     let app = app(&pool);
     let (actor, tok) = admin_actor(&pool, &app, "+919290000001", "root.a11").await;
@@ -715,7 +715,7 @@ async fn reset_password_revokes_sessions_and_clears_lockout(pool: PgPool) {
 
 // 12. Suspension kills tokens immediately, self-suspend is refused, the last
 // manager can never be removed, and reactivation restores access.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn suspend_reactivate_lifecycle(pool: PgPool) {
     let app = app(&pool);
     let (actor, tok) = admin_actor(&pool, &app, "+919300000001", "root.a12").await;
@@ -856,7 +856,7 @@ async fn suspend_reactivate_lifecycle(pool: PgPool) {
 
 // 13. Grant/revoke takes effect on the next request; self-revoke of a
 // users.manage binding is refused; the last manager survives revocation.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn grant_and_revoke_role_bindings(pool: PgPool) {
     let app = app(&pool);
     let (actor, tok) = admin_actor(&pool, &app, "+919310000001", "root.a13").await;
@@ -941,7 +941,7 @@ async fn grant_and_revoke_role_bindings(pool: PgPool) {
         .await
         .unwrap();
     // Root admin is still an ACTIVE holder → the revoke is allowed.
-    let err = user_admin::revoke_binding(&pool, actor, sole_binding).await;
+    let err = user_admin::revoke_binding(&pool, actor, sole_binding, None).await;
     assert!(err.is_ok(), "{err:?}");
     // Re-grant, then remove the admin's holding so `sole` is the only ACTIVE
     // manager left; a suspended holder's revocation must hit the guard.
@@ -963,7 +963,7 @@ async fn grant_and_revoke_role_bindings(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let err = user_admin::revoke_binding(&pool, suspended, b2).await;
+    let err = user_admin::revoke_binding(&pool, suspended, b2, None).await;
     assert!(
         matches!(err, Err(user_admin::UserAdminError::LastUserManager)),
         "{err:?}"
@@ -972,7 +972,7 @@ async fn grant_and_revoke_role_bindings(pool: PgPool) {
 
 // 14. Edits apply, login conflicts are 409, and a non-admin actor cannot
 // touch an is_admin account.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn edit_user_and_admin_dominance(pool: PgPool) {
     let app = app(&pool);
     let (_a, tok) = admin_actor(&pool, &app, "+919320000001", "root.a14").await;
@@ -1044,7 +1044,7 @@ async fn edit_user_and_admin_dominance(pool: PgPool) {
 }
 
 // 15. No endpoint can ever set is_admin.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn is_admin_never_settable_through_endpoints(pool: PgPool) {
     let app = app(&pool);
     let (_a, tok) = admin_actor(&pool, &app, "+919330000001", "root.a15").await;
@@ -1078,7 +1078,7 @@ async fn is_admin_never_settable_through_endpoints(pool: PgPool) {
 
 // A. Non-is_admin ADMIN holder must not strip a super admin's binding;
 // an is_admin actor can.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn revoke_binding_requires_dominance_over_target(pool: PgPool) {
     let app = app(&pool);
     // Actor with full ADMIN permissions but NOT is_admin.
@@ -1141,7 +1141,7 @@ async fn revoke_binding_requires_dominance_over_target(pool: PgPool) {
 
 // B. A second reset invalidates an earlier change token — pwv is compared
 // at microsecond precision so back-to-back resets cannot alias.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn second_reset_kills_earlier_change_token(pool: PgPool) {
     let app = app(&pool);
     let (_a, tok) = admin_actor(&pool, &app, "+919350000001", "root.a17").await;
