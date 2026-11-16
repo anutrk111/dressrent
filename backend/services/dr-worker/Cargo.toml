@@ -13,3 +13,4 @@ tracing-subscriber.workspace = true
 dr-config = { path = "../../crates/dr-config" }
 dr-persistence = { path = "../../crates/dr-persistence" }
 dr-integrations = { path = "../../crates/dr-integrations" }
+serde_json.workspace = true

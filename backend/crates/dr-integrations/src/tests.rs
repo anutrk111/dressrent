@@ -608,6 +608,32 @@ fn mode_computation() {
 }
 
 #[test]
+fn analytics_event_contract() {
+    use crate::analytics::{AnalyticsEvent, Ga4Client};
+    let mut e = AnalyticsEvent::new("checkout_started", "api");
+    assert_eq!(e.schema_version, 1);
+    // PII keys silently dropped
+    e.prop("phone", serde_json::json!("+9198"));
+    e.prop("otp", serde_json::json!("123456"));
+    e.prop("order_id", serde_json::json!("x"));
+    e.prop("city", serde_json::json!("mumbai"));
+    assert_eq!(e.properties.len(), 1);
+    assert!(e.properties.contains_key("city"));
+    // consent gating
+    e.consent_state = "denied".into();
+    assert!(!e.sendable());
+    e.consent_state = "granted".into();
+    assert!(e.sendable());
+    // payload shape
+    let c = Ga4Client::new("G-XXX".into(), "secret".into());
+    let p = c.payload(&e);
+    assert_eq!(p["events"][0]["name"], "checkout_started");
+    assert_eq!(p["events"][0]["params"]["source"], "api");
+    assert_eq!(p["events"][0]["params"]["city"], "mumbai");
+    assert!(p["events"][0]["params"].get("phone").is_none());
+}
+
+#[test]
 fn whatsapp_template_payload_shape() {
     use crate::drivers::whatsapp::MetaWhatsAppSender;
     let s = MetaWhatsAppSender::new(

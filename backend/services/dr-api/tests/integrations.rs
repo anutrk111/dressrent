@@ -853,3 +853,40 @@ async fn it_no_keyring_degrades_writes_and_tests(pool: PgPool) {
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["code"], "ENCRYPTION_KEY_UNAVAILABLE");
 }
+
+/// Analytics test-event: 503 when unconfigured (for_tests has no GA4),
+/// permission-gated otherwise.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn analytics_test_event_unconfigured(pool: PgPool) {
+    let app = app(&pool);
+    let tok = admin(&app, &pool).await;
+    let (st, v, _) = call(
+        &app,
+        "POST",
+        "/api/v1/admin/integrations/analytics/test-event",
+        Some(&tok),
+        "{}",
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(v["code"], "ANALYTICS_NOT_CONFIGURED");
+    // Non-admin rejected
+    let user_tok = login_token(
+        &app,
+        &pool,
+        &format!(
+            "+9195{:08}",
+            (Uuid::new_v4().as_u128() % 100_000_000) as u64
+        ),
+    )
+    .await;
+    let (st2, _, _) = call(
+        &app,
+        "POST",
+        "/api/v1/admin/integrations/analytics/test-event",
+        Some(&user_tok),
+        "{}",
+    )
+    .await;
+    assert!(st2 == StatusCode::FORBIDDEN || st2 == StatusCode::UNAUTHORIZED);
+}

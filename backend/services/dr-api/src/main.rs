@@ -185,6 +185,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         webhook_secret: config
             .get("GATEWAY_WEBHOOK_SECRET")
             .map(|v| v.as_bytes().to_vec().into()),
+        analytics: match (
+            config.get("GA4_MEASUREMENT_ID"),
+            config.get("GA4_API_SECRET"),
+        ) {
+            (Some(mid), Some(sec)) => Some(std::sync::Arc::new(
+                dr_integrations::analytics::Ga4Client::new(mid.to_owned(), sec.to_owned()),
+            )),
+            _ => None,
+        },
         integrations: Arc::new(IntegrationsRuntime {
             keyring,
             transport: Arc::new(dr_integrations::probe::HttpTransport::new()),

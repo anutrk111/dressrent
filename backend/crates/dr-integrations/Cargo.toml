@@ -12,6 +12,7 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 chrono.workspace = true
+uuid.workspace = true
 utoipa.workspace = true
 ring = "=0.17.14"
 hmac = "=0.12.1"

@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+pub mod analytics;
 pub mod connector;
 pub mod drivers;
 pub mod probe;
