@@ -458,6 +458,7 @@ dependencies = [
  "tokio",
  "url",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -484,6 +485,7 @@ dependencies = [
  "dr-config",
  "dr-integrations",
  "dr-persistence",
+ "serde_json",
  "sqlx",
  "tokio",
  "tracing",

@@ -1,6 +1,6 @@
 'use client';
 import {
-  deleteIntegration, listIntegrations, setIntegrationEnabled, testIntegration, upsertIntegration,
+  analyticsTestEvent, deleteIntegration, listIntegrations, setIntegrationEnabled, testIntegration, upsertIntegration,
 } from '@dressrent/api-client';
 import type {
   IntegrationField, IntegrationProvider, IntegrationView, IntegrationsResponse,
@@ -24,9 +24,16 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'destructive' | 'info' | 'outline'> = {
   NOT_CONFIGURED: 'outline',
+  DRAFT: 'outline',
   CONFIGURED_UNTESTED: 'warning',
   TESTING: 'info',
+  TEST_FAILED: 'destructive',
+  CONNECTION_VERIFIED: 'info',
+  FLOW_VERIFIED: 'success',
   VERIFIED: 'success',
+  ACTIVE: 'success',
+  DEGRADED: 'warning',
+  DISABLED: 'outline',
   ERROR: 'destructive',
 };
 const MODE_LABELS: Record<string, string> = {
@@ -58,6 +65,7 @@ export default function Integrations() {
   const [secretRemovals, setSecretRemovals] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [testingEvent, setTestingEvent] = useState(false);
   const [formError, setFormError] = useState('');
 
   const view = useMemo(() => data?.integrations.find((i) => i.category === editing) ?? null, [data, editing]);
@@ -168,11 +176,27 @@ export default function Integrations() {
   const secretFields = spec?.fields.filter(isSecretKind) ?? [];
   const plainFields = spec?.fields.filter((f) => !isSecretKind(f)) ?? [];
 
+  const sendTestEvent = () => {
+    setTestingEvent(true);
+    void analyticsTestEvent(BFF, '')
+      .then((r) => {
+        if (r.queued) toast.success('Analytics test event queued (delivery not confirmed)');
+        else toast.info('Analytics not configured');
+      })
+      .catch((e) => toast.error(e instanceof Error ? e.message : 'Test event failed'))
+      .finally(() => setTestingEvent(false));
+  };
+
   return (
     <>
       <PageHeader
         title="Integrations & providers"
         description="Provider configuration for OTP/SMS, payments, payouts, WhatsApp, object storage and AI try-on. Secrets are write-only and encrypted at rest; saved values are never returned. Mock and sandbox results are not proof of a live provider."
+        actions={
+          <Button size="sm" variant="secondary" disabled={testingEvent} onClick={sendTestEvent}>
+            {testingEvent ? 'Sending…' : 'Analytics test event'}
+          </Button>
+        }
       />
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <DataTable
