@@ -312,7 +312,13 @@ pub async fn finish_test(
     }
     // An enabled row that fails verification can no longer satisfy the
     // enabled-state CHECKs; it is disabled rather than left inconsistent.
-    let auto_disabled = existing.enabled && outcome_status != "VERIFIED";
+    // CONNECTION_VERIFIED (probe-only) counts as a pass for this purpose —
+    // it just never sets verified_revision (real flow verification only).
+    let auto_disabled = existing.enabled
+        && !matches!(
+            outcome_status,
+            "VERIFIED" | "CONNECTION_VERIFIED" | "FLOW_VERIFIED"
+        );
     sqlx::query(
         "UPDATE integration_configs SET status=$2,last_test_at=now(),last_test_code=$3,last_test_message=$4,verified_revision=$5,testing_started_at=NULL,enabled=enabled AND NOT $6,updated_at=now() WHERE category=$1",
     )
@@ -320,7 +326,7 @@ pub async fn finish_test(
     .bind(outcome_status)
     .bind(outcome_code)
     .bind(outcome_message)
-    .bind(if outcome_status == "VERIFIED" {
+    .bind(if matches!(outcome_status, "VERIFIED" | "FLOW_VERIFIED") {
         Some(existing.revision)
     } else {
         None

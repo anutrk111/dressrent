@@ -604,12 +604,20 @@ pub async fn test_integration(
         state.integrations.transport.as_ref(),
     )
     .await;
+    // Connectivity probe success is CONNECTION_VERIFIED only — never
+    // VERIFIED/FLOW_VERIFIED. Real-flow verification (and therefore
+    // verified_revision + LIVE enablement) requires provider drivers.
+    let stored_status = if outcome.status == probe::Status::Verified {
+        "CONNECTION_VERIFIED"
+    } else {
+        outcome.status.as_str()
+    };
     match store::finish_test(
         &state.pool,
         category.as_str(),
         user.0,
         stored.revision,
-        outcome.status.as_str(),
+        stored_status,
         outcome.code,
         &outcome.message,
     )
