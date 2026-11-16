@@ -26,9 +26,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ["OTP", "STORAGE", "PAYMENT", "PAYOUT", "WHATSAPP", "TRYON"].map(|p| config.adapter(p)),
     )?;
     let pool = dr_persistence::connect(config.required("DATABASE_URL")?).await?;
-    // Real drivers load from integration_configs when configured +
-    // decryptable; everything else stays mock until its driver lands.
-    let providers = load_providers(&pool).await;
+    // Provider selection is fail-closed: a real adapter selected via
+    // *_ADAPTER must instantiate from a matching enabled integration_configs
+    // row or startup fails. Mock is only reachable through mock/disabled
+    // adapter names (rejected by the release guard in staging/prod).
+    let providers = load_providers(&pool, &config).await?;
     // Optional GA4 supplemental analytics — fire-and-forget, never affects
     // worker processing. Unconfigured -> None.
     let analytics = match (
@@ -111,25 +113,65 @@ async fn shutdown() {
     }
 }
 
-/// Build the provider registry. WHATSAPP=meta_whatsapp with decryptable
-/// secrets yields a real MetaWhatsAppSender; all other categories stay
-/// mock until their drivers land. Unusable config warns + falls back.
-async fn load_providers(pool: &sqlx::PgPool) -> dr_integrations::Providers {
+/// Build the provider registry fail-closed. For each worker-served
+/// category: `mock`/`disabled` adapter -> mock (dev/test only — the
+/// release guard rejects those names in staging/prod); a real adapter
+/// name -> the matching integration_configs row MUST exist, be enabled,
+/// decrypt and instantiate, or startup fails. There is no silent mock
+/// fallback: an outbox item can never be marked delivered by a mock the
+/// operator did not select.
+async fn load_providers(
+    pool: &sqlx::PgPool,
+    config: &dr_config::Config,
+) -> Result<dr_integrations::Providers, Box<dyn std::error::Error>> {
     let mock = dr_integrations::Providers::mock();
-    let whatsapp = match load_whatsapp(pool).await {
-        Ok(Some(w)) => w,
-        Ok(None) => return mock,
-        Err(e) => {
-            tracing::warn!(error = %e, "whatsapp provider config present but unusable — mock fallback");
-            return mock;
+    let release = config.production || config.get("APP_ENV") == Some("staging");
+
+    // WHATSAPP: meta_whatsapp adapter requires a working Meta driver.
+    let whatsapp: std::sync::Arc<dyn dr_integrations::WhatsAppSender> = match config
+        .adapter("WHATSAPP")
+    {
+        "mock" | "disabled" => mock.whatsapp,
+        "meta_whatsapp" => match load_whatsapp(pool).await {
+            Ok(Some(w)) => std::sync::Arc::new(w),
+            res => {
+                let why = match res {
+                    Ok(None) => "WHATSAPP_CONFIG_MISSING".to_string(),
+                    Ok(Some(_)) => unreachable!("handled above"),
+                    Err(e) => format!("WHATSAPP_CONFIG_UNUSABLE:{e}"),
+                };
+                if release {
+                    return Err(why.into());
+                }
+                tracing::warn!(%why, "whatsapp real adapter selected but unusable — dev mock fallback");
+                mock.whatsapp
+            }
+        },
+        other => {
+            // Unknown/unimplemented adapter — fail closed everywhere.
+            return Err(format!("WHATSAPP_ADAPTER_UNSUPPORTED:{other}").into());
         }
     };
-    dr_integrations::Providers {
+
+    // PAYMENT/PAYOUT/TRYON: real adapters are not wired in the worker yet
+    // (payment gateway loading lands with its driver PR). Selecting one
+    // fails closed rather than silently dispatching to mock.
+    for (cat, adapter) in [
+        ("PAYMENT", config.adapter("PAYMENT")),
+        ("PAYOUT", config.adapter("PAYOUT")),
+        ("TRYON", config.adapter("TRYON")),
+    ] {
+        if !matches!(adapter, "mock" | "disabled") {
+            return Err(format!("{cat}_ADAPTER_NOT_WIRED:{adapter}").into());
+        }
+    }
+
+    Ok(dr_integrations::Providers {
         payment: mock.payment,
         payout: mock.payout,
-        whatsapp: std::sync::Arc::new(whatsapp),
+        whatsapp,
         tryon: mock.tryon,
-    }
+    })
 }
 
 async fn load_whatsapp(
