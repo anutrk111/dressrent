@@ -2523,6 +2523,13 @@ pub struct WorkerHealth {
     pub outbox_dead: i64,
     pub scheduled_pending: i64,
     pub oldest_pending_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Sanitized provider metrics: command backlog by state + oldest
+    /// unprocessed payment event age. Counts/ages only — never payloads.
+    pub provider_commands_pending: i64,
+    pub provider_commands_unknown: i64,
+    pub payment_events_unprocessed: i64,
+    /// Threshold alerts — stable codes an ops dashboard/alerter can key on.
+    pub alerts: Vec<String>,
     pub controls: Vec<(String, bool)>,
 }
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -2575,6 +2582,45 @@ pub async fn worker_health(pool: &PgPool) -> Result<WorkerHealth, AdminError> {
     )
     .fetch_all(pool)
     .await?;
+    // Sanitized provider metrics — counts and ages only.
+    let pc_pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM provider_commands WHERE state IN ('PENDING','SUBMITTING')",
+    )
+    .fetch_one(pool)
+    .await?;
+    let pc_unknown: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM provider_commands WHERE state='UNKNOWN'")
+            .fetch_one(pool)
+            .await?;
+    let pe_unprocessed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM provider_events WHERE status <> 'PROCESSED'")
+            .fetch_one(pool)
+            .await?;
+    // Alert thresholds — counts/ages only; severity is ops policy, the
+    // codes are stable for dashboards and alert rules.
+    let mut alerts: Vec<String> = Vec::new();
+    if dead > 0 {
+        alerts.push("OUTBOX_DEAD_ITEMS".into());
+    }
+    if pending > 0
+        && oldest
+            .map(|t| chrono::Utc::now() - t > chrono::Duration::minutes(15))
+            .unwrap_or(false)
+    {
+        alerts.push("OUTBOX_STUCK".into());
+    }
+    if pc_unknown > 0 {
+        alerts.push("PROVIDER_OUTCOME_UNKNOWN".into());
+    }
+    if pc_pending > 100 {
+        alerts.push("PROVIDER_COMMAND_BACKLOG".into());
+    }
+    if pe_unprocessed > 0 {
+        alerts.push("PAYMENT_EVENTS_UNPROCESSED".into());
+    }
+    if sched_pending > 500 {
+        alerts.push("SCHEDULED_BACKLOG".into());
+    }
     Ok(WorkerHealth {
         heartbeats,
         outbox_pending: pending,
@@ -2582,6 +2628,10 @@ pub async fn worker_health(pool: &PgPool) -> Result<WorkerHealth, AdminError> {
         outbox_dead: dead,
         scheduled_pending: sched_pending,
         oldest_pending_at: oldest,
+        provider_commands_pending: pc_pending,
+        provider_commands_unknown: pc_unknown,
+        payment_events_unprocessed: pe_unprocessed,
+        alerts,
         controls,
     })
 }
