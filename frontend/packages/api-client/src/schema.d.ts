@@ -2085,7 +2085,7 @@ export interface components {
             request_id: string;
         };
         /** @enum {string} */
-        Category: "PAYMENT" | "PAYOUT" | "WHATSAPP" | "STORAGE" | "TRYON" | "OTP";
+        Category: "PAYMENT" | "PAYOUT" | "WHATSAPP" | "STORAGE" | "TRYON" | "OTP" | "NOTIFICATION" | "ANALYTICS";
         CategoryRow: {
             /** Format: uuid */
             id: string;

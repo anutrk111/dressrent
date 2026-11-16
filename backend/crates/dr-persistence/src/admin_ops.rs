@@ -1949,6 +1949,27 @@ pub async fn set_listing_state(
     action: &str,
     actor: Uuid,
 ) -> Result<String, AdminError> {
+    // PUBLISH: company-owned DRAFT -> ACTIVE only. Partner listings reach
+    // ACTIVE through the offer-acceptance flow, never via this action.
+    if action == "PUBLISH" {
+        let changed: String = sqlx::query_scalar(
+            "UPDATE listings SET publication_state='ACTIVE' WHERE id=$1 AND ownership='COMPANY' AND publication_state='DRAFT' RETURNING publication_state",
+        )
+        .bind(listing)
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or_default();
+        if changed.is_empty() {
+            return Err(AdminError::InvalidState);
+        }
+        sqlx::query("INSERT INTO audit_events (actor_id,event_type,aggregate_id,payload) VALUES ($1,'catalog.listing_state',$2,$3)")
+            .bind(actor)
+            .bind(listing)
+            .bind(serde_json::json!({"action":"PUBLISH","state":changed}))
+            .execute(pool)
+            .await?;
+        return Ok(changed);
+    }
     let target = match action {
         "PAUSE" => ("ACTIVE", "PAUSED"),
         "RESUME" => ("PAUSED", "ACTIVE"),

@@ -231,6 +231,14 @@ pub async fn create_checkout(
                 .fetch_one(&state.pool)
                 .await
                 .map_err(|_| err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
+            // Fire-and-forget analytics — spawned task, errors swallowed
+            // inside Ga4Client::send; can never affect checkout.
+            if let Some(ga) = state.analytics.clone() {
+                let mut ev =
+                    dr_integrations::analytics::AnalyticsEvent::new("checkout_created", "api");
+                ev.prop("has_agreement", serde_json::json!(true));
+                tokio::spawn(async move { ga.send(&ev).await });
+            }
             Ok((
                 StatusCode::OK,
                 serde_json::json!({
