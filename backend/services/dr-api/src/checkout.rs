@@ -312,19 +312,6 @@ async fn razorpay_order(
             ));
         }
     }
-    // Retry safety: a provider order already persisted for this payment is
-    // reused — we never create a second provider-side order on retry.
-    // (Reuse of OUR stored id; no provider-idempotency claim is made.)
-    if let Ok(Some(existing)) = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT provider_order_id FROM payments WHERE id=$1",
-    )
-    .bind(payment)
-    .fetch_one(&state.pool)
-    .await
-        && !existing.is_empty()
-    {
-        return Ok(Some(existing));
-    }
     let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
         Ok(Some(c)) => c,
         Ok(None) => {
@@ -386,6 +373,22 @@ async fn razorpay_order(
             id,
         ));
     };
+    // Retry safety: a REAL provider order already persisted for this
+    // payment is reused — never a second provider-side order on retry.
+    // The persistence layer writes the payment's own UUID as a placeholder
+    // for the mock flow; only a different, non-empty value is a provider
+    // order. (Reuse of OUR stored id; no provider-idempotency claim.)
+    if let Ok(Some(existing)) = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT provider_order_id FROM payments WHERE id=$1",
+    )
+    .bind(payment)
+    .fetch_one(&state.pool)
+    .await
+        && !existing.is_empty()
+        && existing != payment.to_string()
+    {
+        return Ok(Some(existing));
+    }
     let client =
         dr_integrations::drivers::razorpay::RazorpayClient::new(key_id.clone(), key_secret.clone());
     let order_id = client

@@ -101,14 +101,22 @@ pub struct OrderResponse {
 pub struct RazorpayClient {
     key_id: String,
     key_secret: String,
+    /// API base — overridable via RAZORPAY_BASE_URL for tests/local
+    /// stubs only; dr-config rejects the variable in staging/prod.
+    base_url: String,
     http: reqwest::Client,
 }
 
 impl RazorpayClient {
     pub fn new(key_id: String, key_secret: String) -> Self {
+        let base_url = std::env::var("RAZORPAY_BASE_URL")
+            .ok()
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or_else(|| "https://api.razorpay.com".into());
         Self {
             key_id,
             key_secret,
+            base_url,
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(15))
                 .build()
@@ -123,7 +131,7 @@ impl RazorpayClient {
     ) -> Result<serde_json::Value, RazorpayError> {
         let resp = self
             .http
-            .post(format!("https://api.razorpay.com{path}"))
+            .post(format!("{}{path}", self.base_url))
             .basic_auth(&self.key_id, Some(&self.key_secret))
             .json(body)
             .send()
@@ -189,7 +197,7 @@ impl RazorpayClient {
     ) -> Result<serde_json::Value, RazorpayError> {
         let resp = self
             .http
-            .get(format!("https://api.razorpay.com/v1/payments/{payment_id}"))
+            .get(format!("{}/v1/payments/{payment_id}", self.base_url))
             .basic_auth(&self.key_id, Some(&self.key_secret))
             .send()
             .await
