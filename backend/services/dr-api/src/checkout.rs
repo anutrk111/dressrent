@@ -284,20 +284,79 @@ pub async fn create_payment_order(
     .into_response()
 }
 
-/// Create a Razorpay order when the PAYMENT integration is configured for
-/// it. Returns Ok(None) when razorpay is not the configured provider (mock
-/// flow unchanged). Returns Err(response) on any provider/config failure —
-/// the caller must not return a payment order in that case.
+/// Selected PAYMENT adapter — same source dr-config validates at startup
+/// (`<CATEGORY>_ADAPTER`, default mock). Read here so checkout cannot drift
+/// from the startup selection.
+fn payment_adapter() -> String {
+    std::env::var("PAYMENT_ADAPTER").unwrap_or_else(|_| "mock".into())
+}
+
+/// Create a provider order when PAYMENT_ADAPTER=razorpay. Any missing,
+/// disabled, mismatched, undecryptable, or store-error state is a hard API
+/// error — never a mock/placeholder order. Ok(None) ONLY for an explicit
+/// mock/disabled adapter selection.
 async fn razorpay_order(
     state: &AppState,
     payment: Uuid,
     amount: i64,
     id: RequestId,
 ) -> Result<Option<String>, Response> {
+    match payment_adapter().as_str() {
+        "mock" | "disabled" => return Ok(None),
+        "razorpay" => {}
+        other => {
+            return Err(err(
+                &format!("PAYMENT_ADAPTER_UNSUPPORTED:{other}"),
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    }
+    // Retry safety: a provider order already persisted for this payment is
+    // reused — we never create a second provider-side order on retry.
+    // (Reuse of OUR stored id; no provider-idempotency claim is made.)
+    if let Ok(existing) = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT provider_order_id FROM payments WHERE id=$1",
+    )
+    .bind(payment)
+    .fetch_one(&state.pool)
+    .await
+    {
+        if let Some(existing) = existing.filter(|s| !s.is_empty()) {
+            return Ok(Some(existing));
+        }
+    }
     let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
-        Ok(Some(c)) if c.provider == "razorpay" => c,
-        _ => return Ok(None),
+        Ok(Some(c)) => c,
+        Ok(None) => {
+            return Err(err(
+                "PAYMENT_NOT_CONFIGURED",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+        Err(_) => {
+            return Err(err(
+                "DATABASE_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
     };
+    if stored.provider != "razorpay" {
+        return Err(err(
+            "PAYMENT_PROVIDER_MISMATCH",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    }
+    if !stored.enabled {
+        return Err(err(
+            "INTEGRATION_DISABLED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    }
     let Some(keyring) = state.integrations.keyring.as_ref() else {
         return Err(err(
             "ENCRYPTION_KEY_UNAVAILABLE",
@@ -402,15 +461,36 @@ pub async fn verify_payment_callback(
         })
         .into_response();
     };
+    // Same adapter gate as order creation: only an explicit mock adapter
+    // may report not_applicable; razorpay selection requires a real,
+    // enabled, decryptable config — lookup errors are 503, never
+    // "not_configured" or a false success.
+    if payment_adapter() == "mock" || payment_adapter() == "disabled" {
+        return Json(PaymentVerifyResponse {
+            verified: false,
+            provider_status: "not_applicable".into(),
+            request_id: id.0,
+        })
+        .into_response();
+    }
     let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
-        Ok(Some(c)) if c.provider == "razorpay" => c,
-        _ => {
-            return Json(PaymentVerifyResponse {
-                verified: false,
-                provider_status: "not_configured".into(),
-                request_id: id.0,
-            })
-            .into_response();
+        Ok(Some(c)) if c.provider == "razorpay" && c.enabled => c,
+        Ok(Some(_)) => {
+            return err(
+                "PAYMENT_PROVIDER_MISMATCH",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+        Ok(None) => {
+            return err(
+                "PAYMENT_NOT_CONFIGURED",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+        Err(_) => {
+            return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id);
         }
     };
     let Some(keyring) = state.integrations.keyring.as_ref() else {
