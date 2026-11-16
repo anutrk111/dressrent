@@ -274,17 +274,23 @@ async fn load_storage(
             secrets.get("access_key_id"),
             secrets.get("secret_access_key"),
         )
-        && let (Some(endpoint), Some(bucket)) = (
-            stored.settings.get("endpoint"),
-            stored
-                .settings
-                .get("private_bucket")
-                .or(stored.settings.get("catalog_bucket")),
-        )
+        && let Some(endpoint) = stored.settings.get("endpoint")
+        && let Some(private_bucket) = stored.settings.get("private_bucket")
+        && let Some(catalog_bucket) = stored
+            .settings
+            .get("catalog_bucket")
+            .or(Some(private_bucket))
     {
+        // Insecure endpoints (http/loopback) are dev-only; staging and
+        // production require HTTPS + a public host (SSRF guard).
+        let release = config.production || config.get("APP_ENV") == Some("staging");
+        if dr_integrations::s3::S3Store::validate_endpoint(endpoint, !release).is_err() {
+            return Err("STORAGE_ENDPOINT_REJECTED".into());
+        }
         return Ok(std::sync::Arc::new(dr_integrations::s3::S3Store::new(
             endpoint.clone(),
-            bucket.clone(),
+            private_bucket.clone(),
+            catalog_bucket.clone(),
             stored
                 .settings
                 .get("region")
@@ -297,12 +303,20 @@ async fn load_storage(
     if config.adapter("STORAGE") == "s3" {
         let endpoint = config.required("S3_ENDPOINT")?;
         let bucket = config.required("S3_BUCKET")?;
+        // Optional split buckets; single-bucket deployments set only S3_BUCKET.
+        let private_bucket = config.get("S3_PRIVATE_BUCKET").unwrap_or(bucket);
+        let catalog_bucket = config.get("S3_CATALOG_BUCKET").unwrap_or(bucket);
         let region = config.get("S3_REGION").unwrap_or("us-east-1").to_owned();
         let access_key = config.required("S3_ACCESS_KEY")?;
         let secret_key = config.required("S3_SECRET_KEY")?;
+        let release = config.production || config.get("APP_ENV") == Some("staging");
+        if dr_integrations::s3::S3Store::validate_endpoint(endpoint, !release).is_err() {
+            return Err("STORAGE_ENDPOINT_REJECTED".into());
+        }
         return Ok(std::sync::Arc::new(dr_integrations::s3::S3Store::new(
             endpoint.to_owned(),
-            bucket.to_owned(),
+            private_bucket.to_owned(),
+            catalog_bucket.to_owned(),
             region,
             access_key.to_owned(),
             secret_key.to_owned(),

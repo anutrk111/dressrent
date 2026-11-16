@@ -8,7 +8,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct S3Store {
     endpoint: String, // e.g. https://s3.ap-south-1.amazonaws.com or http://localhost:59000
-    bucket: String,
+    /// Host header value including a non-default port when present —
+    /// must match what reqwest actually sends or SigV4 fails.
+    host_header: String,
+    /// Server-generated keys are prefixed `{classification}/...` where
+    /// classification is PRIVATE or PUBLIC (media.rs). `private/` routes
+    /// to the private bucket; everything else to the catalog bucket.
+    /// Keys are never user-controlled, so the prefix is a trusted signal.
+    private_bucket: String,
+    catalog_bucket: String,
     region: String,
     access_key: String,
     secret_key: String,
@@ -16,16 +24,29 @@ pub struct S3Store {
 }
 
 impl S3Store {
+    /// `private_bucket`/`catalog_bucket` may be equal for single-bucket
+    /// deployments — routing is explicit either way.
     pub fn new(
         endpoint: String,
-        bucket: String,
+        private_bucket: String,
+        catalog_bucket: String,
         region: String,
         access_key: String,
         secret_key: String,
     ) -> Self {
+        let endpoint = endpoint.trim_end_matches('/').to_string();
+        let host_header = url::Url::parse(&endpoint)
+            .ok()
+            .map(|u| match u.port() {
+                Some(port) => format!("{}:{}", u.host_str().unwrap_or_default(), port),
+                None => u.host_str().unwrap_or_default().to_string(),
+            })
+            .unwrap_or_default();
         Self {
-            endpoint: endpoint.trim_end_matches('/').to_string(),
-            bucket,
+            endpoint,
+            host_header,
+            private_bucket,
+            catalog_bucket,
             region,
             access_key,
             secret_key,
@@ -34,6 +55,27 @@ impl S3Store {
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
         }
+    }
+
+    pub(crate) fn bucket_for(&self, key: &str) -> &str {
+        if key.starts_with("private/") {
+            &self.private_bucket
+        } else {
+            &self.catalog_bucket
+        }
+    }
+
+    /// Endpoint guard: release envs require HTTPS + a public host (SSRF);
+    /// dev/test additionally allow http + loopback for local MinIO.
+    pub fn validate_endpoint(
+        endpoint: &str,
+        allow_insecure_dev: bool,
+    ) -> Result<(), ProviderError> {
+        if allow_insecure_dev {
+            url::Url::parse(endpoint).map_err(|_| ProviderError)?;
+            return Ok(());
+        }
+        crate::connector::validate_rest_url(endpoint).map_err(|_| ProviderError)
     }
 
     fn amz_date(&self) -> String {
@@ -61,13 +103,14 @@ impl S3Store {
         payload: &[u8],
         amz_date: &str,
     ) -> String {
-        let host = url::Url::parse(&format!("{}{}", self.endpoint, url_path))
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned))
-            .unwrap_or_default();
         let payload_hash = hex(&Sha256::digest(payload));
-        let canonical_headers = format!("host:{host}\nx-amz-date:{amz_date}\n");
-        let signed_names = "host;x-amz-date";
+        // Every x-amz-* header actually sent must be signed — including
+        // x-amz-content-sha256 — or S3 rejects the request.
+        let canonical_headers = format!(
+            "host:{}\nx-amz-content-sha256:{}\nx-amz-date:{}\n",
+            self.host_header, payload_hash, amz_date
+        );
+        let signed_names = "host;x-amz-content-sha256;x-amz-date";
         let canonical_request =
             format!("{method}\n{url_path}\n\n{canonical_headers}\n{signed_names}\n{payload_hash}");
         let scope = format!("{}/{}/{}/aws4_request", &amz_date[..8], self.region, "s3");
@@ -92,7 +135,8 @@ impl S3Store {
         key: &str,
         body: Option<Vec<u8>>,
     ) -> Result<reqwest::Response, ProviderError> {
-        let path = format!("/{}/{}", self.bucket, key);
+        let bucket = self.bucket_for(key);
+        let path = format!("/{}/{}", bucket, encode_path(key));
         let url = format!("{}{}", self.endpoint, path);
         let amz = self.amz_date();
         let payload = body.clone().unwrap_or_default();
@@ -147,6 +191,20 @@ fn hmac(key: &[u8], msg: &[u8]) -> Vec<u8> {
 }
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+/// Percent-encode an object key for the URL path — unreserved chars pass
+/// through, everything else is %XX UTF-8. '/' separators are preserved.
+fn encode_path(key: &str) -> String {
+    let mut out = String::with_capacity(key.len());
+    for b in key.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 /// Howard Hinnant's civil-from-days — UTC calendar date from unix days.
 fn civil_from_days(z: i64) -> (i64, i64, i64) {

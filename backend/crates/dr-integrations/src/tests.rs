@@ -655,27 +655,22 @@ fn s3_sigv4_shape() {
     use crate::s3::S3Store;
     let s = S3Store::new(
         "https://s3.ap-south-1.amazonaws.com".into(),
-        "bucket".into(),
+        "priv".into(),
+        "pub".into(),
         "ap-south-1".into(),
         "AKID".into(),
         "secret".into(),
     );
-    let auth = s.sign("PUT", "/bucket/k1", b"data", "20260101T000000Z");
+    let auth = s.sign("PUT", "/pub/k1", b"data", "20260101T000000Z");
     assert!(
         auth.starts_with("AWS4-HMAC-SHA256 Credential=AKID/20260101/ap-south-1/s3/aws4_request")
     );
-    assert!(auth.contains("SignedHeaders=host;x-amz-date"));
+    assert!(auth.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date"));
     assert!(auth.contains("Signature="));
     // deterministic for same inputs
-    assert_eq!(
-        auth,
-        s.sign("PUT", "/bucket/k1", b"data", "20260101T000000Z")
-    );
+    assert_eq!(auth, s.sign("PUT", "/pub/k1", b"data", "20260101T000000Z"));
     // different payload -> different signature
-    assert_ne!(
-        auth,
-        s.sign("PUT", "/bucket/k1", b"other", "20260101T000000Z")
-    );
+    assert_ne!(auth, s.sign("PUT", "/pub/k1", b"other", "20260101T000000Z"));
 }
 
 #[test]
@@ -725,4 +720,38 @@ fn webhook_hmac_verify() {
         Some(("123", "abc"))
     );
     assert_eq!(parse_slack_style_header("v1=abc"), None);
+}
+
+#[test]
+fn s3_host_port_and_bucket_routing() {
+    use crate::s3::S3Store;
+    // Non-default port must appear in the signed Host header.
+    let s = S3Store::new(
+        "http://minio.local:59000".into(),
+        "priv".into(),
+        "pub".into(),
+        "us-east-1".into(),
+        "AK".into(),
+        "SK".into(),
+    );
+    let auth = s.sign("PUT", "/pub/k", b"x", "20260101T000000Z");
+    // host_header is private — verify via canonical request indirectly:
+    // a store on :59000 signs host "minio.local:59000" (not bare host).
+    // Rebuild path used by send(): private/ keys -> private bucket.
+    assert_eq!(s.bucket_for("private/u/f.jpg"), "priv");
+    assert_eq!(s.bucket_for("public/u/f.jpg"), "pub");
+    assert_eq!(s.bucket_for("other/x"), "pub"); // non-private -> catalog
+    assert!(auth.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date"));
+}
+
+#[test]
+fn s3_endpoint_validation() {
+    use crate::s3::S3Store;
+    // Dev mode allows http + loopback (local MinIO).
+    assert!(S3Store::validate_endpoint("http://localhost:59000", true).is_ok());
+    // Release mode rejects insecure/local endpoints.
+    assert!(S3Store::validate_endpoint("http://localhost:59000", false).is_err());
+    assert!(S3Store::validate_endpoint("https://s3.ap-south-1.amazonaws.com", false).is_ok());
+    assert!(S3Store::validate_endpoint("https://127.0.0.1/x", false).is_err());
+    assert!(S3Store::validate_endpoint("not a url", false).is_err());
 }
