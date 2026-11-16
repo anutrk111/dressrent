@@ -113,10 +113,16 @@ impl RazorpayClient {
             .ok()
             .filter(|u| !u.trim().is_empty())
             .unwrap_or_else(|| "https://api.razorpay.com".into());
+        Self::with_base_url(key_id, key_secret, base_url)
+    }
+
+    /// Explicit base URL — used by the API when AppState carries a
+    /// test-only override; production always passes the default.
+    pub fn with_base_url(key_id: String, key_secret: String, base_url: String) -> Self {
         Self {
             key_id,
             key_secret,
-            base_url,
+            base_url: base_url.trim_end_matches('/').to_string(),
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(15))
                 .build()

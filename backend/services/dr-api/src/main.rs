@@ -194,6 +194,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             )),
             _ => None,
         },
+        payment_adapter: config.adapter("PAYMENT").to_owned(),
+        razorpay_base_url: None,
         integrations: Arc::new(IntegrationsRuntime {
             keyring,
             transport: Arc::new(dr_integrations::probe::HttpTransport::new()),

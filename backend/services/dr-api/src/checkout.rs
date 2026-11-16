@@ -284,11 +284,10 @@ pub async fn create_payment_order(
     .into_response()
 }
 
-/// Selected PAYMENT adapter — same source dr-config validates at startup
-/// (`<CATEGORY>_ADAPTER`, default mock). Read here so checkout cannot drift
-/// from the startup selection.
-fn payment_adapter() -> String {
-    std::env::var("PAYMENT_ADAPTER").unwrap_or_else(|_| "mock".into())
+/// Selected PAYMENT adapter captured on AppState at startup from the
+/// validated runtime config — never re-read from env per request.
+fn payment_adapter(state: &AppState) -> &str {
+    state.payment_adapter.as_str()
 }
 
 /// Create a provider order when PAYMENT_ADAPTER=razorpay. Any missing,
@@ -301,7 +300,7 @@ async fn razorpay_order(
     amount: i64,
     id: RequestId,
 ) -> Result<Option<String>, Response> {
-    match payment_adapter().as_str() {
+    match payment_adapter(state) {
         "mock" | "disabled" => return Ok(None),
         "razorpay" => {}
         other => {
@@ -373,36 +372,84 @@ async fn razorpay_order(
             id,
         ));
     };
-    // Retry safety: a REAL provider order already persisted for this
-    // payment is reused — never a second provider-side order on retry.
-    // The persistence layer writes the payment's own UUID as a placeholder
-    // for the mock flow; only a different, non-empty value is a provider
-    // order. (Reuse of OUR stored id; no provider-idempotency claim.)
-    if let Ok(Some(existing)) = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT provider_order_id FROM payments WHERE id=$1",
+    // Serialize order creation per payment: SELECT ... FOR UPDATE locks
+    // the payment row for the whole check -> provider-call -> persist
+    // sequence, so concurrent requests (any instance) cannot both create
+    // provider orders. The row lock is held during the provider HTTP call,
+    // bounded by the client's 15s request timeout; on provider failure the
+    // transaction rolls back and the lock releases for the next caller.
+    // A lookup/claim/persist error is a hard failure — never "no order".
+    // (Reuse of OUR stored id only; no Razorpay-side idempotency claim.)
+    let mut tx = match state.pool.begin().await {
+        Ok(t) => t,
+        Err(_) => {
+            return Err(err(
+                "DATABASE_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
+    let existing: Option<String> = match sqlx::query_scalar::<_, Option<String>>(
+        "SELECT provider_order_id FROM payments WHERE id=$1 FOR UPDATE",
     )
     .bind(payment)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await
+    {
+        Ok(v) => v,
+        Err(_) => {
+            return Err(err(
+                "DATABASE_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
+    // The persistence layer writes the payment's own UUID as a placeholder
+    // for the mock flow; only a different, non-empty value is a real
+    // provider order and may be reused.
+    if let Some(existing) = existing
         && !existing.is_empty()
         && existing != payment.to_string()
     {
+        let _ = tx.rollback().await;
         return Ok(Some(existing));
     }
-    let client =
-        dr_integrations::drivers::razorpay::RazorpayClient::new(key_id.clone(), key_secret.clone());
-    let order_id = client
-        .create_order(amount, &payment.to_string())
-        .await
-        .map_err(|_| err("PROVIDER_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
-    // Persist the real provider order id — the placeholder is replaced.
+    let client = dr_integrations::drivers::razorpay::RazorpayClient::with_base_url(
+        key_id.clone(),
+        key_secret.clone(),
+        state
+            .razorpay_base_url
+            .clone()
+            .unwrap_or_else(|| "https://api.razorpay.com".into()),
+    );
+    let order_id = match client.create_order(amount, &payment.to_string()).await {
+        Ok(v) => v,
+        Err(_) => {
+            let _ = tx.rollback().await;
+            return Err(err(
+                "PROVIDER_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
     if sqlx::query("UPDATE payments SET provider_order_id=$2 WHERE id=$1")
         .bind(payment)
         .bind(&order_id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await
         .is_err()
     {
+        let _ = tx.rollback().await;
+        return Err(err(
+            "DATABASE_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    }
+    if tx.commit().await.is_err() {
         return Err(err(
             "DATABASE_UNAVAILABLE",
             StatusCode::SERVICE_UNAVAILABLE,
@@ -467,7 +514,7 @@ pub async fn verify_payment_callback(
     // may report not_applicable; razorpay selection requires a real,
     // enabled, decryptable config — lookup errors are 503, never
     // "not_configured" or a false success.
-    if payment_adapter() == "mock" || payment_adapter() == "disabled" {
+    if matches!(payment_adapter(&state), "mock" | "disabled") {
         return Json(PaymentVerifyResponse {
             verified: false,
             provider_status: "not_applicable".into(),

@@ -1,8 +1,9 @@
 #![cfg(feature = "db-tests")]
 //! PAYMENT_ADAPTER=razorpay must fail closed on every missing/disabled/
-//! mismatched/undecryptable state — never fall back to a mock order.
-//! Uses a local TCP stub for the Razorpay API (RAZORPAY_BASE_URL is a
-//! test-only override rejected by dr-config in staging/prod).
+//! mismatched/undecryptable state — never fall back to a mock order —
+//! and concurrent order creation must yield exactly one provider order.
+//! Uses a local TCP stub via AppState.razorpay_base_url (test-only;
+//! rejected by dr-config in staging/prod).
 use axum::{
     body::Body,
     http::{Request, StatusCode},
@@ -14,15 +15,23 @@ use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
+use std::time::Duration;
 use tokio::{io::AsyncReadExt, io::AsyncWriteExt, net::TcpListener};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 mod common;
-use common::{admin_token, checkout_for, dt, item, login_token, slot, unit, user};
+use common::{admin_token, checkout_for, dt, item, login_token, slot, unit};
 
-fn app(pool: &PgPool) -> axum::Router {
-    router(AppState::for_tests(pool.clone()))
+fn state(pool: &PgPool, adapter: &str, base_url: Option<String>) -> AppState {
+    let mut s = AppState::for_tests(pool.clone());
+    s.payment_adapter = adapter.to_owned();
+    s.razorpay_base_url = base_url;
+    s
+}
+
+fn app(pool: &PgPool, adapter: &str, base_url: Option<String>) -> axum::Router {
+    router(state(pool, adapter, base_url))
 }
 
 async fn call(
@@ -55,7 +64,8 @@ async fn call(
 const RAZORPAY: &str = r#"{"provider":"razorpay","environment":"SANDBOX","settings":{},"secrets":{"key_id":"rzp_test_abcdefghij","key_secret":"fake-key-secret-value","webhook_secret":"fake-webhook-secret"}}"#;
 
 /// Minimal Razorpay API stub: counts hits, returns a canned order id.
-async fn fake_razorpay() -> (String, Arc<AtomicUsize>) {
+/// `delay` widens the race window for the concurrency test.
+async fn fake_razorpay(delay: Duration) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let hits = Arc::new(AtomicUsize::new(0));
@@ -66,6 +76,7 @@ async fn fake_razorpay() -> (String, Arc<AtomicUsize>) {
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
                 let _ = sock.read(&mut buf).await;
+                tokio::time::sleep(delay).await;
                 let body = br#"{"id":"order_rzp_test_123","entity":"order","amount":100,"currency":"INR"}"#;
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
@@ -90,24 +101,17 @@ async fn payment_order(app: &axum::Router, tok: &str, session: Uuid) -> (StatusC
     .await
 }
 
-#[sqlx::test(migrations = "../../../db/migrations")]
-async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
-    // Env is process-global: walk the whole matrix in this one test.
-    unsafe {
-        std::env::set_var("PAYMENT_ADAPTER", "mock");
-    }
-    let app = app(&pool);
-    let admin = admin_token(&pool, &app, "+919900000001").await;
+async fn seed_session(pool: &PgPool, app: &axum::Router) -> (Uuid, String) {
     // Customer with a known mobile so OTP login works.
     let who: Uuid =
         sqlx::query_scalar("INSERT INTO users (mobile) VALUES ('+919900000002') RETURNING id")
-            .fetch_one(&pool)
+            .fetch_one(pool)
             .await
             .unwrap();
-    let token = login_token(&app, &pool, "+919900000002").await;
-    let (u, d) = (unit(&pool).await, slot(&pool, "DELIVERY", 5).await);
+    let token = login_token(app, pool, "+919900000002").await;
+    let (u, d) = (unit(pool).await, slot(pool, "DELIVERY", 5).await);
     let session = checkout_for(
-        &pool,
+        pool,
         who,
         &[item(
             u,
@@ -119,12 +123,19 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
     )
     .await
     .unwrap();
+    (session, token)
+}
+
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
+    let admin_app = app(&pool, "mock", None);
+    let admin = admin_token(&pool, &admin_app, "+919900000001").await;
+    let (session, token) = seed_session(&pool, &admin_app).await;
 
     // 1. Explicit mock adapter -> existing mock behaviour.
-    let (status, body) = payment_order(&app, &token, session).await;
+    let mock_app = app(&pool, "mock", None);
+    let (status, body) = payment_order(&mock_app, &token, session).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    // Mock flow: no real provider order — id is absent/null or the
-    // internal payment placeholder, never a provider order id.
     let po = body["provider_order_id"].as_str().unwrap_or("");
     assert!(
         po.is_empty() || po == body["payment_id"].as_str().unwrap(),
@@ -132,14 +143,14 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
     );
 
     // 2. razorpay selected, no config row -> hard failure, never mock.
-    unsafe { std::env::set_var("PAYMENT_ADAPTER", "razorpay") };
-    let (status, body) = payment_order(&app, &token, session).await;
+    let rzp = app(&pool, "razorpay", None);
+    let (status, body) = payment_order(&rzp, &token, session).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert_eq!(body["code"], "PAYMENT_NOT_CONFIGURED", "{body}");
 
     // 3. razorpay selected, config present but DISABLED -> failure.
     let (status, _) = call(
-        &app,
+        &admin_app,
         "PUT",
         "/api/v1/admin/integrations/payment",
         Some(&admin),
@@ -148,7 +159,7 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
     let (status, _) = call(
-        &app,
+        &admin_app,
         "POST",
         "/api/v1/admin/integrations/payment/enablement",
         Some(&admin),
@@ -156,13 +167,13 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let (status, body) = payment_order(&app, &token, session).await;
+    let (status, body) = payment_order(&rzp, &token, session).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert_eq!(body["code"], "INTEGRATION_DISABLED", "{body}");
 
     // 4. razorpay selected, wrong provider -> failure.
     call(
-        &app,
+        &admin_app,
         "POST",
         "/api/v1/admin/integrations/payment/enablement",
         Some(&admin),
@@ -173,7 +184,7 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let (status, body) = payment_order(&app, &token, session).await;
+    let (status, body) = payment_order(&rzp, &token, session).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert_eq!(body["code"], "PAYMENT_PROVIDER_MISMATCH", "{body}");
     sqlx::query("UPDATE integration_configs SET provider='razorpay' WHERE category='PAYMENT'")
@@ -186,7 +197,7 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let (status, body) = payment_order(&app, &token, session).await;
+    let (status, body) = payment_order(&rzp, &token, session).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert_eq!(body["code"], "INTEGRATION_SECRET_UNREADABLE", "{body}");
 
@@ -198,7 +209,7 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
         .await
         .unwrap();
     let (status, _) = call(
-        &app,
+        &admin_app,
         "PUT",
         "/api/v1/admin/integrations/payment",
         Some(&admin),
@@ -207,27 +218,129 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
     call(
-        &app,
+        &admin_app,
         "POST",
         "/api/v1/admin/integrations/payment/enablement",
         Some(&admin),
         r#"{"enabled":true}"#,
     )
     .await;
-    let (base, hits) = fake_razorpay().await;
-    unsafe { std::env::set_var("RAZORPAY_BASE_URL", &base) };
-    let (status, body) = payment_order(&app, &token, session).await;
+    let (base, hits) = fake_razorpay(Duration::ZERO).await;
+    let rzp_stub = app(&pool, "razorpay", Some(base));
+    let (status, body) = payment_order(&rzp_stub, &token, session).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["provider_order_id"], "order_rzp_test_123", "{body}");
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
-    // 7. Retry reuses the stored provider order — no second provider call.
-    let (status, body) = payment_order(&app, &token, session).await;
+    // 7. Sequential retry reuses the stored provider order.
+    let (status, body) = payment_order(&rzp_stub, &token, session).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["provider_order_id"], "order_rzp_test_123", "{body}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+}
+
+/// Two simultaneous payment-order requests for one session must produce
+/// exactly one provider order; both callers get the same stored id.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn razorpay_concurrent_orders_single_provider_call(pool: PgPool) {
+    let admin_app = app(&pool, "mock", None);
+    let admin = admin_token(&pool, &admin_app, "+919900000011").await;
+    let (session, token) = seed_session(&pool, &admin_app).await;
+    // Warm the payment row via mock so both racers hit the reuse path.
+    let mock_app = app(&pool, "mock", None);
+    let (status, _) = payment_order(&mock_app, &token, session).await;
+    assert_eq!(status, StatusCode::OK);
+    // Valid enabled razorpay config.
+    let (status, _) = call(
+        &admin_app,
+        "PUT",
+        "/api/v1/admin/integrations/payment",
+        Some(&admin),
+        RAZORPAY,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    call(
+        &admin_app,
+        "POST",
+        "/api/v1/admin/integrations/payment/enablement",
+        Some(&admin),
+        r#"{"enabled":true}"#,
+    )
+    .await;
+    // Stub with a delay so both requests overlap inside the row lock.
+    let (base, hits) = fake_razorpay(Duration::from_millis(150)).await;
+    let rzp = app(&pool, "razorpay", Some(base));
+    let (r1, r2) = tokio::join!(
+        payment_order(&rzp, &token, session),
+        payment_order(&rzp, &token, session),
+    );
+    assert_eq!(r1.0, StatusCode::OK, "{:?}", r1.1);
+    assert_eq!(r2.0, StatusCode::OK, "{:?}", r2.1);
+    assert_eq!(r1.1["provider_order_id"], "order_rzp_test_123");
+    assert_eq!(r2.1["provider_order_id"], "order_rzp_test_123");
     assert_eq!(
         hits.load(Ordering::SeqCst),
         1,
-        "retry must not create a second provider order"
+        "concurrent requests must create exactly one provider order"
     );
+    // Stored value agrees.
+    let stored: Option<String> = sqlx::query_scalar(
+        "SELECT provider_order_id FROM payments p JOIN checkout_sessions cs ON cs.id=p.checkout_session_id WHERE cs.id=$1",
+    )
+    .bind(session)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored.as_deref(), Some("order_rzp_test_123"));
+}
+
+/// If the existing-order lookup/claim fails, the request must fail before
+/// any provider call is made — never treated as "no existing order".
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn razorpay_claim_failure_never_calls_provider(pool: PgPool) {
+    let admin_app = app(&pool, "mock", None);
+    let admin = admin_token(&pool, &admin_app, "+919900000012").await;
+    let (session, token) = seed_session(&pool, &admin_app).await;
+    // Payment row exists (mock placeholder) so create_payment_order takes
+    // the existing-row path — no payments UPDATE before our claim.
+    let mock_app = app(&pool, "mock", None);
+    let (status, _) = payment_order(&mock_app, &token, session).await;
+    assert_eq!(status, StatusCode::OK);
+    // Valid enabled razorpay config + stub.
+    let (status, _) = call(
+        &admin_app,
+        "PUT",
+        "/api/v1/admin/integrations/payment",
+        Some(&admin),
+        RAZORPAY,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    call(
+        &admin_app,
+        "POST",
+        "/api/v1/admin/integrations/payment/enablement",
+        Some(&admin),
+        r#"{"enabled":true}"#,
+    )
+    .await;
+    let (base, hits) = fake_razorpay(Duration::ZERO).await;
+    let rzp = app(&pool, "razorpay", Some(base));
+    // Break the claim SELECT: provider_order_id column missing.
+    sqlx::query("ALTER TABLE payments RENAME COLUMN provider_order_id TO provider_order_id_bak")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, body) = payment_order(&rzp, &token, session).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "claim failure must precede provider call"
+    );
+    sqlx::query("ALTER TABLE payments RENAME COLUMN provider_order_id_bak TO provider_order_id")
+        .execute(&pool)
+        .await
+        .unwrap();
 }

@@ -44,6 +44,11 @@ pub struct AppState {
     /// GA4 Measurement Protocol client — None when unconfigured; sends are
     /// fire-and-forget and can never fail a request path.
     pub analytics: Option<std::sync::Arc<dr_integrations::analytics::Ga4Client>>,
+    /// Selected PAYMENT adapter captured at startup from validated config
+    /// (same value dr-config guards). Never read from env per-request.
+    pub payment_adapter: String,
+    /// Test-only Razorpay API base override; None in every real deployment.
+    pub razorpay_base_url: Option<String>,
 }
 
 /// Test-only webhook secret; production requires GATEWAY_WEBHOOK_SECRET and
@@ -64,6 +69,8 @@ impl AppState {
             webhook_secret: Some(TEST_WEBHOOK_SECRET.to_vec().into()),
             integrations: integrations::IntegrationsRuntime::for_tests(),
             analytics: None,
+            payment_adapter: "mock".into(),
+            razorpay_base_url: None,
         }
     }
     /// Test construction with a chosen probe transport / release mode.
