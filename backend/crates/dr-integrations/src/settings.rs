@@ -207,7 +207,25 @@ pub fn providers(category: Category) -> Vec<ProviderSpec> {
             testable: true,
             note: None,
         }),
-        Category::Whatsapp => out.push(ProviderSpec {
+        Category::Whatsapp => {
+            out.push(ProviderSpec {
+                key: "meta_whatsapp",
+                label: "Meta WhatsApp Business Cloud API",
+                candidate: false,
+                environments: vec![Environment::Sandbox, Environment::Live],
+                fields: vec![
+                    field("phone_number_id", "Phone number ID", FieldKind::Identifier, true),
+                    field("template_name", "Approved template name", FieldKind::Text, true),
+                    field("template_language", "Template language code", FieldKind::Text, true),
+                    field("access_token", "Access token", FieldKind::Secret, true),
+                    field("app_secret", "App secret (webhook verify)", FieldKind::Secret, false),
+                ],
+                testable: true,
+                note: Some(
+                    "Requires an approved message template and a WhatsApp Business account; delivery-status webhook verified over raw body.",
+                ),
+            });
+            out.push(ProviderSpec {
             key: "other",
             label: "Other — provider not selected",
             candidate: false,
@@ -222,7 +240,8 @@ pub fn providers(category: Category) -> Vec<ProviderSpec> {
             note: Some(
                 "Provider not selected (docs/11); credentials can be stored but cannot be verified.",
             ),
-        }),
+            });
+        }
         Category::Tryon => out.push(ProviderSpec {
             key: "other",
             label: "Other — provider not selected",
