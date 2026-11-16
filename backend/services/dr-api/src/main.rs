@@ -167,9 +167,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let redis = redis::Client::open(config.required("REDIS_URL")?)?;
-    // Only mock adapters exist in P1; real adapters are validated at build time
-    // by validate_registry and wired here when implemented.
+    // Mock provider for OTP; storage selects a real S3-compatible driver
+    // when STORAGE_ADAPTER=s3 with S3_* env credentials, else mock (dev).
     let provider = std::sync::Arc::new(dr_integrations::MockProvider::default());
+    let storage = load_storage(&pool, keyring.as_ref(), &config).await?;
     let app = dr_api::router(AppState {
         pool,
         redis,
@@ -179,7 +180,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .to_vec()
             .into(),
         otp: provider.clone(),
-        storage: provider,
+        storage: storage.clone(),
         otp_fixed_code: config.get("OTP_FIXED_CODE").map(str::to_owned),
         webhook_secret: config
             .get("GATEWAY_WEBHOOK_SECRET")
@@ -249,4 +250,62 @@ async fn shutdown() {
     {
         let _ = tokio::signal::ctrl_c().await;
     }
+}
+
+/// Storage driver selection: integration_configs STORAGE/s3_compatible
+/// (secrets decrypted via keyring) takes precedence; S3_* env vars are the
+/// fallback; otherwise mock for development.
+async fn load_storage(
+    pool: &sqlx::PgPool,
+    keyring: Option<&dr_integrations::secret_box::Keyring>,
+    config: &dr_config::Config,
+) -> Result<std::sync::Arc<dyn dr_integrations::ObjectStore>, Box<dyn std::error::Error>> {
+    use dr_integrations::secret_box::aad;
+    if let Ok(Some(stored)) = dr_persistence::integrations::get(pool, "STORAGE").await
+        && stored.provider == "s3_compatible"
+        && let Some(kr) = keyring
+    {
+        if let Ok(secrets) = kr.open_map(
+            stored.key_id.as_deref(),
+            stored.secret_nonce.as_deref(),
+            stored.secret_ciphertext.as_deref(),
+            &aad("STORAGE", "s3_compatible", &stored.environment),
+        ) && let (Some(ak), Some(sk)) = (
+            secrets.get("access_key_id"),
+            secrets.get("secret_access_key"),
+        ) && let (Some(endpoint), Some(bucket)) = (
+            stored.settings.get("endpoint"),
+            stored
+                .settings
+                .get("private_bucket")
+                .or(stored.settings.get("catalog_bucket")),
+        ) {
+            return Ok(std::sync::Arc::new(dr_integrations::s3::S3Store::new(
+                endpoint.clone(),
+                bucket.clone(),
+                stored
+                    .settings
+                    .get("region")
+                    .cloned()
+                    .unwrap_or_else(|| "us-east-1".to_string()),
+                ak.clone(),
+                sk.clone(),
+            )));
+        }
+    }
+    if config.adapter("STORAGE") == "s3" {
+        let endpoint = config.required("S3_ENDPOINT")?;
+        let bucket = config.required("S3_BUCKET")?;
+        let region = config.get("S3_REGION").unwrap_or("us-east-1").to_owned();
+        let access_key = config.required("S3_ACCESS_KEY")?;
+        let secret_key = config.required("S3_SECRET_KEY")?;
+        return Ok(std::sync::Arc::new(dr_integrations::s3::S3Store::new(
+            endpoint.to_owned(),
+            bucket.to_owned(),
+            region,
+            access_key.to_owned(),
+            secret_key.to_owned(),
+        )));
+    }
+    Ok(std::sync::Arc::new(dr_integrations::MockProvider::default()))
 }

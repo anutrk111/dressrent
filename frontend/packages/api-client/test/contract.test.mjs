@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const schema = JSON.parse(readFileSync(new URL('../../../contracts/openapi.json', import.meta.url)));
+const schema = JSON.parse(readFileSync(new URL('../../../../contracts/openapi.json', import.meta.url)));
 const paths = Object.keys(schema.paths).sort();
 test('contract exposes the current surface only', () => {
   assert.deepEqual(paths, [

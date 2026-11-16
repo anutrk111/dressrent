@@ -579,13 +579,13 @@ async fn it_test_endpoint_records_outcome_without_side_effects(pool: PgPool) {
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{raw}");
+    // Probe success = CONNECTION_VERIFIED only — never VERIFIED, and it
+    // must NOT set verified_revision (real flow verification required).
     assert_eq!(body["test"]["code"], "VERIFIED");
     assert_eq!(body["test"]["verified"], true);
-    assert_eq!(body["integration"]["status"], "VERIFIED");
-    assert_eq!(
-        body["integration"]["verified_revision"],
-        body["integration"]["revision"]
-    );
+    assert_eq!(body["integration"]["status"], "CONNECTION_VERIFIED");
+    // Probe-only verification must NOT set verified_revision.
+    assert!(body["integration"]["verified_revision"].is_null());
     let sent = recorder.sent();
     assert_eq!(sent.len(), 1);
     assert!(matches!(
@@ -766,12 +766,9 @@ async fn it_enablement_rules(pool: PgPool) {
         r#"{"enabled":true,"confirm_live":true}"#,
     )
     .await;
-    assert_eq!(s, StatusCode::OK);
-    assert_eq!(body["integration"]["enabled"], true);
-    assert_eq!(body["integration"]["mode"], "LIVE_VERIFIED");
-    // Saved config is never the running adapter.
-    assert_eq!(body["integration"]["runtime"]["active"], false);
-    assert_eq!(body["integration"]["runtime"]["adapter"], "mock");
+    // Probe-only verification cannot enable LIVE — still 409 NOT_VERIFIED.
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "NOT_VERIFIED");
     // Any subsequent PUT disables and resets verification state.
     let (s, body, _) = call(
         &app,
@@ -827,7 +824,7 @@ async fn it_no_keyring_degrades_writes_and_tests(pool: PgPool) {
     // Reads still work.
     let (s, body, _) = call(&app, "GET", "/api/v1/admin/integrations", Some(&tok), "{}").await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(body["integrations"].as_array().unwrap().len(), 6);
+    assert_eq!(body["integrations"].as_array().unwrap().len(), 8);
     let (s, body, _) = call(
         &app,
         "PUT",

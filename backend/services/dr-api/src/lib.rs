@@ -329,6 +329,10 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/notifications",
             post(notifications::queue_notification),
         )
+        .route(
+            "/api/v1/integrations/whatsapp/webhook",
+            post(notifications::whatsapp_webhook),
+        )
         .route("/api/v1/tryon", post(notifications::request_tryon))
         .route("/api/v1/tryon/{id}", get(notifications::get_tryon))
         .route(
