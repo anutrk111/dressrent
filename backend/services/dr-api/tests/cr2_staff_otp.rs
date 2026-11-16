@@ -106,7 +106,7 @@ async fn complete(
     .await
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_otp_required_for_party_handover_and_binds_manifest(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919912340009").await;
@@ -143,7 +143,7 @@ async fn cr2_otp_required_for_party_handover_and_binds_manifest(pool: PgPool) {
     assert_eq!(events, 0);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_wrong_code_attempts_and_lockout(pool: PgPool) {
     let app = app(&pool);
     let (task, _u, _i, staff) = pickup_fixture(&pool).await;
@@ -163,7 +163,7 @@ async fn cr2_wrong_code_attempts_and_lockout(pool: PgPool) {
     let _ = task;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_delivery_handover_full_otp_flow(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919912340001").await;
@@ -213,7 +213,7 @@ async fn cr2_delivery_handover_full_otp_flow(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_correct_otp_completes_and_replay_fails(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919912340002").await;
@@ -247,7 +247,7 @@ async fn cr2_correct_otp_completes_and_replay_fails(pool: PgPool) {
     assert!(s == StatusCode::CONFLICT || s == StatusCode::UNPROCESSABLE_ENTITY);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_manifest_binding_rejects_foreign_challenge(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919912340003").await;
@@ -282,7 +282,7 @@ async fn cr2_manifest_binding_rejects_foreign_challenge(pool: PgPool) {
     assert_eq!(s, StatusCode::OK);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_reissue_after_expiry_and_resend_cap(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919912340010").await;
@@ -352,7 +352,7 @@ async fn cr2_reissue_after_expiry_and_resend_cap(pool: PgPool) {
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "resend cap enforced");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_unauthorized_actor_cannot_burn_attempts(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919912340011").await;
@@ -392,7 +392,7 @@ async fn cr2_unauthorized_actor_cannot_burn_attempts(pool: PgPool) {
     assert_eq!(attempts, 0, "unauthorized caller must not consume attempts");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_delivery_state_tracked_and_retired_on_failure(pool: PgPool) {
     // Persistence-level: mark SENT on success, FAILED+retired on failure.
     let challenge: Uuid = sqlx::query_scalar(
@@ -459,7 +459,7 @@ mod p0_05 {
         .map(|_| ())
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(migrations = "../../../db/migrations")]
     async fn eligible_customer_gets_otp(pool: sqlx::PgPool) {
         let (task, staff, _, _) = staffed_delivery(&pool).await;
         issue(&pool, task, staff)
@@ -467,7 +467,7 @@ mod p0_05 {
             .expect("fully eligible order");
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(migrations = "../../../db/migrations")]
     async fn unapproved_identity_blocks_handover(pool: sqlx::PgPool) {
         let (task, staff, _, customer) = staffed_delivery(&pool).await;
         sqlx::query("DELETE FROM customer_verification WHERE user_id=$1")
@@ -481,7 +481,7 @@ mod p0_05 {
         ));
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(migrations = "../../../db/migrations")]
     async fn rejected_or_pending_identity_blocks_handover(pool: sqlx::PgPool) {
         let (task, staff, _, customer) = staffed_delivery(&pool).await;
         for status in ["REJECTED", "PENDING_REVIEW"] {
@@ -501,7 +501,7 @@ mod p0_05 {
         }
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(migrations = "../../../db/migrations")]
     async fn revoked_verification_blocks_completion_even_with_issued_otp(pool: sqlx::PgPool) {
         let (task, staff, _, customer) = staffed_delivery(&pool).await;
         let (challenge, _, _, _) = ops::request_transfer_otp(
@@ -538,7 +538,7 @@ mod p0_05 {
         );
     }
 
-    #[sqlx::test(migrations = "../../db/migrations")]
+    #[sqlx::test(migrations = "../../../db/migrations")]
     async fn unverified_payment_blocks_handover(pool: sqlx::PgPool) {
         let (task, staff, item, _) = staffed_delivery(&pool).await;
         sqlx::query("UPDATE payments SET verified_by=NULL WHERE order_id=(SELECT order_id FROM order_items WHERE id=$1)").bind(item).execute(&pool).await.unwrap();

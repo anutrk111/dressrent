@@ -45,7 +45,7 @@ async fn set_rounding(pool: &PgPool, policy: &str) {
 }
 
 /// AT-26: 26 h and 36 h under each provisional rounding policy (rent 10000/day).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_26_hour_duration_policy(pool: PgPool) {
     let who = user(&pool).await;
     let u = unit(&pool).await;
@@ -86,7 +86,7 @@ async fn crp0_26_hour_duration_policy(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_end_before_start_rejected(pool: PgPool) {
     let (who, u) = (user(&pool).await, unit(&pool).await);
     let mut bad = timed(u, "2026-11-10", 8, 24);
@@ -109,7 +109,7 @@ async fn crp0_end_before_start_rejected(pool: PgPool) {
 }
 
 /// BR-30/63: terms changed after acceptance -> checkout needs a fresh quote.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_stale_quote_terms_requires_reacceptance(pool: PgPool) {
     let (who, u) = (user(&pool).await, unit(&pool).await);
     let it = item(u, &dt("2026-11-10"), &dt("2026-11-12"), None, None);
@@ -152,7 +152,7 @@ async fn crp0_stale_quote_terms_requires_reacceptance(pool: PgPool) {
 }
 
 /// BR-63: the confirmed order keeps the accepted revision after later changes.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_order_keeps_accepted_term_revision(pool: PgPool) {
     let (who, u) = (user(&pool).await, unit(&pool).await);
     let (session, _, amount) = paid_session(
@@ -174,7 +174,7 @@ async fn crp0_order_keeps_accepted_term_revision(pool: PgPool) {
 }
 
 /// BR-32: serviceability is checked at quote AND again at checkout.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_disabled_pincode_prevents_checkout(pool: PgPool) {
     let (who, u, d) = (
         user(&pool).await,
@@ -223,7 +223,7 @@ async fn crp0_disabled_pincode_prevents_checkout(pool: PgPool) {
     assert_eq!(slot_counts(&pool, d).await, (0, 0));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_horizon_and_lead_time_enforced(pool: PgPool) {
     let (who, u) = (user(&pool).await, unit(&pool).await);
     // Default horizon is 30 days (BR-24 confirmed default).
@@ -275,7 +275,7 @@ async fn crp0_horizon_and_lead_time_enforced(pool: PgPool) {
 
 /// O-04 stays PROPOSED; meanwhile a client-chosen key must never let another
 /// customer ride on someone else's reserved visit.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_client_visit_key_cannot_share_others_capacity(pool: PgPool) {
     let d = slot(&pool, "DELIVERY", 1).await;
     let (a, b) = (unit(&pool).await, unit(&pool).await);
@@ -337,7 +337,7 @@ async fn crp0_client_visit_key_cannot_share_others_capacity(pool: PgPool) {
 }
 
 /// BR-27: hold duration is policy-driven (default 10 min).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_hold_duration_from_policy(pool: PgPool) {
     let (who, u) = (user(&pool).await, unit(&pool).await);
     let secs = |s: Uuid| {
@@ -375,7 +375,7 @@ async fn crp0_hold_duration_from_policy(pool: PgPool) {
 /// AT-34: a later Admin policy/terms update cannot alter a customer's
 /// already captured booking or the quote snapshot on which it was accepted.
 /// This tests actual PostgreSQL state, not merely a version number in the UI.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_34_confirmed_booking_price_and_policy_snapshot_are_immutable(pool: PgPool) {
     let who = user(&pool).await;
     let u = unit(&pool).await;

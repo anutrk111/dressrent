@@ -259,7 +259,7 @@ async fn id_media(app: &axum::Router, token: &str) -> String {
 
 /// BR-36: customer identity only after server-verified capture; then a
 /// reviewer approval creates the reusable verification record.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_18_identity_gate(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919970000001").await;
@@ -343,7 +343,7 @@ async fn at_18_identity_gate(pool: PgPool) {
 }
 
 /// Reschedule swaps occupancy atomically; conflicts keep the original.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p5_reschedule(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919970000002").await;
@@ -390,7 +390,7 @@ async fn p5_reschedule(pool: PgPool) {
 
 /// AT-16/22: cancel releases unit + visit resources, reserves refund, posts
 /// the reversal ledger; other items unaffected.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_16_cancel_item(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919970000003").await;
@@ -471,7 +471,7 @@ async fn at_16_cancel_item(pool: PgPool) {
 
 /// AT-18: concurrent reschedules of the same item — one wins, loser keeps
 /// the original allocation.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p5_reschedule_race(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919970000004").await;

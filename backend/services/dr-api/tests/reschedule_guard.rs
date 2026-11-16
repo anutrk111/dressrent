@@ -10,7 +10,7 @@ use dr_api::{AppState, router};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_27_unpaid_direct_reschedule_keeps_original_booking(pool: PgPool) {
     let (_payment, items, _amount) = common::captured_order(&pool, 1).await;
     let item = items[0];

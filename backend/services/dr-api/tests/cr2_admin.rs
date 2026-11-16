@@ -56,7 +56,7 @@ async fn admin(app: &axum::Router, pool: &PgPool) -> String {
     .await
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_policy_update_bumps_revision_and_audits(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -105,7 +105,7 @@ async fn cr2_policy_update_bumps_revision_and_audits(pool: PgPool) {
     assert!(audited);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_policy_provisional_clear_requires_confirmed_decision(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -135,7 +135,7 @@ async fn cr2_policy_provisional_clear_requires_confirmed_decision(pool: PgPool) 
     assert_eq!(body["policy"]["provisional"], json!(false));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_policy_denied_without_permission(pool: PgPool) {
     let app = app(&pool);
     let who = user(&pool).await;
@@ -214,7 +214,7 @@ async fn committed_with_pincode(pool: &PgPool, pincode: &str) -> Uuid {
     .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_pincode_disable_flags_future_commitments(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -266,7 +266,7 @@ async fn cr2_pincode_disable_flags_future_commitments(pool: PgPool) {
     assert_eq!(s, StatusCode::OK);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_pincode_enable_upserts_and_restores(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -301,7 +301,7 @@ async fn cr2_pincode_enable_upserts_and_restores(pool: PgPool) {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_slot_capacity_guard_and_review_flag(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -356,7 +356,7 @@ async fn cr2_slot_capacity_guard_and_review_flag(pool: PgPool) {
     assert_eq!(cap, 1);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_slot_template_create_and_disable(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;
@@ -405,7 +405,7 @@ async fn cr2_slot_template_create_and_disable(pool: PgPool) {
 
 /// get_listing_application returns the application with partner, category,
 /// evidence, valuations and offers — the publication-queue detail context.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn admin_listing_application_detail(pool: PgPool) {
     let owner = common::user(&pool).await;
     let partner: uuid::Uuid = sqlx::query_scalar("INSERT INTO partner_profiles (type,owner_user_id,display_name) VALUES ('INDIVIDUAL',$1,'Test Partner') RETURNING id")
@@ -442,7 +442,7 @@ async fn admin_listing_application_detail(pool: PgPool) {
 }
 
 /// Inventory management: variant/unit creation, override, detail.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn admin_inventory_management(pool: PgPool) {
     let actor = common::user(&pool).await;
     let unit_id = common::unit(&pool).await; // fixture: listing+variant+unit
@@ -507,7 +507,7 @@ async fn admin_inventory_management(pool: PgPool) {
 }
 
 /// Listing lifecycle + taxonomy: pause/resume/suspend, detail, category/design CRUD.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn admin_listing_lifecycle_and_taxonomy(pool: PgPool) {
     let actor = common::user(&pool).await;
     let unit_id = common::unit(&pool).await;
@@ -576,7 +576,7 @@ async fn admin_listing_lifecycle_and_taxonomy(pool: PgPool) {
     ));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_ops_overview_scoped_and_shaped(pool: PgPool) {
     let app = app(&pool);
     let tok = admin(&app, &pool).await;

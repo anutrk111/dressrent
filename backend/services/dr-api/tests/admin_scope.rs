@@ -134,7 +134,7 @@ const SCOPED_MUTATIONS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn admin_reads_reject_unauthenticated(pool: PgPool) {
     let app = app(&pool);
     for uri in SCOPED_READS {
@@ -153,7 +153,7 @@ async fn admin_reads_reject_unauthenticated(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn admin_reads_reject_ungranted_customer(pool: PgPool) {
     let app = app(&pool);
     let _u = user(&pool).await;

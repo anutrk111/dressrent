@@ -142,7 +142,7 @@ fn range() -> (String, String) {
     (dt("2026-11-01"), dt("2026-11-15"))
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn overview_exact_numbers(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000001", "ana.admin").await;
@@ -190,7 +190,7 @@ async fn overview_exact_numbers(pool: PgPool) {
     assert_eq!(cur["utilization_pct"], inv["current"]["utilization_pct"]);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn ist_boundary_and_to_inclusive(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000002", "ana.admin2").await;
@@ -224,7 +224,7 @@ async fn ist_boundary_and_to_inclusive(pool: PgPool) {
     assert_eq!(b["current"]["captured"], 0);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn city_partition(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000003", "ana.admin3").await;
@@ -271,7 +271,7 @@ async fn city_partition(pool: PgPool) {
     assert_eq!(b["current"]["captured"], amt_a + amt_b + amt_u);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn compare_returns_previous_window(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000004", "ana.admin4").await;
@@ -300,7 +300,7 @@ async fn compare_returns_previous_window(pool: PgPool) {
     assert_eq!(b["previous"]["captured"], amt);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn revenue_split_and_void_excluded(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000005", "ana.admin5").await;
@@ -379,7 +379,7 @@ async fn revenue_split_and_void_excluded(pool: PgPool) {
     assert_eq!(sum, ITEM_TOTAL * 2);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn bookings_lead_and_cancellation(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000006", "ana.admin6").await;
@@ -444,7 +444,7 @@ async fn bookings_lead_and_cancellation(pool: PgPool) {
     assert_eq!(ov["current"]["cancellation_rate"], 0.5);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn inventory_utilization_and_mix(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000007", "ana.admin7").await;
@@ -501,7 +501,7 @@ async fn inventory_utilization_and_mix(pool: PgPool) {
     assert_eq!(cur["idle_listings"][0]["items"], 0);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn funnel_stages_and_hold_expiry(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000008", "ana.admin8").await;
@@ -556,7 +556,7 @@ async fn funnel_stages_and_hold_expiry(pool: PgPool) {
     assert_eq!(cur["tryon_sessions"], 0);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn partners_gmv_and_type_filter(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000009", "ana.admin9").await;
@@ -622,7 +622,7 @@ async fn partners_gmv_and_type_filter(pool: PgPool) {
     assert_eq!(rows[0]["kind"], "INDIVIDUAL");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn authorization_matrix(pool: PgPool) {
     let app = app(&pool);
     let (f, to) = range();
@@ -716,7 +716,7 @@ async fn authorization_matrix(pool: PgPool) {
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn validation_errors(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000016", "ana.admin16").await;
@@ -753,7 +753,7 @@ async fn validation_errors(pool: PgPool) {
     assert_eq!(b["code"], "INVALID_PARTNER_TYPE");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn week_buckets_start_at_window(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000020", "ana.admin20").await;
@@ -820,7 +820,7 @@ async fn week_buckets_start_at_window(pool: PgPool) {
     assert_eq!(ov["current"]["captured"], amt + amt2);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn zero_data_zero_fills(pool: PgPool) {
     let app = app(&pool);
     let t = admin_token(&app, &pool, "+919880000017", "ana.admin17").await;

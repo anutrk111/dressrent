@@ -31,7 +31,7 @@ async fn one_item_session(pool: &PgPool) -> (Uuid, Uuid, i64, Uuid, Uuid, Uuid) 
 }
 
 /// Fresh hold: everything commits together and the invariants hold.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_capture_confirms_atomically(pool: PgPool) {
     let (session, _, amount, u, d, p) = one_item_session(&pool).await;
     let out = checkout::process_capture(&pool, &evidence(session, amount))
@@ -62,7 +62,7 @@ async fn crp0_capture_confirms_atomically(pool: PgPool) {
 }
 
 /// Fault after the capacity update: whole capture rolls back, replay succeeds.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_capture_rollback_after_capacity_update(pool: PgPool) {
     let (session, _, amount, u, d, _) = one_item_session(&pool).await;
     inject_fault(
@@ -103,7 +103,7 @@ async fn crp0_capture_rollback_after_capacity_update(pool: PgPool) {
     assert_system_invariants(&pool).await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_capture_rollback_after_order_write(pool: PgPool) {
     let (session, _, amount, u, _, _) = one_item_session(&pool).await;
     inject_fault(&pool, "ord", "order_items", "INSERT", "").await;
@@ -129,7 +129,7 @@ async fn crp0_capture_rollback_after_order_write(pool: PgPool) {
     assert_system_invariants(&pool).await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_capture_rollback_after_ledger_write(pool: PgPool) {
     let (session, _, amount, u, d, _) = one_item_session(&pool).await;
     inject_fault(&pool, "led", "ledger_entries", "INSERT", "").await;
@@ -161,7 +161,7 @@ async fn crp0_capture_rollback_after_ledger_write(pool: PgPool) {
 }
 
 /// Replaying the same capture (new event id) causes no second effect.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_capture_idempotent_replay(pool: PgPool) {
     let (session, _, amount, _, _, _) = one_item_session(&pool).await;
     assert_eq!(
@@ -191,7 +191,7 @@ async fn crp0_capture_idempotent_replay(pool: PgPool) {
 }
 
 /// Wrong amount / currency / reused provider ref are rejected with no effect.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_capture_wrong_amount_rejected(pool: PgPool) {
     let (session, _, amount, _, _, _) = one_item_session(&pool).await;
     let mut bad = evidence(session, amount - 1);
@@ -217,7 +217,7 @@ async fn crp0_capture_wrong_amount_rejected(pool: PgPool) {
     assert_system_invariants(&pool).await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_capture_reused_provider_ref_rejected(pool: PgPool) {
     let (s1, _, a1, _, _, _) = one_item_session(&pool).await;
     let first = evidence(s1, a1);
@@ -234,7 +234,7 @@ async fn crp0_capture_reused_provider_ref_rejected(pool: PgPool) {
 }
 
 /// Capture before the payment order exists: no effect; works once it exists.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_capture_out_of_order_no_double_effect(pool: PgPool) {
     let (u, d) = (unit(&pool).await, slot(&pool, "DELIVERY", 5).await);
     let who = user(&pool).await;
@@ -269,7 +269,7 @@ async fn crp0_capture_out_of_order_no_double_effect(pool: PgPool) {
 }
 
 /// Late capture, everything still free: reacquire units AND both slots (INV-02).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_late_capture_reacquires_all_when_free(pool: PgPool) {
     let (session, _, amount, u, d, p) = one_item_session(&pool).await;
     make_stale(&pool, session).await;
@@ -297,7 +297,7 @@ async fn crp0_late_capture_reacquires_all_when_free(pool: PgPool) {
 }
 
 /// Late capture: PICKUP capacity gone though units are free -> full refund.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_late_capture_rechecks_pickup_and_delivery(pool: PgPool) {
     for full_kind in ["PICKUP", "DELIVERY"] {
         let (u, d, p) = (
@@ -355,7 +355,7 @@ async fn crp0_late_capture_rechecks_pickup_and_delivery(pool: PgPool) {
 }
 
 /// All-or-nothing across items: one conflicting item refunds the whole order.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_late_capture_slot_full_refunds_all(pool: PgPool) {
     let (a, b) = (unit(&pool).await, unit(&pool).await);
     let who = user(&pool).await;
@@ -402,7 +402,7 @@ async fn crp0_late_capture_slot_full_refunds_all(pool: PgPool) {
 }
 
 /// Two owners, two dates, one payment: item windows and allocations preserved.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_multi_owner_multi_date_one_payment(pool: PgPool) {
     let (a, b) = (unit(&pool).await, unit(&pool).await); // each unit has its own owner
     let who = user(&pool).await;
@@ -454,7 +454,7 @@ async fn crp0_multi_owner_multi_date_one_payment(pool: PgPool) {
 }
 
 /// Capture racing capture and expiry: exactly one order, all invariants hold.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_concurrent_capture_and_expiry(pool: PgPool) {
     let (session, _, amount, _, _, _) = one_item_session(&pool).await;
     make_stale(&pool, session).await;
