@@ -264,34 +264,35 @@ async fn load_storage(
     if let Ok(Some(stored)) = dr_persistence::integrations::get(pool, "STORAGE").await
         && stored.provider == "s3_compatible"
         && let Some(kr) = keyring
-    {
-        if let Ok(secrets) = kr.open_map(
+        && let Ok(secrets) = kr.open_map(
             stored.key_id.as_deref(),
             stored.secret_nonce.as_deref(),
             stored.secret_ciphertext.as_deref(),
             &aad("STORAGE", "s3_compatible", &stored.environment),
-        ) && let (Some(ak), Some(sk)) = (
+        )
+        && let (Some(ak), Some(sk)) = (
             secrets.get("access_key_id"),
             secrets.get("secret_access_key"),
-        ) && let (Some(endpoint), Some(bucket)) = (
+        )
+        && let (Some(endpoint), Some(bucket)) = (
             stored.settings.get("endpoint"),
             stored
                 .settings
                 .get("private_bucket")
                 .or(stored.settings.get("catalog_bucket")),
-        ) {
-            return Ok(std::sync::Arc::new(dr_integrations::s3::S3Store::new(
-                endpoint.clone(),
-                bucket.clone(),
-                stored
-                    .settings
-                    .get("region")
-                    .cloned()
-                    .unwrap_or_else(|| "us-east-1".to_string()),
-                ak.clone(),
-                sk.clone(),
-            )));
-        }
+        )
+    {
+        return Ok(std::sync::Arc::new(dr_integrations::s3::S3Store::new(
+            endpoint.clone(),
+            bucket.clone(),
+            stored
+                .settings
+                .get("region")
+                .cloned()
+                .unwrap_or_else(|| "us-east-1".to_string()),
+            ak.clone(),
+            sk.clone(),
+        )));
     }
     if config.adapter("STORAGE") == "s3" {
         let endpoint = config.required("S3_ENDPOINT")?;
