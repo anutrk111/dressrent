@@ -315,16 +315,15 @@ async fn razorpay_order(
     // Retry safety: a provider order already persisted for this payment is
     // reused — we never create a second provider-side order on retry.
     // (Reuse of OUR stored id; no provider-idempotency claim is made.)
-    if let Ok(existing) = sqlx::query_scalar::<_, Option<String>>(
+    if let Ok(Some(existing)) = sqlx::query_scalar::<_, Option<String>>(
         "SELECT provider_order_id FROM payments WHERE id=$1",
     )
     .bind(payment)
     .fetch_one(&state.pool)
     .await
+        && !existing.is_empty()
     {
-        if let Some(existing) = existing.filter(|s| !s.is_empty()) {
-            return Ok(Some(existing));
-        }
+        return Ok(Some(existing));
     }
     let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
         Ok(Some(c)) => c,
