@@ -2728,6 +2728,11 @@ export interface components {
             amount_paise: number;
             /** Format: uuid */
             payment_id: string;
+            /**
+             * @description Real provider order id (order_...) when a driver is configured;
+             *     null for the internal placeholder used by mock/dev flows.
+             */
+            provider_order_id?: string | null;
             /** Format: uuid */
             request_id: string;
         };

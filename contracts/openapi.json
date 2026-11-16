@@ -5883,6 +5883,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "provider_order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Real provider order id (order_...) when a driver is configured;\nnull for the internal placeholder used by mock/dev flows."
+          },
           "request_id": {
             "type": "string",
             "format": "uuid"

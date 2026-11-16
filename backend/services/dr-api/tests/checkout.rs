@@ -183,7 +183,7 @@ async fn send_webhook(app: &axum::Router, pool: &PgPool, payload: &str) -> (Stat
 /// p4/at_11: quote → checkout → payment order → signed webhook → captured
 /// payment confirms booking: order exists, occupancy CONFIRMED, balanced
 /// ledger, allocations equal funded amount.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_11_capture_confirms(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919960000001").await;
@@ -265,7 +265,7 @@ async fn at_11_capture_confirms(pool: PgPool) {
 
 /// AT-12: duplicate webhook replays idempotently — no double order, no double
 /// ledger posting.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_12_duplicate_event(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919960000002").await;
@@ -330,7 +330,7 @@ async fn at_12_duplicate_event(pool: PgPool) {
 
 /// AT-13: late capture. Resources still free → recheck confirms; otherwise
 /// full refund obligation is created.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_13_late_capture(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919960000003").await;
@@ -451,7 +451,7 @@ async fn at_13_late_capture(pool: PgPool) {
 
 /// AT-17/46: refunds are concurrency-safe — total reserved+completed never
 /// exceeds captured funds.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p4_refund_cap(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919960000004").await;
@@ -542,7 +542,7 @@ async fn p4_refund_cap(pool: PgPool) {
 }
 
 /// p4: whole-hold expiry releases units and capacity exactly once.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p4_whole_hold_release(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919960000005").await;
@@ -626,7 +626,7 @@ async fn call_with_idempotency_key(
     (status, serde_json::from_slice(&body).unwrap_or(json!({})))
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn critical_quote_and_hold_retry_replay(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919960094521").await;
@@ -690,7 +690,7 @@ async fn critical_quote_and_hold_retry_replay(pool: PgPool) {
     assert_eq!(count, 1);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn critical_stale_pending_does_not_repeat_quote(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919960094522").await;
