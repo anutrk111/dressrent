@@ -1,9 +1,11 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+pub mod analytics;
 pub mod connector;
 pub mod drivers;
 pub mod probe;
+pub mod s3;
 pub mod secret_box;
 pub mod settings;
 pub mod webhook;

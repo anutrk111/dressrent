@@ -161,7 +161,7 @@ async fn seed_listing(pool: &PgPool) -> (Uuid, Uuid) {
     (listing, unit)
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_listing_detail_public_and_404s(pool: PgPool) {
     let app = app(&pool);
     let (listing, unit) = seed_listing(&pool).await;
@@ -180,7 +180,7 @@ async fn cr2_listing_detail_public_and_404s(pool: PgPool) {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_slots_list_requires_auth_and_filters(pool: PgPool) {
     let app = app(&pool);
     seed_pincode(&pool).await;
@@ -200,7 +200,7 @@ async fn cr2_slots_list_requires_auth_and_filters(pool: PgPool) {
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_me_orders_scoped_to_caller(pool: PgPool) {
     let app = app(&pool);
     let tok = login(&app, &pool).await;
@@ -254,7 +254,7 @@ async fn cr2_me_orders_scoped_to_caller(pool: PgPool) {
     let _ = my_id;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_current_agreement_and_hold_expiry(pool: PgPool) {
     let app = app(&pool);
     let tok = admin_token(&pool, &app, "+919912340000").await;
@@ -271,7 +271,7 @@ async fn cr2_current_agreement_and_hold_expiry(pool: PgPool) {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_my_tasks_scoped_to_assignee(pool: PgPool) {
     let app = app(&pool);
     let staff = user(&pool).await;
@@ -335,7 +335,7 @@ async fn cr2_my_tasks_scoped_to_assignee(pool: PgPool) {
     assert_eq!(tasks[0]["notes"], json!("route A"));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_my_partner_returns_own_workspaces(pool: PgPool) {
     let app = app(&pool);
     let owner = user(&pool).await;
@@ -404,7 +404,7 @@ async fn cr2_my_partner_returns_own_workspaces(pool: PgPool) {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn cr2_logout_revokes_refresh_and_blocks_rotation(pool: PgPool) {
     let app = app(&pool);
     let mobile = format!(

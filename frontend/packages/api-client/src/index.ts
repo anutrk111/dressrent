@@ -252,7 +252,7 @@ export const getPaymentReport = (b: string, t: string, f?: { from?: string; to?:
   return req<{ payments: PaymentReportRow[]; request_id: string }>(b, 'GET', `/api/v1/admin/payment-report${qs ? `?${qs}` : ''}`, t);
 };
 export interface WorkerHeartbeatRow { worker_id: string; loop_kind: string; last_tick_at: string }
-export interface WorkerHealth { heartbeats: WorkerHeartbeatRow[]; outbox_pending: number; outbox_processing: number; outbox_dead: number; scheduled_pending: number; oldest_pending_at: string | null; controls: [string, boolean][] }
+export interface WorkerHealth { heartbeats: WorkerHeartbeatRow[]; outbox_pending: number; outbox_processing: number; outbox_dead: number; scheduled_pending: number; oldest_pending_at: string | null; provider_commands_pending: number; provider_commands_unknown: number; payment_events_unprocessed: number; alerts: string[]; controls: [string, boolean][] }
 export interface WorkerQueueRow { id: string; kind: string; state: string; attempts: number; age_seconds: number; last_error: string | null }
 export const getWorkerHealth = (b: string, t: string) => req<{ health: WorkerHealth; request_id: string }>(b, 'GET', '/api/v1/admin/workers/health', t);
 export const getWorkerQueue = (b: string, t: string, state?: string) => req<{ items: WorkerQueueRow[]; request_id: string }>(b, 'GET', `/api/v1/admin/workers/queue${state ? `?state=${state}` : ''}`, t);
@@ -560,3 +560,5 @@ export const testIntegration = (b: string, t: string, category: string) =>
   req<IntegrationTestResponse>(b, 'POST', `/api/v1/admin/integrations/${category}/test`, t, {});
 export const setIntegrationEnabled = (b: string, t: string, category: string, enabled: boolean, confirmLive = false) =>
   req<IntegrationResponse>(b, 'POST', `/api/v1/admin/integrations/${category}/enablement`, t, { enabled, confirm_live: confirmLive });
+export const analyticsTestEvent = (b: string, t: string) =>
+  req<{ queued: boolean; note?: string }>(b, 'POST', '/api/v1/admin/integrations/analytics/test-event', t, {});

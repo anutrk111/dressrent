@@ -6,7 +6,7 @@ use sqlx::PgPool;
 
 const MOBILE: &str = "+917700000001";
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn failed_attempts_are_durable_and_lock_after_max(pool: PgPool) {
     let ch = identity::request_otp(&pool, MOBILE, "123456")
         .await
@@ -30,7 +30,7 @@ async fn failed_attempts_are_durable_and_lock_after_max(pool: PgPool) {
     assert!(matches!(e, IdentityError::OtpInvalid), "{e:?}");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn concurrent_guesses_cannot_exceed_cap(pool: PgPool) {
     let ch = identity::request_otp(&pool, MOBILE, "123456")
         .await
@@ -52,7 +52,7 @@ async fn concurrent_guesses_cannot_exceed_cap(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn correct_code_consumes_once_and_replay_fails(pool: PgPool) {
     let ch = identity::request_otp(&pool, MOBILE, "123456")
         .await
@@ -64,7 +64,7 @@ async fn correct_code_consumes_once_and_replay_fails(pool: PgPool) {
     assert!(matches!(e, IdentityError::OtpInvalid), "{e:?}");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn concurrent_correct_code_yields_single_success(pool: PgPool) {
     let ch = identity::request_otp(&pool, MOBILE, "123456")
         .await
@@ -83,7 +83,7 @@ async fn concurrent_correct_code_yields_single_success(pool: PgPool) {
     assert_eq!(ok, 1, "exactly one concurrent verification may succeed");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn expired_challenge_rejected(pool: PgPool) {
     let ch = identity::request_otp(&pool, MOBILE, "123456")
         .await
@@ -99,7 +99,7 @@ async fn expired_challenge_rejected(pool: PgPool) {
     assert!(matches!(e, IdentityError::OtpInvalid), "{e:?}");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn request_flooding_is_rate_limited_even_concurrently(pool: PgPool) {
     let mut set = tokio::task::JoinSet::new();
     for _ in 0..30 {

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 /// Fault point: pickup capacity is full AFTER unit + delivery holds were
 /// written inside the same transaction. Everything must roll back (TX-01).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_checkout_rollback_after_hold_insert(pool: PgPool) {
     let (u, d, p) = (
         unit(&pool).await,
@@ -56,7 +56,7 @@ async fn crp0_checkout_rollback_after_hold_insert(pool: PgPool) {
     assert_counters_ok(&pool).await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_duplicate_unit_in_quote_rejected(pool: PgPool) {
     let u = unit(&pool).await;
     let who = user(&pool).await;
@@ -78,7 +78,7 @@ async fn crp0_duplicate_unit_in_quote_rejected(pool: PgPool) {
 }
 
 /// INV-04: each unit holds only its own item window, not the union.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_item_specific_occupancy_ranges(pool: PgPool) {
     let (a, b) = (unit(&pool).await, unit(&pool).await);
     let who = user(&pool).await;
@@ -129,7 +129,7 @@ async fn crp0_item_specific_occupancy_ranges(pool: PgPool) {
 
 /// INV-01: whole-session expiry releases both slots exactly once; a repeat
 /// sweep cannot double-decrement a counter that another visit still uses.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_expiry_releases_both_slots_once(pool: PgPool) {
     let (u, d, p) = (
         unit(&pool).await,
@@ -181,7 +181,7 @@ async fn crp0_expiry_releases_both_slots_once(pool: PgPool) {
 }
 
 /// A visit key must be reusable once its reservation expired; history stays.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_expired_visit_key_reusable(pool: PgPool) {
     let (u, d) = (unit(&pool).await, slot(&pool, "DELIVERY", 5).await);
     let who = user(&pool).await;
@@ -226,7 +226,7 @@ async fn crp0_expired_visit_key_reusable(pool: PgPool) {
 
 /// INV-03: two live sessions share one physical visit = one capacity unit;
 /// releasing one keeps capacity until the last reference leaves.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_shared_visit_retains_capacity(pool: PgPool) {
     let d = slot(&pool, "DELIVERY", 5).await;
     let (ha, hb) = (Uuid::new_v4(), Uuid::new_v4());
@@ -262,7 +262,7 @@ async fn crp0_shared_visit_retains_capacity(pool: PgPool) {
 }
 
 /// Shared-visit sessions expire independently on their own deadlines.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_joiner_not_expired_by_creator_deadline(pool: PgPool) {
     let d = slot(&pool, "DELIVERY", 5).await;
     let (creator, joiner) = (Uuid::new_v4(), Uuid::new_v4());
@@ -315,7 +315,7 @@ async fn crp0_joiner_not_expired_by_creator_deadline(pool: PgPool) {
 
 /// Confirmed shared visit: dropping one confirmed ref keeps confirmed capacity;
 /// the last drop frees it; HELD-only remainder reverts to reserved (cancel path).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_cancel_shared_visit_keeps_capacity(pool: PgPool) {
     let d = slot(&pool, "DELIVERY", 5).await;
     let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
@@ -369,7 +369,7 @@ async fn crp0_cancel_shared_visit_keeps_capacity(pool: PgPool) {
 
 /// Expiry racing new checkouts for the same unit: exactly one live hold wins,
 /// no counter drift, no orphan rows.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_concurrent_expiry_new_checkout(pool: PgPool) {
     let (u, d) = (unit(&pool).await, slot(&pool, "DELIVERY", 10).await);
     let first_user = user(&pool).await;
@@ -433,7 +433,7 @@ async fn crp0_concurrent_expiry_new_checkout(pool: PgPool) {
 }
 
 /// Session state always agrees with hold state after expiry and release.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_session_state_matches_hold_state(pool: PgPool) {
     let (u, d) = (unit(&pool).await, slot(&pool, "DELIVERY", 5).await);
     let who = user(&pool).await;
@@ -463,7 +463,7 @@ async fn crp0_session_state_matches_hold_state(pool: PgPool) {
 }
 
 /// Counter == distinct active visits through a mixed lifecycle.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crp0_counter_equals_distinct_active_visits(pool: PgPool) {
     let d = slot(&pool, "DELIVERY", 4).await;
     let holders: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
@@ -494,7 +494,7 @@ async fn crp0_counter_equals_distinct_active_visits(pool: PgPool) {
 /// AT-10 fault-injection: an injected DB fault mid-expiry must roll back
 /// every earlier mutation — session, occupancy and capacity stay intact;
 /// after the fault is removed the same expiry completes exactly once.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_10_injected_fault_rolls_back_all_expiry_mutations(pool: PgPool) {
     let (u, d, p) = (
         unit(&pool).await,
@@ -613,7 +613,7 @@ async fn at_10_injected_fault_rolls_back_all_expiry_mutations(pool: PgPool) {
 /// AT-10: an aborted expiry transaction leaves NO partial release —
 /// occupancy, capacity and session state are untouched; a clean retry
 /// expires exactly once.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_10_aborted_expiry_leaves_no_partial_state(pool: PgPool) {
     let (u, d, p) = (
         unit(&pool).await,

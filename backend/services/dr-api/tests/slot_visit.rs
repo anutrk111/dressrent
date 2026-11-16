@@ -11,7 +11,7 @@ fn bare(unit: Uuid) -> QuoteItem {
     it
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn slot_without_visit_key_rejected(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     let u = unit(&pool).await;
@@ -26,7 +26,7 @@ async fn slot_without_visit_key_rejected(pool: sqlx::PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn nonexistent_slot_rejected(pool: sqlx::PgPool) {
     seed_pincode(&pool).await;
     let who = user(&pool).await;
@@ -42,7 +42,7 @@ async fn nonexistent_slot_rejected(pool: sqlx::PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn delivery_slot_cannot_be_pickup(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     let u = unit(&pool).await;
@@ -58,7 +58,7 @@ async fn delivery_slot_cannot_be_pickup(pool: sqlx::PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn shared_visit_consumes_one_capacity(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     let (u1, u2) = (unit(&pool).await, unit(&pool).await);
@@ -84,7 +84,7 @@ async fn shared_visit_consumes_one_capacity(pool: sqlx::PgPool) {
     let _ = s;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn distinct_visits_consume_distinct_capacity(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     let (u1, u2) = (unit(&pool).await, unit(&pool).await);
@@ -109,7 +109,7 @@ async fn distinct_visits_consume_distinct_capacity(pool: sqlx::PgPool) {
     assert_counters_ok(&pool).await;
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_07_owner_held_stock_bookable(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     let u = unit(&pool).await;

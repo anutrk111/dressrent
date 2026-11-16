@@ -691,3 +691,55 @@ async fn worker_control_audit(pool: PgPool) {
             .unwrap();
     assert!(n >= 1);
 }
+
+/// P6: company listing intake creates DRAFT with no partner refs.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn company_listing_intake(pool: PgPool) {
+    use sqlx::Row;
+    let cat: Uuid = sqlx::query("INSERT INTO categories (name) VALUES ('ethnic') RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get("id");
+    let actor = Uuid::new_v4();
+    let id =
+        dr_persistence::catalog::create_company_listing(&pool, cat, None, Some("INTAKE-1"), actor)
+            .await
+            .unwrap();
+    let (own, state, pp, app): (String, String, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "SELECT ownership,publication_state,partner_profile_id,application_id FROM listings WHERE id=$1",
+    ).bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!(own, "COMPANY");
+    assert_eq!(state, "DRAFT");
+    assert!(pp.is_none() && app.is_none());
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE event_type='catalog.company_listing_intake' AND aggregate_id=$1").bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!(n, 1);
+}
+
+/// P6: company listing DRAFT -> ACTIVE via PUBLISH; partner rows can't.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn company_listing_publish(pool: PgPool) {
+    let cat: Uuid =
+        sqlx::query_scalar("INSERT INTO categories (name) VALUES ('publish_test') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let actor = Uuid::new_v4();
+    let id = dr_persistence::catalog::create_company_listing(&pool, cat, None, None, actor)
+        .await
+        .unwrap();
+    // PUBLISH: DRAFT -> ACTIVE
+    let st = dr_persistence::admin_ops::set_listing_state(&pool, id, "PUBLISH", actor)
+        .await
+        .unwrap();
+    assert_eq!(st, "ACTIVE");
+    // Second PUBLISH fails (no longer DRAFT)
+    assert!(
+        dr_persistence::admin_ops::set_listing_state(&pool, id, "PUBLISH", actor)
+            .await
+            .is_err()
+    );
+    // audit recorded
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE event_type='catalog.listing_state' AND aggregate_id=$1").bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!(n, 1);
+}

@@ -13,7 +13,7 @@ async fn reserve(pool: &sqlx::PgPool, actor: Uuid, key: &str, body: &str) -> Res
         .unwrap()
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn duplicate_same_key_replays_receipt(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     assert!(matches!(
@@ -32,7 +32,7 @@ async fn duplicate_same_key_replays_receipt(pool: sqlx::PgPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn same_key_different_body_conflicts(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     assert!(matches!(
@@ -45,7 +45,7 @@ async fn same_key_different_body_conflicts(pool: sqlx::PgPool) {
     ));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn fresh_pending_blocks_replay(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     assert!(matches!(
@@ -59,7 +59,7 @@ async fn fresh_pending_blocks_replay(pool: sqlx::PgPool) {
     ));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn stale_pending_single_claim_winner(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     assert!(matches!(
@@ -89,7 +89,7 @@ async fn stale_pending_single_claim_winner(pool: sqlx::PgPool) {
     ));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn proven_rollback_marks_failed_and_reclaims(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     assert!(matches!(
@@ -106,7 +106,7 @@ async fn proven_rollback_marks_failed_and_reclaims(pool: sqlx::PgPool) {
     ));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn crash_before_effect_blocks_forever_until_stale(pool: sqlx::PgPool) {
     let who = user(&pool).await;
     assert!(matches!(
@@ -124,7 +124,7 @@ async fn crash_before_effect_blocks_forever_until_stale(pool: sqlx::PgPool) {
     ));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn failed_record_rejects_different_payload_and_preserves_original_hash(pool: sqlx::PgPool) {
     let actor = user(&pool).await;
     assert!(matches!(
@@ -177,7 +177,7 @@ async fn failed_record_rejects_different_payload_and_preserves_original_hash(poo
     ));
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn failed_record_concurrent_rearm_only_one_execution(pool: sqlx::PgPool) {
     let actor = user(&pool).await;
     assert!(matches!(
@@ -208,7 +208,7 @@ async fn failed_record_concurrent_rearm_only_one_execution(pool: sqlx::PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn completed_receipt_is_immutable(pool: sqlx::PgPool) {
     let actor = user(&pool).await;
     assert!(matches!(

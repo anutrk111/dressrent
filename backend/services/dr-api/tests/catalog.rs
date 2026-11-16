@@ -257,7 +257,7 @@ async fn publish_listing(
 
 /// AT-01: individual flow reaches approved listing; accepted offer hash and
 /// agreement hash are stored.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_01_individual_flow(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919910000001").await;
@@ -276,7 +276,7 @@ async fn at_01_individual_flow(pool: PgPool) {
 
 /// AT-02: reviewer requests clearer measurement photos; publication is
 /// blocked until evidence is accepted.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_02_blurry_evidence(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919920000001").await;
@@ -366,7 +366,7 @@ async fn at_02_blurry_evidence(pool: PgPool) {
 
 /// AT-03: unapproved boutique cannot submit; staff without boutique scope is
 /// denied; granted staff can submit.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_03_boutique_gating(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919930000001").await;
@@ -466,7 +466,7 @@ async fn at_03_boutique_gating(pool: PgPool) {
 
 /// AT-05: elapsed commitment ends public eligibility immediately (lazy check,
 /// no job dependency); renewal restores it.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_05_commitment_expiry(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919940000001").await;
@@ -512,7 +512,7 @@ async fn at_05_commitment_expiry(pool: PgPool) {
 
 /// Publication gate: unaccepted offer cannot publish; expired offer cannot be
 /// accepted (state machine + expiry enforcement).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p2_publication_gate(pool: PgPool) {
     let app = app(&pool);
     let admin = admin_token(&pool, &app, "+919950000001").await;

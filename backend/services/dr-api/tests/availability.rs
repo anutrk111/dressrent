@@ -92,7 +92,7 @@ async fn seed(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
 const RANGE: &str = "[2026-11-10 00:00:00+00,2026-11-12 00:00:00+00)";
 
 /// AT-04: separate units can hold the same dates concurrently; one unit cannot.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_04_multiple_units(pool: PgPool) {
     let (u1, u2, _) = seed(&pool).await;
     availability::hold_resources(&pool, &[u1], &[], RANGE, RANGE, Uuid::new_v4(), 600)
@@ -108,7 +108,7 @@ async fn at_04_multiple_units(pool: PgPool) {
 }
 
 /// AT-06: rental interval past the commitment end is not bookable.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_06_commitment_bound(pool: PgPool) {
     let (u1, _, _) = seed(&pool).await;
     assert!(
@@ -134,7 +134,7 @@ async fn at_06_commitment_bound(pool: PgPool) {
 }
 
 /// AT-08: 20-way race for one unit — exactly one allocation wins.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_08_unit_race(pool: PgPool) {
     let (u1, _, _) = seed(&pool).await;
     let mut tasks = Vec::new();
@@ -161,7 +161,7 @@ async fn at_08_unit_race(pool: PgPool) {
 }
 
 /// AT-09: race for the last visit — reserved+confirmed never exceeds capacity.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_09_capacity_race(pool: PgPool) {
     let (_, _, slot) = seed(&pool).await;
     let mut tasks = Vec::new();
@@ -234,7 +234,7 @@ async fn at_09_capacity_race(pool: PgPool) {
 
 /// AT-10 partial: hold expiry is database-authoritative — an expired hold
 /// frees the range for the next reservation.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p3_hold_expiry(pool: PgPool) {
     let (u1, _, _) = seed(&pool).await;
     let holder = Uuid::new_v4();
@@ -256,7 +256,7 @@ async fn p3_hold_expiry(pool: PgPool) {
 }
 
 /// AT-45: disabled pincode stops new bookings; existing state untouched.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_45_pincode_toggle(pool: PgPool) {
     let city: Uuid = sqlx::query_scalar("SELECT id FROM cities LIMIT 1")
         .fetch_one(&pool)

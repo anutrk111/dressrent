@@ -64,7 +64,7 @@ async fn login(app: &axum::Router, mobile: &str) -> Value {
     tokens
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p1_otp_atomic(pool: PgPool) {
     let app = app(&pool);
     let (_, challenge) = call(
@@ -115,7 +115,7 @@ async fn p1_otp_atomic(pool: PgPool) {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p1_refresh_reuse(pool: PgPool) {
     let app = app(&pool);
     let tokens = login(&app, "+919898000003").await;
@@ -151,7 +151,7 @@ async fn p1_refresh_reuse(pool: PgPool) {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p1_admin_otp_verify_rejected_password_login_required(pool: PgPool) {
     // Staff/admin accounts authenticate with login ID + password only;
     // OTP verify must not mint a session for them.
@@ -254,7 +254,7 @@ async fn user_token(app: &axum::Router, mobile: &str) -> String {
 
 /// Table-driven permission matrix: role/city/boutique scope and membership
 /// scope checks for the P1 matrix rows.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p1_scope_matrix(pool: PgPool) {
     let f = fixture(&pool).await;
     // Membership grants listing.draft only inside boutique A.
@@ -317,7 +317,7 @@ async fn p1_scope_matrix(pool: PgPool) {
 }
 
 /// AT-23 scope primitive: a worker cannot act on an unassigned task scope.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_23_scope_unassigned_denied(pool: PgPool) {
     let f = fixture(&pool).await;
     // staff_a has membership but no task.perform permission anywhere.
@@ -350,7 +350,7 @@ async fn at_23_scope_unassigned_denied(pool: PgPool) {
 
 /// AT-03 scope part: boutique staff member denied on another boutique's
 /// member management; the boutique owner is allowed.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_03_scope_boutique_members(pool: PgPool) {
     let f = fixture(&pool).await;
     let app = app(&pool);
@@ -383,7 +383,7 @@ async fn at_03_scope_boutique_members(pool: PgPool) {
 
 /// AT-48: revoked membership loses access; the grant/revoke remain attributed
 /// in audit events.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_48_membership_revocation(pool: PgPool) {
     let f = fixture(&pool).await;
     let app = app(&pool);
@@ -432,7 +432,7 @@ async fn at_48_membership_revocation(pool: PgPool) {
 
 /// Private identity media: owner and verification scope can read, others get
 /// 403; the download URL is signed and short-lived.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p1_media_private(pool: PgPool) {
     fixture(&pool).await;
     let app = app(&pool);
@@ -556,7 +556,7 @@ async fn full_login(app: &axum::Router, mobile: &str) -> (String, String) {
     )
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p0_04_suspended_user_loses_access_and_refresh_immediately(pool: PgPool) {
     let app = app(&pool);
     let (access, refresh) = full_login(&app, "+919898000021").await;
@@ -607,7 +607,7 @@ async fn p0_04_suspended_user_loses_access_and_refresh_immediately(pool: PgPool)
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p0_04_logout_invalidates_refresh_and_account_switch_is_isolated(pool: PgPool) {
     let app = app(&pool);
     let (a1, r1) = full_login(&app, "+919898000022").await;
@@ -642,7 +642,7 @@ async fn p0_04_logout_invalidates_refresh_and_account_switch_is_isolated(pool: P
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p0_04_forged_and_modified_tokens_rejected(pool: PgPool) {
     let app = app(&pool);
     let (access, _) = full_login(&app, "+919898000024").await;

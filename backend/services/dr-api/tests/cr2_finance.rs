@@ -4,7 +4,7 @@ mod common;
 use dr_persistence::checkout;
 use sqlx::PgPool;
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at46_cumulative_refund_capped_at_capture(pool: PgPool) {
     let (payment, items, amount) = common::captured_order(&pool, 1).await;
     let item = items[0];
@@ -90,7 +90,7 @@ async fn at46_cumulative_refund_capped_at_capture(pool: PgPool) {
 
 /// AT-15: multi-item checkout — one payment covering independent items
 /// with their own dates, allocations and deposits.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at15_multi_item_single_payment_atomic(pool: PgPool) {
     let who = common::user(&pool).await;
     let (payment, items, amount) = common::captured_order(&pool, 2).await;
@@ -159,7 +159,7 @@ async fn at15_multi_item_single_payment_atomic(pool: PgPool) {
 
 /// AT-15 atomicity: a fault on the second item's reservation must roll
 /// back the entire checkout — no partial occupancy, capacity or payment.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at15_second_item_fault_rolls_back_checkout(pool: PgPool) {
     let who = common::user(&pool).await;
     // hold_resources_tx sorts units by UUID — the fault must target the
@@ -230,7 +230,7 @@ async fn at15_second_item_fault_rolls_back_checkout(pool: PgPool) {
 
 /// AT-14: a pre-payment item that becomes unavailable cannot produce a
 /// successful checkout/payment — the quote rejects it.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at14_unavailable_item_cannot_checkout(pool: PgPool) {
     let who = common::user(&pool).await;
     let u = common::unit(&pool).await;
@@ -274,7 +274,7 @@ async fn at14_unavailable_item_cannot_checkout(pool: PgPool) {
 
 /// AT-37: customer cancellation — cancel_item reserves the cancellation
 /// refund atomically; a retry must not create additional refunds.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at37_cancel_item_reserves_refund_once(pool: PgPool) {
     let (_payment, items, _amount) = common::captured_order(&pool, 1).await;
     let item = items[0];
@@ -337,7 +337,7 @@ async fn at37_cancel_item_reserves_refund_once(pool: PgPool) {
 
 /// AT-14: item unavailable before payment — original quote can't pay, a
 /// revised quote must be created and explicitly accepted before payment.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at14_requote_requires_explicit_acceptance(pool: PgPool) {
     let who = common::user(&pool).await;
     // Customer A's quote holds two units on two slots.

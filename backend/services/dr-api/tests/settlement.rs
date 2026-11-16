@@ -172,7 +172,7 @@ async fn seed_item(pool: &PgPool) -> (Uuid, Uuid) {
 
 /// Inspection → settlement → payout: balanced ledger, correct shares, caps
 /// enforced (BR-51, AT-29/30).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_30_settlement_flow(pool: PgPool) {
     let app = app(&pool);
     let admin_tok = admin(&pool, &app, "+919990000001").await;
@@ -248,7 +248,7 @@ async fn at_30_settlement_flow(pool: PgPool) {
 }
 
 /// Deductions can't exceed the funded deposit allocation (docs/10 9.4).
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p7_deduction_cap(pool: PgPool) {
     let app = app(&pool);
     let admin_tok = admin(&pool, &app, "+919990000002").await;
@@ -267,7 +267,7 @@ async fn p7_deduction_cap(pool: PgPool) {
 
 /// AT-47: duplicate/concurrent Admin settlement approval — exactly one
 /// settlement + one ledger, retry is a no-op, unauthorized is rejected.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_47_duplicate_settlement_single_version(pool: PgPool) {
     let app = app(&pool);
     let admin_tok = admin(&pool, &app, "+919990000099").await;
@@ -344,7 +344,7 @@ async fn at_47_duplicate_settlement_single_version(pool: PgPool) {
     assert_eq!(led_after, 1, "exactly one settlement ledger txn");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_33_damage_plus_late_settlement_debit(pool: PgPool) {
     let app = app(&pool);
     let admin_tok = admin(&pool, &app, "+919990000033").await;
@@ -399,7 +399,7 @@ async fn at_33_damage_plus_late_settlement_debit(pool: PgPool) {
     assert_eq!(refund, 5500);
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_39_lost_clothing_liability_capped_at_deposit(pool: PgPool) {
     let app = app(&pool);
     let admin_tok = admin(&pool, &app, "+919990000039").await;
@@ -433,7 +433,7 @@ async fn at_39_lost_clothing_liability_capped_at_deposit(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn at_35_customer_returns_one_item_early(pool: PgPool) {
     let app = app(&pool);
     let admin_tok = admin(&pool, &app, "+919990000035").await;

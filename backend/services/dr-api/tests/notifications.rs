@@ -88,7 +88,7 @@ async fn admin(pool: &PgPool, app: &axum::Router, mobile: &str) -> String {
 }
 
 /// Notifications ride the outbox; non-staff are denied.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p8_notification_queue(pool: PgPool) {
     let app = app(&pool);
     let admin_tok = admin(&pool, &app, "+919990000101").await;
@@ -134,7 +134,7 @@ async fn p8_notification_queue(pool: PgPool) {
 }
 
 /// Try-on: disabled by default (403); enabled path enforces quota + retention.
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn p8_tryon_quota(pool: PgPool) {
     let app = app(&pool);
     let token = login(&app, "+919990000103").await;

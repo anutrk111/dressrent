@@ -608,6 +608,77 @@ fn mode_computation() {
 }
 
 #[test]
+fn analytics_event_contract() {
+    use crate::analytics::{AnalyticsEvent, Ga4Client};
+    let mut e = AnalyticsEvent::new("checkout_started", "api");
+    assert_eq!(e.schema_version, 1);
+    // PII keys silently dropped
+    e.prop("phone", serde_json::json!("+9198"));
+    e.prop("otp", serde_json::json!("123456"));
+    e.prop("order_id", serde_json::json!("x"));
+    e.prop("city", serde_json::json!("mumbai"));
+    assert_eq!(e.properties.len(), 1);
+    assert!(e.properties.contains_key("city"));
+    // consent gating
+    e.consent_state = "denied".into();
+    assert!(!e.sendable());
+    e.consent_state = "granted".into();
+    assert!(e.sendable());
+    // payload shape
+    let c = Ga4Client::new("G-XXX".into(), "secret".into());
+    let p = c.payload(&e);
+    assert_eq!(p["events"][0]["name"], "checkout_started");
+    assert_eq!(p["events"][0]["params"]["source"], "api");
+    assert_eq!(p["events"][0]["params"]["city"], "mumbai");
+    assert!(p["events"][0]["params"].get("phone").is_none());
+}
+
+#[test]
+fn whatsapp_template_payload_shape() {
+    use crate::drivers::whatsapp::MetaWhatsAppSender;
+    let s = MetaWhatsAppSender::new(
+        "1234567890".into(),
+        "token".into(),
+        "order_confirmed".into(),
+        "en".into(),
+    );
+    let p = s.template_payload("+919876543210");
+    assert_eq!(p["messaging_product"], "whatsapp");
+    assert_eq!(p["to"], "+919876543210");
+    assert_eq!(p["type"], "template");
+    assert_eq!(p["template"]["name"], "order_confirmed");
+    assert_eq!(p["template"]["language"]["code"], "en");
+}
+
+#[test]
+fn s3_sigv4_shape() {
+    use crate::s3::S3Store;
+    let s = S3Store::new(
+        "https://s3.ap-south-1.amazonaws.com".into(),
+        "bucket".into(),
+        "ap-south-1".into(),
+        "AKID".into(),
+        "secret".into(),
+    );
+    let auth = s.sign("PUT", "/bucket/k1", b"data", "20260101T000000Z");
+    assert!(
+        auth.starts_with("AWS4-HMAC-SHA256 Credential=AKID/20260101/ap-south-1/s3/aws4_request")
+    );
+    assert!(auth.contains("SignedHeaders=host;x-amz-date"));
+    assert!(auth.contains("Signature="));
+    // deterministic for same inputs
+    assert_eq!(
+        auth,
+        s.sign("PUT", "/bucket/k1", b"data", "20260101T000000Z")
+    );
+    // different payload -> different signature
+    assert_ne!(
+        auth,
+        s.sign("PUT", "/bucket/k1", b"other", "20260101T000000Z")
+    );
+}
+
+#[test]
 fn connector_ssrf_guard() {
     use crate::connector::validate_rest_url;
     assert!(validate_rest_url("https://api.example.com/hook").is_ok());

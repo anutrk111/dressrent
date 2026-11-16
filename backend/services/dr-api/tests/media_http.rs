@@ -47,7 +47,7 @@ const JPEG: &[u8] = &[
 ];
 const PNG: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn jpeg_upload_finalize_download_byte_exact(pool: PgPool) {
     let app = app(&pool);
     let u = user(&pool).await;
@@ -113,7 +113,7 @@ async fn jpeg_upload_finalize_download_byte_exact(pool: PgPool) {
     assert!(ct.starts_with("image/jpeg"), "content-type: {ct}");
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn png_and_webp_upload_accepted(pool: PgPool) {
     let app = app(&pool);
     let _u = user(&pool).await;
@@ -148,7 +148,7 @@ async fn png_and_webp_upload_accepted(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn invalid_signature_and_cross_user_rejected(pool: PgPool) {
     let app = app(&pool);
     let u1 = user(&pool).await;
@@ -217,7 +217,7 @@ async fn invalid_signature_and_cross_user_rejected(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../db/migrations")]
+#[sqlx::test(migrations = "../../../db/migrations")]
 async fn oversized_and_bad_mime_rejected(pool: PgPool) {
     let app = app(&pool);
     let _u = user(&pool).await;
