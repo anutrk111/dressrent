@@ -24,9 +24,16 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'destructive' | 'info' | 'outline'> = {
   NOT_CONFIGURED: 'outline',
+  DRAFT: 'outline',
   CONFIGURED_UNTESTED: 'warning',
   TESTING: 'info',
+  TEST_FAILED: 'destructive',
+  CONNECTION_VERIFIED: 'info',
+  FLOW_VERIFIED: 'success',
   VERIFIED: 'success',
+  ACTIVE: 'success',
+  DEGRADED: 'warning',
+  DISABLED: 'outline',
   ERROR: 'destructive',
 };
 const MODE_LABELS: Record<string, string> = {
