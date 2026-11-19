@@ -51,6 +51,14 @@ Set on the API host only when WAHA is **WORKING** (do not enable before pairing)
 
 Transfer OTP text is defined in Rust (`whatsapp_outbound::transfer_otp_message`). Customer **LOGIN** OTP stays on `OTP_ADAPTER` — not WAHA.
 
+### Pacing (send-attempt scheduling)
+
+- The queue schedules **send attempts** (HTTP to WAHA), not WhatsApp delivery receipts.
+- `whatsapp_session_pacing.next_send_after` is set at **attempt start** with a new random delay in `[WAHA_MESSAGE_DELAY_MIN_MS, WAHA_MESSAGE_DELAY_MAX_MS]` (default 5000–7000).
+- The API runner sleeps until `next_send_after` or the next deferred retry (`next_wake_at`) instead of polling every second.
+- `send_attempt_at` = HTTP start (transaction commit before WAHA call); `sent_at` / `http_completed_at` = after WAHA accepts the message.
+- **Target:** consecutive **attempt-start** intervals in the configured range. **Observed** intervals can include WAHA network latency; `sent_at` gaps are not used for pacing verification.
+
 ## Health / recovery
 
 ```bash

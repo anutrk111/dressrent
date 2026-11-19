@@ -181,14 +181,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(client) = waha.clone() {
             let pool_bg = pool.clone();
             tokio::spawn(async move {
-                let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
                 loop {
-                    tick.tick().await;
                     if let Err(e) =
                         dr_persistence::whatsapp_outbound::run_once(&pool_bg, &client).await
                     {
                         tracing::warn!(error = %e, "whatsapp_outbound_tick_failed");
                     }
+                    let wake =
+                        dr_persistence::whatsapp_outbound::next_wake_at(&pool_bg, &client.session)
+                            .await
+                            .ok()
+                            .flatten();
+                    let delay = dr_persistence::whatsapp_outbound::sleep_for_wake(wake);
+                    tokio::time::sleep(delay).await;
                 }
             });
         }
