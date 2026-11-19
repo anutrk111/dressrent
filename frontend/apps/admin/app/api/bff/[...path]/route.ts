@@ -26,12 +26,18 @@ async function handler(req: Request, ctx: { params: Promise<{ path: string[] }> 
     },
   );
   const isMedia = path[0] === 'api' && path[1] === 'v1' && path[2] === 'media';
+  const isWahaQr =
+    path[0] === 'api' &&
+    path[1] === 'v1' &&
+    path[2] === 'admin' &&
+    path[3] === 'waha' &&
+    path[4] === 'qr';
   return new Response(result.body as unknown as BodyInit, {
     status: result.status,
     headers: {
       'content-type': result.contentType,
       'x-content-type-options': 'nosniff',
-      ...(isMedia ? { 'cache-control': 'private, no-store' } : {}),
+      ...(isMedia || isWahaQr ? { 'cache-control': 'private, no-store' } : {}),
     },
   });
 }

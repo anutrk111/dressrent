@@ -17,6 +17,10 @@ docker compose up -d
 
 ## QR pairing (secure)
 
+**Preferred (ops console):** Sign in to the admin app with `integrations.manage`, open **Settings → WhatsApp setting**, choose **Start / refresh pairing**, and scan the on-screen QR when status is **Scan QR to connect**. The browser never talks to WAHA directly; dr-api proxies QR bytes from `127.0.0.1:3000`.
+
+**SSH fallback:**
+
 1. On your laptop:
 
    ```bash

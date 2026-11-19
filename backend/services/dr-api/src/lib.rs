@@ -196,6 +196,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/auth/otp/request", post(auth::otp_request))
         .route("/api/v1/auth/otp/verify", post(auth::otp_verify))
         .route("/api/v1/auth/password-login", post(auth::password_login))
+        .route("/api/v1/auth/login-id", post(auth::login_id_known))
         .route("/api/v1/auth/password-change", post(auth::password_change))
         .route("/api/v1/auth/refresh", post(auth::refresh))
         .route("/api/v1/auth/logout", post(auth::logout))
@@ -542,6 +543,8 @@ pub fn router(state: AppState) -> Router {
             post(integrations::set_enablement),
         )
         .route("/api/v1/admin/waha/status", get(waha_admin::status))
+        .route("/api/v1/admin/waha/start", post(waha_admin::start))
+        .route("/api/v1/admin/waha/qr", get(waha_admin::qr))
         .route("/api/v1/admin/waha/test", post(waha_admin::test_message))
         .route("/api/v1/admin/analytics/overview", get(analytics::overview))
         .route("/api/v1/admin/analytics/revenue", get(analytics::revenue))
@@ -715,6 +718,10 @@ async fn echo(
         integrations::delete_integration,
         integrations::test_integration,
         integrations::set_enablement,
+        waha_admin::status,
+        waha_admin::start,
+        waha_admin::qr,
+        waha_admin::test_message,
         admin::idempotency_records_list,
         admin_users::create_user,
         admin_users::update_user,
@@ -836,6 +843,8 @@ async fn echo(
         integrations::IntegrationView,
         integrations::IntegrationsListResponse,
         integrations::IntegrationResponse,
+        waha_admin::WahaStatusResponse,
+        waha_admin::WahaTestBody,
         integrations::IntegrationUpsert,
         integrations::IntegrationTestResponse,
         integrations::EnablementRequest,
