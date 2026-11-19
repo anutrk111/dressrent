@@ -236,6 +236,47 @@ pub async fn logout(
     }
 }
 
+#[derive(Deserialize)]
+pub struct LoginIdRequest {
+    pub login_id: String,
+}
+
+/// Returns whether the login id belongs to an active staff account. Does not
+/// increment password-failure counters.
+pub async fn login_id_known(
+    State(state): State<AppState>,
+    Json(body): Json<LoginIdRequest>,
+) -> Response {
+    if !login_id_probe_allowed(&state).await {
+        return Json(serde_json::json!({"known": false})).into_response();
+    }
+    match identity::staff_login_exists(&state.pool, &body.login_id).await {
+        Ok(known) => Json(serde_json::json!({"known": known})).into_response(),
+        Err(_) => Json(serde_json::json!({"known": false})).into_response(),
+    }
+}
+
+async fn login_id_probe_allowed(state: &AppState) -> bool {
+    let Ok(mut conn) = state.redis.get_multiplexed_async_connection().await else {
+        return true;
+    };
+    let n: Result<i64, _> = redis::cmd("INCR")
+        .arg("auth:login-id-probe")
+        .query_async(&mut conn)
+        .await;
+    let Ok(n) = n else {
+        return true;
+    };
+    if n == 1 {
+        let _: Result<bool, _> = redis::cmd("EXPIRE")
+            .arg("auth:login-id-probe")
+            .arg(60i64)
+            .query_async(&mut conn)
+            .await;
+    }
+    n <= 120
+}
+
 /// ID + password login for operations accounts (admin/staff). Uniform
 /// INVALID_CREDENTIALS; 5 misses lock the id for 15 minutes (durable).
 #[utoipa::path(post, path = "/api/v1/auth/password-login", request_body = PasswordLoginRequest,

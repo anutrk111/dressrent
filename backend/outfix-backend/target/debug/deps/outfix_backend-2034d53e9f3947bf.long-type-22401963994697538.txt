@@ -1,2 +1,0 @@
-fn(State<Pool<Postgres>>, axum::http::Request<Body>, axum::Json<JsonValue>) -> impl std::future::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {create_alteration}
-fn(State<Pool<Postgres>>, axum::http::Request<Body>, axum::Json<JsonValue>) -> impl std::future::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {create_alteration}: Handler<_, Pool<Postgres>>
