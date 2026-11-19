@@ -195,7 +195,7 @@ export default function WhatsAppSettings() {
       {errorCode ? (
         <Notice>
           {errorCode === 'WAHA_NOT_CONFIGURED'
-            ? 'WAHA is not configured on the API host. Set WAHA_BASE_URL, WAHA_API_KEY, and WAHA_SESSION_NAME, then restart the API.'
+            ? 'WAHA is not configured on the API host. Set WAHA_BASE_URL and server-side WAHA env on the API host, then restart the API.'
             : errorCode === 'UNAUTHENTICATED' || errorCode === 'FORBIDDEN'
               ? 'You need admin access with integrations.manage to manage WhatsApp pairing.'
               : `Could not reach WAHA (${errorCode}). Check that the container is running on the server.`}
