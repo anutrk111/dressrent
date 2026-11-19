@@ -7,8 +7,8 @@ import { track } from '../lib/analytics';
 
 export interface CatalogItem { listing_id: string; category: string; rent_paise: number; deposit_paise: number }
 
-export function CatalogBrowser({ items, failed }: { items: CatalogItem[]; failed: boolean }) {
-  const [q, setQ] = useState('');
+export function CatalogBrowser({ items, failed, initialQuery = '', embedded = false }: { items: CatalogItem[]; failed: boolean; initialQuery?: string; embedded?: boolean }) {
+  const [q, setQ] = useState(initialQuery);
   const [cat, setCat] = useState<string | null>(null);
   // Debounced search analytics — consent-gated inside track().
   useEffect(() => {
@@ -25,17 +25,19 @@ export function CatalogBrowser({ items, failed }: { items: CatalogItem[]; failed
   );
   return (
     <>
-      <section className="border-b border-border bg-surface">
-        <div className="mx-auto max-w-6xl px-4 py-14">
-          <h1 className="text-3xl font-semibold tracking-tight">Occasion wear, on rent.</h1>
-          <p className="mt-2 max-w-xl text-sm text-muted-foreground">Premium sherwanis, lehengas and suits in Raipur — verified units, insured deposits, scheduled delivery.</p>
-          <div className="relative mt-6 max-w-md">
-            <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden />
-            <Input className="pl-9" placeholder="Search categories" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search categories" />
+      {embedded ? null : (
+        <section className="border-b border-border bg-surface">
+          <div className="mx-auto max-w-6xl px-4 py-14">
+            <h1 className="text-3xl font-semibold tracking-tight">Occasion wear, on rent.</h1>
+            <p className="mt-2 max-w-xl text-sm text-muted-foreground">Premium sherwanis, lehengas and suits in Raipur — verified units, insured deposits, scheduled delivery.</p>
+            <div className="relative mt-6 max-w-md">
+              <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden />
+              <Input className="pl-9" placeholder="Search categories" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search categories" />
+            </div>
           </div>
-        </div>
-      </section>
-      <section className="mx-auto max-w-6xl px-4 py-8">
+        </section>
+      )}
+      <section className={embedded ? 'mt-10' : 'mx-auto max-w-6xl px-4 py-8'}>
         <div className="mb-6 flex flex-wrap gap-2">
           <button className={cn('rounded-full border px-3 py-1 text-xs font-medium', !cat ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:border-input')} onClick={() => setCat(null)}>All</button>
           {categories.map((c) => (
@@ -43,7 +45,11 @@ export function CatalogBrowser({ items, failed }: { items: CatalogItem[]; failed
           ))}
         </div>
         {failed ? (
-          <EmptyState title="Catalog unavailable" hint="The service is unreachable right now — retry in a moment." />
+          embedded ? (
+            <p className="text-center text-sm text-[#6b6b6b]">The live edit is offline right now. The looks above stay available to browse.</p>
+          ) : (
+            <EmptyState title="Catalog unavailable" hint="The service is unreachable right now — retry in a moment." />
+          )
         ) : filtered.length === 0 ? (
           <EmptyState title="Nothing found" hint="Try a different category or clear the search." />
         ) : (

@@ -4,6 +4,7 @@ import type { Category, Design, Variant } from '@dressrent/api-client';
 import { Badge, Button, Column, DataTable, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogRoot, DialogTitle, FormField, IdChip, Input, PageHeader, SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue, TabsContent, TabsList, TabsRoot, TabsTrigger, toast } from '@dressrent/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
+import { DressesTab } from './dresses-tab';
 import { LandingTab } from './landing-tab';
 
 export default function Content() {
@@ -42,7 +43,7 @@ export default function Content() {
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <TabsRoot defaultValue="categories">
         <TabsList><TabsTrigger value="categories">Categories</TabsTrigger><TabsTrigger value="designs">Designs</TabsTrigger><TabsTrigger value="variants">Variants</TabsTrigger>
-            <TabsTrigger value="landing">Landing page</TabsTrigger></TabsList>
+            <TabsTrigger value="landing">Landing page</TabsTrigger><TabsTrigger value="dresses">Website dresses</TabsTrigger></TabsList>
         <TabsContent value="categories">
           <div className="mb-3"><Button size="sm" onClick={() => { setAdding('category'); setForm({ name: '', parent: '', category: '', photos: '4' }); }}>+ Category</Button></div>
           <DataTable columns={catCols} rows={categories} loading={categories === null && !error} rowKey={(c) => c.id} empty={{ title: 'No categories' }} />
@@ -53,6 +54,9 @@ export default function Content() {
         </TabsContent>
         <TabsContent value="landing">
           <LandingTab />
+        </TabsContent>
+        <TabsContent value="dresses">
+          <DressesTab />
         </TabsContent>
         <TabsContent value="variants">
           <DataTable columns={varCols} rows={variants} loading={variants === null && !error} rowKey={(v) => v.id} empty={{ title: 'No size variants' }} />

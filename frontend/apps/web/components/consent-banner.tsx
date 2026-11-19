@@ -18,23 +18,23 @@ export function ConsentBanner() {
     <div
       role="dialog"
       aria-label="Analytics consent"
-      className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/95 p-4 backdrop-blur"
+      className="fixed inset-x-0 bottom-0 z-50 border-t border-[#e6e6e6] bg-white px-6 py-4 text-[#1a1a1a]"
     >
-      <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 text-sm">
-        <p className="text-muted-foreground">
+      <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 text-sm">
+        <p className="text-[#6b6b6b]">
           We use privacy-safe analytics to improve the experience. No personal data is collected.
         </p>
         <div className="flex gap-2">
           <button
             type="button"
-            className="rounded-md border px-3 py-1.5 text-sm"
+            className="border border-[#1a1a1a] px-4 py-2 text-[11px] tracking-[0.16em] uppercase"
             onClick={() => decide('denied')}
           >
             Decline
           </button>
           <button
             type="button"
-            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
+            className="bg-[#1a1a1a] px-4 py-2 text-[11px] tracking-[0.16em] text-white uppercase"
             onClick={() => decide('granted')}
           >
             Accept

@@ -7,8 +7,11 @@ pub mod availability;
 pub mod boutiques;
 pub mod catalog;
 pub mod checkout;
+pub mod dress_bookings;
+pub mod google_auth;
 pub mod idem;
 pub mod integrations;
+pub mod listing_requests;
 pub mod media;
 pub mod notifications;
 pub mod ops;
@@ -44,6 +47,13 @@ pub struct AppState {
     /// GA4 Measurement Protocol client — None when unconfigured; sends are
     /// fire-and-forget and can never fail a request path.
     pub analytics: Option<std::sync::Arc<dr_integrations::analytics::Ga4Client>>,
+    /// Selected PAYMENT adapter captured at startup from validated config
+    /// (same value dr-config guards). Never read from env per-request.
+    pub payment_adapter: String,
+    /// Test-only Razorpay API base override; None in every real deployment.
+    pub razorpay_base_url: Option<String>,
+    /// Public Google OAuth client id. None means Login with Google stays unset.
+    pub google_client_id: Option<String>,
 }
 
 /// Test-only webhook secret; production requires GATEWAY_WEBHOOK_SECRET and
@@ -64,6 +74,9 @@ impl AppState {
             webhook_secret: Some(TEST_WEBHOOK_SECRET.to_vec().into()),
             integrations: integrations::IntegrationsRuntime::for_tests(),
             analytics: None,
+            payment_adapter: "mock".into(),
+            razorpay_base_url: None,
+            google_client_id: None,
         }
     }
     /// Test construction with a chosen probe transport / release mode.
@@ -187,7 +200,17 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(ready))
         .route("/api/v1/auth/otp/request", post(auth::otp_request))
         .route("/api/v1/auth/otp/verify", post(auth::otp_verify))
+        .route("/api/v1/auth/google", post(google_auth::google_login))
+        .route(
+            "/api/v1/auth/owner-register",
+            post(google_auth::owner_register),
+        )
+        .route(
+            "/api/v1/public/google-client",
+            get(google_auth::google_client),
+        )
         .route("/api/v1/auth/password-login", post(auth::password_login))
+        .route("/api/v1/auth/login-id", post(auth::login_id_known))
         .route("/api/v1/auth/password-change", post(auth::password_change))
         .route("/api/v1/auth/refresh", post(auth::refresh))
         .route("/api/v1/auth/logout", post(auth::logout))
@@ -257,6 +280,14 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/catalog", get(catalog::get_catalog))
         .route("/api/v1/public/landing", get(catalog::public_landing))
+        .route(
+            "/api/v1/public/dress-bookings",
+            post(dress_bookings::create_dress_booking),
+        )
+        .route(
+            "/api/v1/public/listing-requests",
+            post(listing_requests::create_listing_request),
+        )
         .route("/api/v1/listings/{id}", get(catalog::get_listing))
         .route("/api/v1/slots", get(availability::list_slots))
         .route("/api/v1/me/orders", get(checkout::my_orders))
@@ -288,6 +319,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/integrations/payments/webhook",
             post(checkout::payment_webhook),
+        )
+        .route(
+            "/api/v1/integrations/payments/razorpay/webhook",
+            post(checkout::razorpay_webhook),
+        )
+        .route(
+            "/api/v1/checkout-sessions/{id}/payment-verify",
+            post(checkout::verify_payment_callback),
         )
         .route("/api/v1/orders/{id}", get(checkout::get_order))
         .route(
@@ -380,6 +419,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/payouts", get(admin::payouts))
         .route("/api/v1/admin/settlements", get(admin::settlements_list))
         .route("/api/v1/admin/orders", get(admin::orders_list))
+        .route(
+            "/api/v1/admin/dress-bookings",
+            get(dress_bookings::list_dress_bookings).post(dress_bookings::create_desk_booking),
+        )
+        .route(
+            "/api/v1/admin/listing-requests",
+            get(listing_requests::list_listing_requests),
+        )
         .route("/api/v1/admin/orders/{id}", get(admin::order_detail))
         .route("/api/v1/admin/payment-report", get(admin::payment_report))
         .route(
@@ -602,6 +649,9 @@ async fn echo(
         ready,
         auth::otp_request,
         auth::otp_verify,
+        google_auth::google_client,
+        google_auth::google_login,
+        google_auth::owner_register,
         auth::password_login,
         auth::password_change,
         auth::change_my_password,
@@ -675,6 +725,11 @@ async fn echo(
         admin::payouts,
         admin::settlements_list,
         admin::orders_list,
+        dress_bookings::create_dress_booking,
+        dress_bookings::create_desk_booking,
+        dress_bookings::list_dress_bookings,
+        listing_requests::create_listing_request,
+        listing_requests::list_listing_requests,
         admin::partner_applications_list,
         admin::identity_submissions_list,
         admin::listing_applications_list,
@@ -733,6 +788,9 @@ async fn echo(
         auth::ChallengeResponse,
         auth::TokenResponse,
         auth::MeResponse,
+        google_auth::GoogleClientResponse,
+        google_auth::GoogleLoginBody,
+        google_auth::OwnerRegisterBody,
         media::UploadIntent,
         media::UrlResponse,
         media::FinalizeResponse,
@@ -751,6 +809,15 @@ async fn echo(
         admin::PayoutsResponse,
         admin::SettlementsResponse,
         admin::OrdersResponse,
+        dress_bookings::DeskBookingBody,
+        dress_bookings::DressBookingBody,
+        dress_bookings::DressBookingCreated,
+        dress_bookings::DressBookingView,
+        dress_bookings::DressBookingsResponse,
+        listing_requests::ListingRequestBody,
+        listing_requests::ListingRequestCreated,
+        listing_requests::ListingRequestView,
+        listing_requests::ListingRequestsResponse,
         admin::PartnerApplicationsResponse,
         admin::IdentitySubmissionsResponse,
         admin::ListingApplicationsResponse,

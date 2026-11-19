@@ -106,6 +106,10 @@ impl Config {
         if self.enabled("FEATURE_TRYON")? {
             self.required("TRYON_KEY")?;
         }
+        // Test-only transport override must never reach release envs.
+        if self.get("RAZORPAY_BASE_URL").is_some() {
+            return Err(ConfigError("UNSAFE_OVERRIDE"));
+        }
         // Until P1+ supplies durable decision lookup, all business actions fail closed.
         if self.get("ENABLED_ACTIONS").is_some() {
             return Err(ConfigError("UNCONFIRMED_ACTION"));

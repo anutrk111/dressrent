@@ -780,12 +780,86 @@ pub async fn agreement(
     }
 }
 
+async fn attach_public_image(
+    state: &AppState,
+    slot: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    let Some(raw) = slot.get("image_id").and_then(serde_json::Value::as_str) else {
+        return;
+    };
+    let Ok(id) = Uuid::parse_str(raw) else {
+        return;
+    };
+    let Ok(asset) = dr_persistence::media::get_asset(&state.pool, id).await else {
+        return;
+    };
+    if asset.classification == "PUBLIC" && asset.state == "FINALIZED" {
+        slot.insert(
+            "image_url".to_string(),
+            serde_json::Value::String(crate::media::public_download_path(id, &state.signing_key)),
+        );
+    }
+}
+
+async fn attach_dress_urls(state: &AppState, payload: &mut serde_json::Value) {
+    let Some(items) = payload
+        .as_object_mut()
+        .and_then(|root| root.get_mut("items"))
+        .and_then(|value| value.as_array_mut())
+    else {
+        return;
+    };
+    for item in items {
+        if let Some(slot) = item.as_object_mut() {
+            attach_public_image(state, slot).await;
+        }
+    }
+}
+
+async fn attach_showcase_urls(state: &AppState, payload: &mut serde_json::Value) {
+    let Some(root) = payload.as_object_mut() else {
+        return;
+    };
+    if let Some(slides) = root
+        .get_mut("slides")
+        .and_then(|value| value.as_array_mut())
+    {
+        for slide in slides {
+            if let Some(slot) = slide.as_object_mut() {
+                attach_public_image(state, slot).await;
+            }
+        }
+    }
+    if let Some(tiles) = root.get_mut("tiles").and_then(|value| value.as_array_mut()) {
+        for tile in tiles {
+            if let Some(slot) = tile.as_object_mut() {
+                attach_public_image(state, slot).await;
+            }
+        }
+    }
+    if let Some(slot) = root
+        .get_mut("editorial")
+        .and_then(|value| value.as_object_mut())
+    {
+        attach_public_image(state, slot).await;
+    }
+}
+
 /// Public landing sections — published only, no auth.
 #[utoipa::path(get, path = "/api/v1/public/landing", responses((status = 200)))]
 pub async fn public_landing(State(state): State<AppState>) -> Response {
     match dr_persistence::admin_ops::landing_public(&state.pool).await {
         Ok(sections) => {
-            let map: serde_json::Map<String, serde_json::Value> = sections.into_iter().collect();
+            let mut map = serde_json::Map::new();
+            for (key, mut payload) in sections {
+                if key == "showcase" {
+                    attach_showcase_urls(&state, &mut payload).await;
+                }
+                if key == "dresses" {
+                    attach_dress_urls(&state, &mut payload).await;
+                }
+                map.insert(key, payload);
+            }
             Json(serde_json::json!({"sections": map})).into_response()
         }
         Err(_) => (

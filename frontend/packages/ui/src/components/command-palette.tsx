@@ -21,8 +21,13 @@ export function CommandPalette({ items, navigate }: { items: PaletteItem[]; navi
         setOpen((o) => !o);
       }
     };
+    const onOpen = () => setOpen(true);
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('outfix:command-palette', onOpen);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('outfix:command-palette', onOpen);
+    };
   }, []);
   const select = useCallback((item: PaletteItem) => {
     setOpen(false);

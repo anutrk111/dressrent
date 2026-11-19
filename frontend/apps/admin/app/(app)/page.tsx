@@ -1,181 +1,108 @@
 'use client';
-import { getBookingPolicy, getMe, getOpsMetrics, getOpsOverview, listOpsReviews } from '@dressrent/api-client';
-import type { BookingPolicy, OpsMetrics, OpsOverview, OpsOverviewVisit, OpsReview } from '@dressrent/api-client';
-import { Card, CardContent, CardHeader, CardTitle, Column, DataTable, DateTimeText, IdChip, PageHeader, StatCard, StatusBadge } from '@dressrent/ui';
-import { Activity, CalendarDays, Landmark, Package, Truck, UserCheck, Wallet } from 'lucide-react';
-import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { BFF } from '../../lib/session';
-
-function QueueCard({ title, href, children, empty }: { title: string; href: string; children: React.ReactNode; empty: boolean }) {
-  return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between p-4 pb-2">
-        <CardTitle className="text-sm">{title}</CardTitle>
-        <Link href={href} className="text-xs text-primary underline-offset-2 hover:underline">Open queue</Link>
-      </CardHeader>
-      <CardContent className="p-4 pt-0">
-        {empty ? <p className="text-xs text-muted-foreground">Nothing outstanding.</p> : children}
-      </CardContent>
-    </Card>
-  );
-}
+import { useMemo, useState } from 'react';
+import { BUSY, RENTING, RUNS } from '../../lib/panel-sample';
+import { Card, Notice, Panel, Pill, SampleButton, Stat, TitleRow } from '../../components/panel';
 
 export default function Overview() {
-  const [m, setM] = useState<OpsMetrics | null>(null);
-  const [o, setO] = useState<OpsOverview | null>(null);
-  const [policy, setPolicy] = useState<BookingPolicy | null>(null);
-  const [reviews, setReviews] = useState<OpsReview[] | null>(null);
-  const [canPolicy, setCanPolicy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    void Promise.all([getOpsMetrics(BFF, ''), getOpsOverview(BFF, ''), listOpsReviews(BFF, '', true)])
-      .then(([mm, ov, r]) => { setM(mm); setO(ov.overview); setReviews(r.reviews); })
-      .catch((e) => setError(e instanceof Error ? e.message : 'FAILED'));
-    void getMe(BFF, '').then((me) => {
-      setCanPolicy(me.is_admin || me.permissions.includes('policy.manage'));
-      if (me.is_admin || me.permissions.includes('policy.manage')) {
-        void getBookingPolicy(BFF, '').then((p) => setPolicy(p.policy)).catch(() => {});
-      }
-    }).catch(() => {});
-  }, []);
-  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
-  const card = (label: string, value: number | string | undefined, icon: React.ReactNode, href: string, hint?: string) => (
-    <Link key={label} href={href} className="block rounded-xl transition-opacity hover:opacity-80">
-      <StatCard label={label} value={value === undefined ? '…' : value} hint={hint} icon={icon} />
-    </Link>
+  const [query, setQuery] = useState('');
+  const [notice, setNotice] = useState('');
+  const needle = query.trim().toLowerCase();
+  const runs = useMemo(
+    () => RUNS.filter((row) => !needle || `${row.id} ${row.outfit} ${row.rider} ${row.area}`.toLowerCase().includes(needle)),
+    [needle],
   );
-  const visitRow = (v: OpsOverviewVisit, kind: string) => (
-    <li key={`${kind}-${v.id}`} className="flex items-center justify-between gap-2 py-1 text-xs">
-      <span className="capitalize">{kind} · {v.city_name ?? '—'} · {v.item_refcount} item{v.item_refcount === 1 ? '' : 's'}</span>
-      <DateTimeText iso={v.starts_at} />
-    </li>
-  );
-  const cols: Column<OpsReview>[] = [
-    { key: 'kind', header: 'Kind', cell: (r) => <span className="font-medium">{r.kind}</span> },
-    { key: 'reason', header: 'Reason', cell: (r) => r.reason },
-    { key: 'subject', header: 'Subject', cell: (r) => <IdChip value={r.subject_id} /> },
-    { key: 'state', header: 'State', cell: (r) => <StatusBadge state={r.state} /> },
-    { key: 'created', header: 'Created', cell: (r) => <DateTimeText iso={r.created_at} /> },
-  ];
   return (
-    <>
-      <PageHeader
-        title={`Namaste, team — ${today}`}
-        description="Live counts and queues from /api/v1/admin — real data only."
-      />
-      {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
-
-      {/* PDF P1: summary cards */}
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {card('Open ops reviews', m?.open_reviews, <Activity />, '/ops/reviews')}
-        {card('Scheduled drops ahead', o ? o.upcoming_deliveries_total : undefined, <Truck />, '/ops/dispatch', 'future delivery visits')}
-        {card('Pickup backlog', o ? o.pickup_backlog_total : undefined, <Package />, '/ops/dispatch', 'ended slots, incomplete')}
-        {card('Tasks overdue', o ? o.overdue_tasks_total : undefined, <Package />, '/ops/dispatch')}
-        {card('Reconciliation queue', m?.recon_queue, <Landmark />, '/finance/reconciliation')}
+    <Panel>
+      <TitleRow title="Namaste, team OutfiX">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search booking ID, outfit, seller code"
+          aria-label="Search booking ID, outfit, seller code"
+          className="h-10 w-64 rounded-xl border border-[#e6dfd4] bg-white px-3 text-sm"
+        />
+        <SampleButton dark onClick={() => setNotice('This sample screen does not create a live booking.')}>+ New booking</SampleButton>
+      </TitleRow>
+      {notice ? <Notice>{notice}</Notice> : null}
+      <div className="grid gap-3 md:grid-cols-4">
+        <Stat label="Bookings this month" value="48" hint="+11 vs October, same date" />
+        <Stat label="Outfits with customers now" value="17" hint="1 return overdue" tone="alert" />
+        <Stat label="Today's runs" value="6 drops · 4 pickups" hint="3 riders on shift" />
+        <Stat label="Rent booked · November" value="₹1,86,400" hint="Tokens collected ₹28,140" tone="wine" />
       </div>
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {card('Partner applications', m?.pending_partner_applications, <UserCheck />, '/compliance', 'awaiting compliance')}
-        {card('Identity reviews', m?.pending_identity_submissions ?? o?.identity_pending, <UserCheck />, '/identity', 'awaiting review')}
-        {card('Listing applications', m?.pending_listing_applications, <Wallet />, '/valuation', 'in valuation pipeline')}
-        {canPolicy ? card('Booking hold window', policy ? `${policy.hold_secs}s` : undefined, <CalendarDays />, '/settings/policy', policy ? `horizon ${policy.horizon_days}d` : undefined) : null}
-      </div>
-
-      {/* PDF P1: today's runs + needs attention */}
-      {o ? (
-        <div className="mb-6 grid gap-4 lg:grid-cols-3">
-          <Card>
-            <CardHeader className="flex-row items-center justify-between p-4 pb-2">
-              <CardTitle className="text-sm">Scheduled drops</CardTitle>
-              <Link href="/ops/dispatch" className="text-xs text-primary underline-offset-2 hover:underline">Open runsheet</Link>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              {o.upcoming_deliveries.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No upcoming delivery visits.</p>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {o.upcoming_deliveries.slice(0, 6).map((v) => visitRow(v, 'drop'))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="flex-row items-center justify-between p-4 pb-2">
-              <CardTitle className="text-sm">Pickup backlog</CardTitle>
-              <Link href="/ops/dispatch" className="text-xs text-primary underline-offset-2 hover:underline">Open runsheet</Link>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              {o.pickup_backlog.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No overdue pickups.</p>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {o.pickup_backlog.slice(0, 6).map((v) => visitRow(v, 'pickup'))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-          <div className="grid gap-4">
-            <QueueCard title="Overdue tasks" href="/ops/dispatch" empty={o.overdue_tasks.length === 0}>
-              <ul className="divide-y divide-border">
-                {o.overdue_tasks.slice(0, 4).map((t) => (
-                  <li key={t.id} className="flex items-center justify-between gap-2 py-1 text-xs">
-                    <span>{t.kind} · <StatusBadge state={t.state} /></span>
-                    <DateTimeText iso={t.visit_starts_at ?? t.created_at} />
-                  </li>
-                ))}
-              </ul>
-            </QueueCard>
-            <QueueCard title="Needs attention" href="/ops/reviews" empty={(reviews?.length ?? 0) === 0}>
-              <ul className="divide-y divide-border">
-                {(reviews ?? []).slice(0, 4).map((r) => (
-                  <li key={r.id} className="flex items-center justify-between gap-2 py-1 text-xs">
-                    <span>{r.kind} · {r.reason}</span>
-                    <StatusBadge state={r.state} />
-                  </li>
-                ))}
-              </ul>
-            </QueueCard>
-            <QueueCard title="Operational queues" href="/ops/dispatch" empty={o.cleaning_open.length === 0 && o.expiring_commitments.length === 0 && o.pending_renewals.length === 0}>
-              <ul className="divide-y divide-border">
-                {o.cleaning_open.slice(0, 3).map((c) => (
-                  <li key={c.id} className="flex items-center justify-between gap-2 py-1 text-xs">
-                    <span>Cleaning · {c.cleaner_name} · {c.items} item{c.items === 1 ? '' : 's'}</span>
-                    {c.dispatched_at ? <DateTimeText iso={c.dispatched_at} /> : null}
-                  </li>
-                ))}
-                {o.expiring_commitments.slice(0, 3).map((c) => (
-                  <li key={c.id} className="flex items-center justify-between gap-2 py-1 text-xs">
-                    <span className="font-mono">{c.listing_id.slice(0, 8)}…</span>
-                    <DateTimeText iso={c.end_at} />
-                  </li>
-                ))}
-                {o.pending_renewals.slice(0, 3).map((r) => (
-                  <li key={r.id} className="flex items-center justify-between gap-2 py-1 text-xs">
-                    <IdChip value={r.commitment_id} />
-                    <DateTimeText iso={r.requested_at} />
-                  </li>
-                ))}
-              </ul>
-            </QueueCard>
+      <div className="grid gap-3 lg:grid-cols-[1.7fr_0.7fr]">
+        <Card>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Today's deliveries & pickups</h2>
+            <button type="button" className="text-sm text-[#8d234c]" onClick={() => setNotice('The runsheet is the Deliveries screen in this sample.')}>Open runsheet</button>
           </div>
-        </div>
-      ) : null}
-
-      {/* PDF P1/P6: booking rules strip — real policy values only */}
-      {canPolicy && policy ? (
-        <Card className="mb-6">
-          <CardHeader className="p-4 pb-2"><CardTitle className="text-sm">Booking rules</CardTitle></CardHeader>
-          <CardContent className="p-4 pt-0 text-xs text-muted-foreground">
-            Hold window {policy.hold_secs}s · horizon {policy.horizon_days}d · min lead {policy.min_lead_minutes}m
-            {policy.max_rental_days !== null ? ` · max rental ${policy.max_rental_days}d` : ''}
-            {policy.provisional ? ' · provisional' : ''} — managed under <Link href="/settings/policy" className="text-primary underline">Settings → Booking rules</Link>.
-          </CardContent>
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs text-[#8d867e]">
+              <tr>{['Slot', 'Run', 'Booking', 'Outfit', 'Area', 'Rider', 'Status'].map((head) => <th key={head} className="py-2 font-medium">{head}</th>)}</tr>
+            </thead>
+            <tbody>
+              {runs.map((row) => (
+                <tr key={row.id} className="border-t border-[#f1ebe3]">
+                  <td className="py-2.5">{row.slot}</td>
+                  <td>{row.run}</td>
+                  <td>{row.id}</td>
+                  <td>{row.outfit}</td>
+                  <td>{row.area}</td>
+                  <td>{row.rider}</td>
+                  <td><Pill tone={row.tone}>{row.status}</Pill></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {runs.length === 0 ? <p className="pt-3 text-sm text-[#8d867e]">No sample runs match that search.</p> : null}
         </Card>
-      ) : null}
-
-      <h2 className="mb-3 text-sm font-semibold">Open ops reviews</h2>
-      <DataTable columns={cols} rows={reviews} loading={reviews === null && !error} rowKey={(r) => r.id}
-        empty={{ title: 'No operational reviews', hint: 'New reviews appear here when workflows flag exceptions.' }} />
-    </>
+        <Card>
+          <h2 className="mb-3 font-semibold">Needs attention</h2>
+          <ul className="grid gap-2 text-sm">
+            <li className="rounded-xl bg-[#f7f3ec] px-3 py-2"><b>3</b> New listings to approve<p className="text-xs text-[#8d867e]">Photos and price check</p></li>
+            <li className="rounded-xl bg-[#f7f3ec] px-3 py-2"><b>2</b> Balance due by 9 Nov<p className="text-xs text-[#8d867e]">Send payment reminder</p></li>
+            <li className="rounded-xl bg-[#fde8ee] px-3 py-2"><b>1</b> Return overdue<p className="text-xs text-[#a33b55]">OX-1030-0128 · deposit on hold</p></li>
+            <li className="rounded-xl bg-[#f7f3ec] px-3 py-2"><b>1</b> Quality check pending<p className="text-xs text-[#8d867e]">Stain reported on returned dupatta</p></li>
+          </ul>
+        </Card>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-[1.3fr_0.9fr]">
+        <Card>
+          <h2 className="mb-4 font-semibold">What's renting · November</h2>
+          <ul className="grid gap-3">
+            {RENTING.map((row) => (
+              <li key={row.label} className="grid grid-cols-[140px_1fr_auto] items-center gap-3 text-sm">
+                <span>{row.label}</span>
+                <span className="h-2 overflow-hidden rounded-full bg-[#f3eee6]"><span className="block h-full rounded-full bg-[#8d234c]" style={{ width: `${(row.count / 18) * 100}%` }} /></span>
+                <span className="text-[#6f6862]">{row.count} bookings</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <Card>
+          <h2 className="font-semibold">Busiest dates ahead</h2>
+          <p className="mt-1 text-xs text-[#8d867e]">Outfits already booked for these event dates</p>
+          <div className="mt-4 grid grid-cols-4 gap-2">
+            {BUSY.map((day) => (
+              <article key={day.date} className="rounded-xl bg-[#f7f3ec] px-2 py-3 text-center">
+                <p className="text-xs text-[#8d867e]">{day.day}</p>
+                <p className="mt-1 font-semibold">{day.date}</p>
+                <p className="mt-1 text-xs text-[#6f6862]">{day.count}</p>
+              </article>
+            ))}
+          </div>
+          <button type="button" className="mt-4 text-sm text-[#8d234c]" onClick={() => setNotice('The booking cards are on the Bookings screen in this sample.')}>See booking calendar</button>
+        </Card>
+      </div>
+      <article className="max-w-sm rounded-2xl bg-[#1c1917] p-4 text-sm text-[#f4efe8]">
+        <h2 className="font-semibold">Booking rules</h2>
+        <ul className="mt-2 space-y-1 text-xs leading-5 text-[#d9d1c8]">
+          <li>Token 15% (min ₹299) ·</li>
+          <li>Deposit = rent · Balance due 7 days before · Late fee 10% of rent/day, split 50-50 ·</li>
+          <li>Delivery ₹100 below ₹2,000 ·</li>
+          <li>Rent split: seller 30%, OutfiX 70%</li>
+        </ul>
+      </article>
+    </Panel>
   );
 }

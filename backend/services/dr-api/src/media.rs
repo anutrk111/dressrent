@@ -43,6 +43,10 @@ fn err(code: &str, status: StatusCode, id: RequestId) -> Response {
     ApiError::response(code, status, id)
 }
 
+pub(crate) fn public_download_path(id: Uuid, key: &[u8]) -> String {
+    signed_url("download", id, key).0
+}
+
 fn signed_url(action: &str, id: Uuid, key: &[u8]) -> (String, i64) {
     let exp = chrono::Utc::now().timestamp() + URL_TTL_SECS;
     let sig = token::media_signature(key, action, id, exp);

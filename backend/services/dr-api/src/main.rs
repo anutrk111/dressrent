@@ -194,6 +194,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             )),
             _ => None,
         },
+        payment_adapter: config.adapter("PAYMENT").to_owned(),
+        razorpay_base_url: None,
+        google_client_id: config.get("GOOGLE_CLIENT_ID").map(str::to_owned),
         integrations: Arc::new(IntegrationsRuntime {
             keyring,
             transport: Arc::new(dr_integrations::probe::HttpTransport::new()),

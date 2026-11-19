@@ -92,12 +92,44 @@ export default function Catalog() {
   return (
     <>
       <PageHeader title="Catalog & inventory" description="Published listings, physical units and the publication queue." />
+      <section className="mb-6 rounded-lg border border-border bg-card p-4 text-sm">
+        <h2 className="font-medium">What a website listing needs</h2>
+        <p className="mt-1 text-muted-foreground">This screen does not create a listing. + Variant and + Unit work only after one already exists.</p>
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Before publish</p>
+            <ul className="mt-2 grid gap-1.5 text-muted-foreground">
+              <li>A category, such as Lehenga.</li>
+              <li>A supplier or company partner after compliance.</li>
+              <li>Photo evidence, a valuation, and an accepted offer: daily rent, refundable deposit, and owner share.</li>
+              <li>Publish only when the application is waiting for approval.</li>
+            </ul>
+          </div>
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">After publish</p>
+            <ul className="mt-2 grid gap-1.5 text-muted-foreground">
+              <li>The listing stays active, with its terms saved.</li>
+              <li>An active commitment that still runs past today. Without it the public catalog hides the piece.</li>
+              <li>One size variant: size label plus bust, waist, hip, and length.</li>
+              <li>One physical unit with a unique serial. Dates can be booked only against that unit.</li>
+            </ul>
+          </div>
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Customer site</p>
+            <ul className="mt-2 grid gap-1.5 text-muted-foreground">
+              <li>The public catalog shows the listing id, category, rent, and deposit. It does not include a name, colour, fabric, or photo.</li>
+              <li>The dress pages on the customer site are a fixed list. Publishing here does not change them.</li>
+              <li>A published piece opens at /listing/ followed by its id, as category and price only.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
       {error ? <p role="alert" className="mb-4 text-sm text-destructive">Error: {error}</p> : null}
       <TabsRoot defaultValue="listings">
         <TabsList><TabsTrigger value="listings">Listings</TabsTrigger><TabsTrigger value="units">Units</TabsTrigger><TabsTrigger value="queue">Publication queue</TabsTrigger></TabsList>
         <TabsContent value="listings">
           <DataTable columns={listCols} rows={listings} loading={listings === null && !error} rowKey={(l) => l.id}
-            empty={{ title: 'No listings', hint: 'Approved applications become listings.' }} />
+            empty={{ title: 'No listings', hint: 'A listing appears after an application is published. It stays on the public catalog only while its commitment is still active.' }} />
         </TabsContent>
         <TabsContent value="units">
           <div className="mb-3 flex gap-2">
@@ -105,11 +137,11 @@ export default function Catalog() {
             <Button size="sm" onClick={() => { setAdding('unit'); setAddForm({ listing: '', size: '', serial: '', variant: '', bust: '', waist: '', hip: '', length: '' }); }}>+ Unit</Button>
           </div>
           <DataTable columns={unitCols} rows={units} loading={units === null && !error} rowKey={(u) => u.id}
-            empty={{ title: 'No units', hint: 'Physical units are added after supplier intake.' }} />
+            empty={{ title: 'No units', hint: 'After a listing is published, add a size variant and then a physical unit with a unique serial.' }} />
         </TabsContent>
         <TabsContent value="queue">
           <DataTable columns={pubCols} rows={pending} loading={pending === null && !error} rowKey={(a) => a.id}
-            empty={{ title: 'Nothing awaiting publication', hint: 'Applications pass compliance before reaching this queue.' }} />
+            empty={{ title: 'Nothing awaiting publication', hint: 'Publish appears here after evidence, a valuation, an accepted offer, and compliance.' }} />
         </TabsContent>
       </TabsRoot>
       <DialogRoot open={detail !== null} onOpenChange={(o) => !o && setDetail(null)}>

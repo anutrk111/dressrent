@@ -120,6 +120,10 @@ pub struct CheckoutResponse {
 pub struct PaymentOrderResponse {
     pub payment_id: Uuid,
     pub amount_paise: i64,
+    /// Real provider order id (order_...) when a driver is configured;
+    /// null for the internal placeholder used by mock/dev flows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_order_id: Option<String>,
     pub request_id: Uuid,
 }
 #[derive(Serialize, ToSchema)]
@@ -259,15 +263,372 @@ pub async fn create_payment_order(
     user: AuthUser,
     Path(session): Path<Uuid>,
 ) -> Response {
-    match checkout::create_payment_order(&state.pool, user.0, session).await {
-        Ok((payment, amount)) => Json(PaymentOrderResponse {
-            payment_id: payment,
-            amount_paise: amount,
+    let (payment, amount) = match checkout::create_payment_order(&state.pool, user.0, session).await
+    {
+        Ok(v) => v,
+        Err(e) => return map(e, id),
+    };
+    // Provider order creation: when PAYMENT is configured for razorpay with
+    // credentials, create the real provider order and store its id. Failure
+    // is fail-closed — we never hand the client a fake/placeholder order.
+    let provider_order_id = match razorpay_order(&state, payment, amount, id).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    Json(PaymentOrderResponse {
+        payment_id: payment,
+        amount_paise: amount,
+        provider_order_id,
+        request_id: id.0,
+    })
+    .into_response()
+}
+
+/// Selected PAYMENT adapter captured on AppState at startup from the
+/// validated runtime config — never re-read from env per request.
+fn payment_adapter(state: &AppState) -> &str {
+    state.payment_adapter.as_str()
+}
+
+/// Create a provider order when PAYMENT_ADAPTER=razorpay. Any missing,
+/// disabled, mismatched, undecryptable, or store-error state is a hard API
+/// error — never a mock/placeholder order. Ok(None) ONLY for an explicit
+/// mock/disabled adapter selection.
+async fn razorpay_order(
+    state: &AppState,
+    payment: Uuid,
+    amount: i64,
+    id: RequestId,
+) -> Result<Option<String>, Response> {
+    match payment_adapter(state) {
+        "mock" | "disabled" => return Ok(None),
+        "razorpay" => {}
+        other => {
+            return Err(err(
+                &format!("PAYMENT_ADAPTER_UNSUPPORTED:{other}"),
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    }
+    let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
+        Ok(Some(c)) => c,
+        Ok(None) => {
+            return Err(err(
+                "PAYMENT_NOT_CONFIGURED",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+        Err(_) => {
+            return Err(err(
+                "DATABASE_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
+    if stored.provider != "razorpay" {
+        return Err(err(
+            "PAYMENT_PROVIDER_MISMATCH",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    }
+    if !stored.enabled {
+        return Err(err(
+            "INTEGRATION_DISABLED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    }
+    let Some(keyring) = state.integrations.keyring.as_ref() else {
+        return Err(err(
+            "ENCRYPTION_KEY_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    };
+    let secrets = match keyring.open_map(
+        stored.key_id.as_deref(),
+        stored.secret_nonce.as_deref(),
+        stored.secret_ciphertext.as_deref(),
+        &dr_integrations::secret_box::aad("PAYMENT", "razorpay", &stored.environment),
+    ) {
+        Ok(m) => m,
+        Err(_) => {
+            return Err(err(
+                "INTEGRATION_SECRET_UNREADABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
+    let (Some(key_id), Some(key_secret)) = (secrets.get("key_id"), secrets.get("key_secret"))
+    else {
+        return Err(err(
+            "PAYMENT_NOT_CONFIGURED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    };
+    // Serialize order creation per payment: SELECT ... FOR UPDATE locks
+    // the payment row for the whole check -> provider-call -> persist
+    // sequence, so concurrent requests (any instance) cannot both create
+    // provider orders. The row lock is held during the provider HTTP call,
+    // bounded by the client's 15s request timeout; on provider failure the
+    // transaction rolls back and the lock releases for the next caller.
+    // A lookup/claim/persist error is a hard failure — never "no order".
+    // (Reuse of OUR stored id only; no Razorpay-side idempotency claim.)
+    let mut tx = match state.pool.begin().await {
+        Ok(t) => t,
+        Err(_) => {
+            return Err(err(
+                "DATABASE_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
+    let existing: Option<String> = match sqlx::query_scalar::<_, Option<String>>(
+        "SELECT provider_order_id FROM payments WHERE id=$1 FOR UPDATE",
+    )
+    .bind(payment)
+    .fetch_one(&mut *tx)
+    .await
+    {
+        Ok(v) => v,
+        Err(_) => {
+            return Err(err(
+                "DATABASE_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
+    // The persistence layer writes the payment's own UUID as a placeholder
+    // for the mock flow; only a different, non-empty value is a real
+    // provider order and may be reused.
+    if let Some(existing) = existing
+        && !existing.is_empty()
+        && existing != payment.to_string()
+    {
+        let _ = tx.rollback().await;
+        return Ok(Some(existing));
+    }
+    let client = dr_integrations::drivers::razorpay::RazorpayClient::with_base_url(
+        key_id.clone(),
+        key_secret.clone(),
+        state
+            .razorpay_base_url
+            .clone()
+            .unwrap_or_else(|| "https://api.razorpay.com".into()),
+    );
+    let order_id = match client.create_order(amount, &payment.to_string()).await {
+        Ok(v) => v,
+        Err(_) => {
+            let _ = tx.rollback().await;
+            return Err(err(
+                "PROVIDER_UNAVAILABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            ));
+        }
+    };
+    if sqlx::query("UPDATE payments SET provider_order_id=$2 WHERE id=$1")
+        .bind(payment)
+        .bind(&order_id)
+        .execute(&mut *tx)
+        .await
+        .is_err()
+    {
+        let _ = tx.rollback().await;
+        return Err(err(
+            "DATABASE_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    }
+    if tx.commit().await.is_err() {
+        return Err(err(
+            "DATABASE_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        ));
+    }
+    Ok(Some(order_id))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct PaymentVerifyRequest {
+    /// Razorpay payment id (pay_...) from the checkout callback.
+    pub payment_id: String,
+    /// Razorpay checkout signature for order_id|payment_id.
+    pub signature: String,
+}
+#[derive(Serialize, ToSchema)]
+pub struct PaymentVerifyResponse {
+    /// HMAC signature over order_id|payment_id validated under key_secret.
+    /// False for bad/missing signatures and non-applicable states.
+    pub signature_valid: bool,
+    /// Provider-reported payment status (authorized/captured/failed/...)
+    /// or a local token (not_applicable/bad_signature).
+    pub payment_status: String,
+    /// True ONLY when the provider status is exactly "captured". An
+    /// "authorized" payment is signature-valid but NOT captured — the API
+    /// and UI must never present it as paid. Capture stays authoritative
+    /// through the signed webhook -> provider_events -> worker flow.
+    pub captured: bool,
+    pub request_id: Uuid,
+}
+
+/// Client-return verification: validates the Razorpay checkout signature
+/// (HMAC-SHA256 of order_id|payment_id under key_secret) and confirms the
+/// payment status provider-side. This NEVER marks an order paid — capture
+/// stays authoritative through the signed webhook -> provider_events ->
+/// worker transaction. A forged or mismatched callback simply reports
+/// verified=false.
+#[utoipa::path(post, path = "/api/v1/checkout-sessions/{id}/payment-verify", request_body = PaymentVerifyRequest, responses((status = 200, body = PaymentVerifyResponse)))]
+pub async fn verify_payment_callback(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    user: AuthUser,
+    Path(session): Path<Uuid>,
+    Json(body): Json<PaymentVerifyRequest>,
+) -> Response {
+    // Owner check via the session's payment row.
+    let order_id: Option<String> = match sqlx::query_scalar(
+        "SELECT p.provider_order_id FROM payments p JOIN checkout_sessions cs ON cs.id=p.checkout_session_id WHERE p.checkout_session_id=$1 AND cs.user_id=$2",
+    )
+    .bind(session)
+    .bind(user.0)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(v) => v,
+        Err(_) => return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
+    };
+    let Some(order_id) = order_id.filter(|s| !s.is_empty() && !s.starts_with("pay_")) else {
+        // No razorpay order on this session (mock flow or missing config).
+        return Json(PaymentVerifyResponse {
+            signature_valid: false,
+            payment_status: "not_applicable".into(),
+            captured: false,
             request_id: id.0,
         })
-        .into_response(),
-        Err(e) => map(e, id),
+        .into_response();
+    };
+    // Same adapter gate as order creation: only an explicit mock adapter
+    // may report not_applicable; razorpay selection requires a real,
+    // enabled, decryptable config — lookup errors are 503, never
+    // "not_configured" or a false success.
+    if matches!(payment_adapter(&state), "mock" | "disabled") {
+        return Json(PaymentVerifyResponse {
+            signature_valid: false,
+            payment_status: "not_applicable".into(),
+            captured: false,
+            request_id: id.0,
+        })
+        .into_response();
     }
+    let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
+        Ok(Some(c)) if c.provider == "razorpay" && c.enabled => c,
+        Ok(Some(_)) => {
+            return err(
+                "PAYMENT_PROVIDER_MISMATCH",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+        Ok(None) => {
+            return err(
+                "PAYMENT_NOT_CONFIGURED",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+        Err(_) => {
+            return err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id);
+        }
+    };
+    let Some(keyring) = state.integrations.keyring.as_ref() else {
+        return err(
+            "ENCRYPTION_KEY_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    let secrets = match keyring.open_map(
+        stored.key_id.as_deref(),
+        stored.secret_nonce.as_deref(),
+        stored.secret_ciphertext.as_deref(),
+        &dr_integrations::secret_box::aad("PAYMENT", "razorpay", &stored.environment),
+    ) {
+        Ok(m) => m,
+        Err(_) => {
+            return err(
+                "INTEGRATION_SECRET_UNREADABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+    };
+    let Some(key_secret) = secrets.get("key_secret") else {
+        return err(
+            "PAYMENT_NOT_CONFIGURED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    let sig_ok = dr_integrations::drivers::razorpay::verify_payment_signature(
+        key_secret.as_bytes(),
+        &order_id,
+        &body.payment_id,
+        &body.signature,
+    );
+    if !sig_ok {
+        return Json(PaymentVerifyResponse {
+            signature_valid: false,
+            payment_status: "bad_signature".into(),
+            captured: false,
+            request_id: id.0,
+        })
+        .into_response();
+    }
+    // Signature valid — confirm status provider-side (authoritative).
+    let (Some(key_id), Some(ks)) = (secrets.get("key_id"), secrets.get("key_secret")) else {
+        return err(
+            "PAYMENT_NOT_CONFIGURED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    let client = dr_integrations::drivers::razorpay::RazorpayClient::with_base_url(
+        key_id.clone(),
+        ks.clone(),
+        state
+            .razorpay_base_url
+            .clone()
+            .unwrap_or_else(|| "https://api.razorpay.com".into()),
+    );
+    // Provider lookup failure is a non-success ERROR — never reported as
+    // a verification result.
+    let v = match client.fetch_payment(&body.payment_id).await {
+        Ok(v) => v,
+        Err(_) => {
+            return err("PROVIDER_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id);
+        }
+    };
+    let status = v["status"].as_str().unwrap_or("unknown").to_owned();
+    // Signature was already validated above; captured is true ONLY for an
+    // exact "captured" provider status — "authorized" is not paid.
+    Json(PaymentVerifyResponse {
+        signature_valid: true,
+        payment_status: status.clone(),
+        captured: status == "captured",
+        request_id: id.0,
+    })
+    .into_response()
 }
 
 /// Signed webhook: authenticate the RAW bytes with the keyed gateway secret
@@ -304,6 +665,104 @@ pub async fn payment_webhook(
         return err("INVALID_SIGNATURE", StatusCode::UNAUTHORIZED, id);
     }
     match checkout::receive_event(&state.pool, &body).await {
+        Ok(checkout::Receipt::Accepted) => {
+            ok(serde_json::json!({"accepted":true,"duplicate":false}), id)
+        }
+        Ok(checkout::Receipt::Duplicate) => {
+            ok(serde_json::json!({"accepted":true,"duplicate":true}), id)
+        }
+        Err(e) => map(e, id),
+    }
+}
+
+/// Razorpay webhook: verifies `X-Razorpay-Signature` = hex HMAC-SHA256 of
+/// the RAW body keyed by the configured webhook secret (decrypted from the
+/// PAYMENT/razorpay integration config), then feeds the same durable
+/// provider_events inbox as the generic gateway webhook. Fails closed when
+/// no webhook secret is configured. Never trusts client claims.
+#[utoipa::path(post, path = "/api/v1/integrations/payments/razorpay/webhook")]
+pub async fn razorpay_webhook(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if body.len() > 64 * 1024 {
+        return err("PAYLOAD_TOO_LARGE", StatusCode::PAYLOAD_TOO_LARGE, id);
+    }
+    // Load + decrypt the configured Razorpay webhook secret.
+    let stored = match dr_persistence::integrations::get(&state.pool, "PAYMENT").await {
+        Ok(Some(c)) if c.provider == "razorpay" => c,
+        _ => {
+            return err(
+                "WEBHOOK_NOT_CONFIGURED",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+    };
+    let Some(keyring) = state.integrations.keyring.as_ref() else {
+        return err(
+            "ENCRYPTION_KEY_UNAVAILABLE",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    let secrets = match keyring.open_map(
+        stored.key_id.as_deref(),
+        stored.secret_nonce.as_deref(),
+        stored.secret_ciphertext.as_deref(),
+        &dr_integrations::secret_box::aad("PAYMENT", "razorpay", &stored.environment),
+    ) {
+        Ok(m) => m,
+        Err(_) => {
+            return err(
+                "INTEGRATION_SECRET_UNREADABLE",
+                StatusCode::SERVICE_UNAVAILABLE,
+                id,
+            );
+        }
+    };
+    let Some(webhook_secret) = secrets.get("webhook_secret") else {
+        return err(
+            "WEBHOOK_NOT_CONFIGURED",
+            StatusCode::SERVICE_UNAVAILABLE,
+            id,
+        );
+    };
+    let supplied = headers
+        .get("x-razorpay-signature")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if supplied.is_empty()
+        || !dr_integrations::drivers::razorpay::verify_webhook_signature(
+            webhook_secret.as_bytes(),
+            &body,
+            supplied,
+        )
+    {
+        return err("INVALID_SIGNATURE", StatusCode::UNAUTHORIZED, id);
+    }
+    // Normalize Razorpay's envelope into the inbox contract. Razorpay sends
+    // no unique event id — dedupe key = sha256(raw body), so identical
+    // retries collapse while distinct events never do.
+    let parsed: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => return err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id),
+    };
+    let event_type = parsed["event"].as_str().unwrap_or("").to_owned();
+    if event_type.is_empty() {
+        return err("INVALID_EVENT", StatusCode::UNPROCESSABLE_ENTITY, id);
+    }
+    let digest = dr_persistence::crypto::to_hex(&dr_persistence::crypto::sha256(&body));
+    let normalized = serde_json::json!({
+        "event_id": format!("rzp:{digest}"),
+        "event_type": event_type,
+        "provider": "razorpay",
+        "raw": parsed,
+    });
+    let normalized_bytes = serde_json::to_vec(&normalized).unwrap_or_default();
+    match checkout::receive_event(&state.pool, &normalized_bytes).await {
         Ok(checkout::Receipt::Accepted) => {
             ok(serde_json::json!({"accepted":true,"duplicate":false}), id)
         }
