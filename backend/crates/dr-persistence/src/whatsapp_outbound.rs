@@ -62,12 +62,13 @@ fn pacing_delay_ms() -> i64 {
 }
 
 async fn session_ready(pool: &PgPool, waha: &WahaClient) -> Result<bool, sqlx::Error> {
-    let paused: Option<DateTime<Utc>> = sqlx::query_scalar(
+    let paused = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
         "SELECT paused_until FROM whatsapp_session_pacing WHERE session_name=$1",
     )
     .bind(&waha.session)
     .fetch_optional(pool)
-    .await?;
+    .await?
+    .flatten();
     if let Some(until) = paused
         && until > Utc::now()
     {
@@ -112,13 +113,14 @@ pub async fn run_once(pool: &PgPool, waha: &WahaClient) -> Result<bool, sqlx::Er
     let attempts: i32 = row.get("attempts");
     let max_attempts: i32 = row.get("max_attempts");
     let context: serde_json::Value = row.get("context");
-    let pacing: Option<DateTime<Utc>> = sqlx::query_scalar(
+    let last_sent = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
         "SELECT last_sent_at FROM whatsapp_session_pacing WHERE session_name=$1 FOR UPDATE",
     )
     .bind(&waha.session)
     .fetch_optional(&mut *tx)
-    .await?;
-    if let Some(last) = pacing {
+    .await?
+    .flatten();
+    if let Some(last) = last_sent {
         let delay = pacing_delay_ms();
         let earliest = last + chrono::Duration::milliseconds(delay);
         if Utc::now() < earliest {
