@@ -15,6 +15,7 @@ pub mod ops;
 pub mod order_ops;
 pub mod settlement;
 pub mod user_admin;
+pub mod whatsapp_outbound;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

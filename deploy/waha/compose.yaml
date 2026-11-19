@@ -1,0 +1,28 @@
+# WAHA — isolated WhatsApp HTTP API for Outfixx (localhost only).
+# Docs: https://waha.devlike.pro/docs/how-to/install/
+services:
+  waha:
+    image: devlikeapro/waha:latest
+    container_name: outfixx-waha
+    restart: unless-stopped
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "10"
+    ports:
+      - "127.0.0.1:3000:3000/tcp"
+    volumes:
+      - ./sessions:/app/.sessions
+      - ./media:/app/.media
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s

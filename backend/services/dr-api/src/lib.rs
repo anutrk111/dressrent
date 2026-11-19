@@ -14,6 +14,7 @@ pub mod notifications;
 pub mod ops;
 pub mod settlement;
 pub mod token;
+pub mod waha_admin;
 
 use axum::{
     Extension, Json, Router,
@@ -23,6 +24,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post, put},
 };
+use dr_integrations::drivers::waha::WahaClient;
 use dr_integrations::{ObjectStore, OtpSender};
 use serde::Serialize;
 use sqlx::PgPool;
@@ -44,6 +46,10 @@ pub struct AppState {
     /// GA4 Measurement Protocol client — None when unconfigured; sends are
     /// fire-and-forget and can never fail a request path.
     pub analytics: Option<std::sync::Arc<dr_integrations::analytics::Ga4Client>>,
+    /// WAHA client when WAHA_BASE_URL + WAHA_API_KEY are set.
+    pub waha: Option<Arc<WahaClient>>,
+    /// Route garment transfer OTPs through WhatsApp queue (not SMS OTP adapter).
+    pub waha_transfer_otp: bool,
 }
 
 /// Test-only webhook secret; production requires GATEWAY_WEBHOOK_SECRET and
@@ -64,6 +70,8 @@ impl AppState {
             webhook_secret: Some(TEST_WEBHOOK_SECRET.to_vec().into()),
             integrations: integrations::IntegrationsRuntime::for_tests(),
             analytics: None,
+            waha: None,
+            waha_transfer_otp: false,
         }
     }
     /// Test construction with a chosen probe transport / release mode.
@@ -533,6 +541,8 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/admin/integrations/{category}/enablement",
             post(integrations::set_enablement),
         )
+        .route("/api/v1/admin/waha/status", get(waha_admin::status))
+        .route("/api/v1/admin/waha/test", post(waha_admin::test_message))
         .route("/api/v1/admin/analytics/overview", get(analytics::overview))
         .route("/api/v1/admin/analytics/revenue", get(analytics::revenue))
         .route("/api/v1/admin/analytics/bookings", get(analytics::bookings))
