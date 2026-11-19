@@ -267,6 +267,12 @@ export const setLandingStatus = (b: string, t: string, key: string, status: stri
 export const listLandingVersions = (b: string, t: string, key: string) => req<{ versions: LandingSectionVersion[]; request_id: string }>(b, 'GET', `/api/v1/admin/landing/${key}/versions`, t);
 export const rollbackLanding = (b: string, t: string, key: string, version: number, reason: string) => req(b, 'POST', `/api/v1/admin/landing/${key}/rollback`, t, { version, reason });
 export const getPublicLanding = (b: string) => req<{ sections: Record<string, Record<string, unknown>> }>(b, 'GET', '/api/v1/public/landing', '');
+export interface DressBooking { id: string; dress_id: string; name: string; size: string; qty: number; start_date: string; end_date: string; source: 'website' | 'desk' }
+export const createDressBooking = (b: string, body: { dress_id: string; name: string; size: string; qty: number; start_date: string; end_date: string }) =>
+  req<{ id: string }>(b, 'POST', '/api/v1/public/dress-bookings', '', body);
+export const createDeskBooking = (b: string, t: string, body: { name: string; size: string; qty: number; start_date: string; end_date: string }) =>
+  req<{ id: string }>(b, 'POST', '/api/v1/admin/dress-bookings', t, body);
+export const listDressBookings = (b: string, t: string) => req<{ bookings: DressBooking[] }>(b, 'GET', '/api/v1/admin/dress-bookings', t);
 export interface UnitCalendarEntry { kind: string; state: string; range_start: string | null; range_end: string | null; detail: string | null }
 export const getUnitCalendar = (b: string, t: string, unit: string, from: string, to: string) =>
   req<{ entries: UnitCalendarEntry[]; request_id: string }>(b, 'GET', `/api/v1/admin/units/${unit}/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, t);
@@ -562,3 +568,35 @@ export const setIntegrationEnabled = (b: string, t: string, category: string, en
   req<IntegrationResponse>(b, 'POST', `/api/v1/admin/integrations/${category}/enablement`, t, { enabled, confirm_live: confirmLive });
 export const analyticsTestEvent = (b: string, t: string) =>
   req<{ queued: boolean; note?: string }>(b, 'POST', '/api/v1/admin/integrations/analytics/test-event', t, {});
+
+/** WAHA session (admin). QR is fetched separately as binary PNG via {@link fetchWahaQrPng}. */
+export interface WahaStatus { session: string; status: string; request_id: string }
+export const getWahaStatus = (b: string, t: string) =>
+  req<WahaStatus>(b, 'GET', '/api/v1/admin/waha/status', t);
+export const startWahaSession = (b: string, t: string) =>
+  req<WahaStatus>(b, 'POST', '/api/v1/admin/waha/start', t, {});
+
+/** Pairing QR (PNG). Uses BFF cookie auth; never JSON-parses success responses. */
+export async function fetchWahaQrPng(b: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(`${b.replace(/\/$/, '')}/api/v1/admin/waha/qr`, {
+    method: 'GET',
+    signal,
+    cache: 'no-store',
+    credentials: 'same-origin',
+  });
+  const contentType = response.headers.get('content-type') ?? '';
+  if (response.status === 409) {
+    const value: unknown = await response.json().catch(() => ({}));
+    const code =
+      value && typeof value === 'object' && 'code' in value ? String((value as { code: unknown }).code) : 'WAHA_QR_NOT_AVAILABLE';
+    throw new Error(code);
+  }
+  if (!response.ok) {
+    const value: unknown = await response.json().catch(() => ({}));
+    const code =
+      value && typeof value === 'object' && 'code' in value ? String((value as { code: unknown }).code) : 'REQUEST_FAILED';
+    throw new Error(code);
+  }
+  if (!contentType.includes('image/png')) throw new Error('INVALID_RESPONSE');
+  return response.blob();
+}

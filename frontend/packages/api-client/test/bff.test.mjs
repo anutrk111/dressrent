@@ -204,6 +204,26 @@ test('bounded body rejects unknown-length oversized JSON without reading the ful
   assert.ok(pulls < 8);
 });
 
+test('waha qr proxy preserves PNG bytes', async () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const deps = { apiUrl: API, fetchImpl: stubFetch({
+    'GET /api/v1/admin/waha/qr': () => new Response(png, { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'private, no-store' } }),
+  }) };
+  const r = await bffProxy(deps, {
+    method: 'GET',
+    path: ['api', 'v1', 'admin', 'waha', 'qr'],
+    search: '',
+    token: 'tok',
+    origin: 'https://a',
+    host: 'a',
+    contentLength: 0,
+    contentType: 'application/json',
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.contentType, 'image/png');
+  assert.deepEqual(r.body, png);
+});
+
 test('binary media preserves bytes and enforces exactly 10 MiB', async () => {
   const payload = new Uint8Array([0xff, 0xd8, 0xff, 0, 1, 2, 3]);
   const req = new Request('https://app.test/api/bff/api/v1/media/id/content', { method: 'PUT', body: payload });

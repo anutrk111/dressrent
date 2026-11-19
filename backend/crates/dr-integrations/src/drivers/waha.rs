@@ -76,6 +76,56 @@ impl WahaClient {
         Ok(body.status.unwrap_or_else(|| "UNKNOWN".into()))
     }
 
+    /// Start or create the configured session. Never restarts a `WORKING` session.
+    pub async fn ensure_session_started(&self) -> Result<String, ProviderError> {
+        if let Ok(status) = self.session_status().await
+            && status == "WORKING"
+        {
+            return Ok(status);
+        }
+        let create_url = format!("{}/api/sessions", self.base);
+        let _ = self
+            .http
+            .post(&create_url)
+            .header("X-Api-Key", &self.api_key)
+            .header("content-type", "application/json")
+            .json(&serde_json::json!({"name": self.session, "start": true}))
+            .send()
+            .await;
+        let start_url = format!("{}/api/sessions/{}/start", self.base, self.session);
+        let resp = self
+            .http
+            .post(&start_url)
+            .header("X-Api-Key", &self.api_key)
+            .send()
+            .await
+            .map_err(|_| ProviderError)?;
+        if !resp.status().is_success() {
+            return Err(ProviderError);
+        }
+        self.session_status().await
+    }
+
+    /// Pairing QR PNG bytes from WAHA (`format=image`).
+    pub async fn auth_qr_png(&self) -> Result<Vec<u8>, ProviderError> {
+        let url = format!("{}/api/{}/auth/qr?format=image", self.base, self.session);
+        let resp = self
+            .http
+            .get(&url)
+            .header("X-Api-Key", &self.api_key)
+            .header("accept", "image/png")
+            .send()
+            .await
+            .map_err(|_| ProviderError)?;
+        if !resp.status().is_success() {
+            return Err(ProviderError);
+        }
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|_| ProviderError)
+    }
+
     pub async fn send_text(&self, chat_id: &str, text: &str) -> Result<String, ProviderError> {
         let url = format!("{}/api/sendText", self.base);
         let resp = self
