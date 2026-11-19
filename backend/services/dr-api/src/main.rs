@@ -57,7 +57,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if command == "migrate" {
-        dr_persistence::migrate(&pool).await?;
+        if let Err(e) = dr_persistence::migrate(&pool).await {
+            eprintln!("MIGRATE_FAILED: {e}");
+            return Err(e.into());
+        }
         println!("MIGRATIONS_CURRENT");
         return Ok(());
     }

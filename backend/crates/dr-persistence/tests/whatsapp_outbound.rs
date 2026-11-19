@@ -10,8 +10,10 @@ fn transfer_otp_message_template() {
 
 #[test]
 fn pacing_delay_within_configured_bounds() {
-    std::env::set_var("WAHA_MESSAGE_DELAY_MIN_MS", "5000");
-    std::env::set_var("WAHA_MESSAGE_DELAY_MAX_MS", "7000");
+    unsafe {
+        std::env::set_var("WAHA_MESSAGE_DELAY_MIN_MS", "5000");
+        std::env::set_var("WAHA_MESSAGE_DELAY_MAX_MS", "7000");
+    }
     for _ in 0..50 {
         let d = whatsapp_outbound::pacing_delay_ms();
         assert!((5000..=7000).contains(&d), "delay {d} out of bounds");
