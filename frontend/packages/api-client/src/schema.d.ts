@@ -223,6 +223,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/dress-bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Enquire windows for the ops calendar. Sample cards stay on the page if this fails. */
+        get: operations["list_dress_bookings"];
+        put?: never;
+        /** A booking taken by the team, not from the website Enquire button. */
+        post: operations["create_desk_booking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/idempotency-records": {
         parameters: {
             query?: never;
@@ -362,6 +380,23 @@ export interface paths {
         };
         /** Valuation desk: listing applications pipeline. */
         get: operations["listing_applications_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/listing-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner listing requests for the ops Products screen. */
+        get: operations["list_listing_requests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1013,6 +1048,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in an owner who already linked Google. A new Google user still needs a phone. */
+        post: operations["google_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -1060,6 +1112,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["otp_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/owner-register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Phone OTP creates the cloth-owner account. Google is attached only for a new phone. */
+        post: operations["owner_register"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1752,6 +1821,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/dress-bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Public enquire window. Not an order and not a payment. */
+        post: operations["create_dress_booking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/google-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public client id for the Login with Google button. Empty when unset. */
+        get: operations["google_client"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/listing-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Customer account required. The piece is not published and no payment is taken. */
+        post: operations["create_listing_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quotes": {
         parameters: {
             query?: never;
@@ -2199,6 +2319,42 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        DeskBookingBody: {
+            end_date: string;
+            name: string;
+            /** Format: int32 */
+            qty: number;
+            size: string;
+            start_date: string;
+        };
+        DressBookingBody: {
+            dress_id: string;
+            end_date: string;
+            name: string;
+            /** Format: int32 */
+            qty: number;
+            size: string;
+            start_date: string;
+        };
+        DressBookingCreated: {
+            /** Format: uuid */
+            id: string;
+        };
+        DressBookingView: {
+            dress_id: string;
+            end_date: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int32 */
+            qty: number;
+            size: string;
+            source: string;
+            start_date: string;
+        };
+        DressBookingsResponse: {
+            bookings: components["schemas"]["DressBookingView"][];
+        };
         EnablementRequest: {
             confirm_live?: boolean | null;
             enabled: boolean;
@@ -2225,6 +2381,12 @@ export interface components {
             /** Format: int32 */
             revision: number;
             state: string;
+        };
+        GoogleClientResponse: {
+            client_id?: string | null;
+        };
+        GoogleLoginBody: {
+            id_token: string;
         };
         GrantBody: {
             /** Format: uuid */
@@ -2396,6 +2558,38 @@ export interface components {
             /** Format: uuid */
             request_id: string;
         };
+        ListingRequestBody: {
+            city: string;
+            email: string;
+            name: string;
+            note: string;
+            outfit: string;
+            phone: string;
+            /** Format: uuid */
+            photo_media_id?: string | null;
+            size: string;
+        };
+        ListingRequestCreated: {
+            /** Format: uuid */
+            id: string;
+        };
+        ListingRequestView: {
+            city: string;
+            email?: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            note: string;
+            outfit: string;
+            phone: string;
+            photo_url?: string | null;
+            size: string;
+            /** Format: uuid */
+            user_id?: string | null;
+        };
+        ListingRequestsResponse: {
+            requests: components["schemas"]["ListingRequestView"][];
+        };
         ListingRow: {
             /** Format: uuid */
             application_id: string;
@@ -2422,6 +2616,7 @@ export interface components {
         };
         MeResponse: {
             display_name?: string | null;
+            email?: string | null;
             is_admin: boolean;
             mobile: string;
             permissions: string[];
@@ -2685,6 +2880,14 @@ export interface components {
             /** Format: date-time */
             starts_at: string;
             state: string;
+        };
+        OwnerRegisterBody: {
+            /** Format: uuid */
+            challenge_id: string;
+            code: string;
+            email: string;
+            id_token?: string | null;
+            name: string;
         };
         Pagination: {
             /** Format: int32 */
@@ -3727,6 +3930,66 @@ export interface operations {
             };
         };
     };
+    list_dress_bookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DressBookingsResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_desk_booking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeskBookingBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DressBookingCreated"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     idempotency_records_list: {
         parameters: {
             query?: never;
@@ -3920,6 +4183,31 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ListingApplicationsResponse"];
                 };
+            };
+        };
+    };
+    list_listing_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingRequestsResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -4890,6 +5178,47 @@ export interface operations {
         requestBody?: never;
         responses: never;
     };
+    google_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleLoginBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     logout: {
         parameters: {
             query?: never;
@@ -4978,6 +5307,59 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
+            };
+        };
+    };
+    owner_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerRegisterBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5717,6 +6099,95 @@ export interface operations {
             };
         };
         responses: never;
+    };
+    create_dress_booking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DressBookingBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DressBookingCreated"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    google_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleClientResponse"];
+                };
+            };
+        };
+    };
+    create_listing_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingRequestBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingRequestCreated"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
     };
     create_quote: {
         parameters: {

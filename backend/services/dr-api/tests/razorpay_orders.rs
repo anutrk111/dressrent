@@ -63,31 +63,78 @@ async fn call(
 
 const RAZORPAY: &str = r#"{"provider":"razorpay","environment":"SANDBOX","settings":{},"secrets":{"key_id":"rzp_test_abcdefghij","key_secret":"fake-key-secret-value","webhook_secret":"fake-webhook-secret"}}"#;
 
-/// Minimal Razorpay API stub: counts hits, returns a canned order id.
+/// What the stub returns for GET /v1/payments/{id}.
+#[derive(Clone)]
+struct StubControl {
+    payment_status: String,
+    http_status: u16,
+}
+
+/// Minimal Razorpay API stub: counts hits; POST /v1/orders returns a canned
+/// order id, GET /v1/payments/{id} returns the controllable payment status.
 /// `delay` widens the race window for the concurrency test.
-async fn fake_razorpay(delay: Duration) -> (String, Arc<AtomicUsize>) {
+async fn fake_razorpay(
+    delay: Duration,
+) -> (String, Arc<AtomicUsize>, Arc<std::sync::Mutex<StubControl>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let hits = Arc::new(AtomicUsize::new(0));
     let hits2 = hits.clone();
+    let control = Arc::new(std::sync::Mutex::new(StubControl {
+        payment_status: "authorized".into(),
+        http_status: 200,
+    }));
+    let control2 = control.clone();
     tokio::spawn(async move {
         while let Ok((mut sock, _)) = listener.accept().await {
             hits2.fetch_add(1, Ordering::SeqCst);
+            let control = control2.clone();
             tokio::spawn(async move {
-                let mut buf = vec![0u8; 8192];
-                let _ = sock.read(&mut buf).await;
+                let mut buf = vec![0u8; 16384];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 tokio::time::sleep(delay).await;
-                let body = br#"{"id":"order_rzp_test_123","entity":"order","amount":100,"currency":"INR"}"#;
+                let line = req.lines().next().unwrap_or("");
+                let (code, body): (u16, Vec<u8>) = if line.contains("GET /v1/payments/") {
+                    let c = control.lock().unwrap().clone();
+                    (
+                        c.http_status,
+                        format!(
+                            r#"{{"id":"pay_test_1","entity":"payment","status":"{}"}}"#,
+                            c.payment_status
+                        )
+                        .into_bytes(),
+                    )
+                } else {
+                    (
+                        200,
+                        br#"{"id":"order_rzp_test_123","entity":"order","amount":100,"currency":"INR"}"#
+                            .to_vec(),
+                    )
+                };
+                let reason = if code == 200 { "OK" } else { "ERR" };
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    "HTTP/1.1 {code} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
                     body.len()
                 );
                 let _ = sock.write_all(resp.as_bytes()).await;
-                let _ = sock.write_all(body).await;
+                let _ = sock.write_all(&body).await;
             });
         }
     });
-    (format!("http://{addr}"), hits)
+    (format!("http://{addr}"), hits, control)
+}
+
+/// Razorpay checkout signature: hex(HMAC-SHA256(key_secret, order_id|payment_id)).
+fn pay_sig(key_secret: &str, order_id: &str, payment_id: &str) -> String {
+    use hmac::{Hmac, Mac};
+    let mut mac = <Hmac<sha2::Sha256> as Mac>::new_from_slice(key_secret.as_bytes()).unwrap();
+    mac.update(format!("{order_id}|{payment_id}").as_bytes());
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 async fn payment_order(app: &axum::Router, tok: &str, session: Uuid) -> (StatusCode, Value) {
@@ -225,7 +272,7 @@ async fn razorpay_adapter_matrix_fails_closed(pool: PgPool) {
         r#"{"enabled":true}"#,
     )
     .await;
-    let (base, hits) = fake_razorpay(Duration::ZERO).await;
+    let (base, hits, _ctl) = fake_razorpay(Duration::ZERO).await;
     let rzp_stub = app(&pool, "razorpay", Some(base));
     let (status, body) = payment_order(&rzp_stub, &token, session).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -269,7 +316,7 @@ async fn razorpay_concurrent_orders_single_provider_call(pool: PgPool) {
     )
     .await;
     // Stub with a delay so both requests overlap inside the row lock.
-    let (base, hits) = fake_razorpay(Duration::from_millis(150)).await;
+    let (base, hits, _ctl) = fake_razorpay(Duration::from_millis(150)).await;
     let rzp = app(&pool, "razorpay", Some(base));
     let (r1, r2) = tokio::join!(
         payment_order(&rzp, &token, session),
@@ -325,7 +372,7 @@ async fn razorpay_claim_failure_never_calls_provider(pool: PgPool) {
         r#"{"enabled":true}"#,
     )
     .await;
-    let (base, hits) = fake_razorpay(Duration::ZERO).await;
+    let (base, hits, _ctl) = fake_razorpay(Duration::ZERO).await;
     let rzp = app(&pool, "razorpay", Some(base));
     // Break the claim SELECT: provider_order_id column missing.
     sqlx::query("ALTER TABLE payments RENAME COLUMN provider_order_id TO provider_order_id_bak")
@@ -343,4 +390,104 @@ async fn razorpay_claim_failure_never_calls_provider(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
+}
+
+/// payment-verify contract: signature_valid / payment_status / captured are
+/// separate signals — authorized is signature-valid but NOT captured, and
+/// the callback never marks the payment paid.
+#[sqlx::test(migrations = "../../../db/migrations")]
+async fn razorpay_verify_response_contract(pool: PgPool) {
+    let admin_app = app(&pool, "mock", None);
+    let admin = admin_token(&pool, &admin_app, "+919900000013").await;
+    let (session, token) = seed_session(&pool, &admin_app).await;
+    // Valid enabled razorpay config + stub; create a real provider order.
+    let (status, _) = call(
+        &admin_app,
+        "PUT",
+        "/api/v1/admin/integrations/payment",
+        Some(&admin),
+        RAZORPAY,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    call(
+        &admin_app,
+        "POST",
+        "/api/v1/admin/integrations/payment/enablement",
+        Some(&admin),
+        r#"{"enabled":true}"#,
+    )
+    .await;
+    let (base, _hits, ctl) = fake_razorpay(Duration::ZERO).await;
+    let rzp = app(&pool, "razorpay", Some(base));
+    let (status, body) = payment_order(&rzp, &token, session).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["provider_order_id"], "order_rzp_test_123");
+
+    let verify = |sig: &str| {
+        let app = rzp.clone();
+        let token = token.clone();
+        let sig = sig.to_owned();
+        async move {
+            call(
+                &app,
+                "POST",
+                &format!("/api/v1/checkout-sessions/{session}/payment-verify"),
+                Some(&token),
+                &json!({"payment_id":"pay_test_1","signature":sig}).to_string(),
+            )
+            .await
+        }
+    };
+    let good_sig = pay_sig("fake-key-secret-value", "order_rzp_test_123", "pay_test_1");
+
+    // 1. authorized -> signature valid, NOT captured.
+    ctl.lock().unwrap().payment_status = "authorized".into();
+    let (status, body) = verify(&good_sig).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["signature_valid"], true, "{body}");
+    assert_eq!(body["payment_status"], "authorized", "{body}");
+    assert_eq!(body["captured"], false, "{body}");
+
+    // 2. captured -> captured=true.
+    ctl.lock().unwrap().payment_status = "captured".into();
+    let (status, body) = verify(&good_sig).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["signature_valid"], true, "{body}");
+    assert_eq!(body["captured"], true, "{body}");
+
+    // 3. failed -> signature valid, captured=false.
+    ctl.lock().unwrap().payment_status = "failed".into();
+    let (status, body) = verify(&good_sig).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["signature_valid"], true, "{body}");
+    assert_eq!(body["payment_status"], "failed", "{body}");
+    assert_eq!(body["captured"], false, "{body}");
+
+    // 4. invalid signature -> not signature-valid.
+    ctl.lock().unwrap().payment_status = "captured".into();
+    let (status, body) = verify("deadbeef").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["signature_valid"], false, "{body}");
+    assert_eq!(body["payment_status"], "bad_signature", "{body}");
+    assert_eq!(body["captured"], false, "{body}");
+
+    // 5. provider lookup failure -> non-success error, never a result.
+    ctl.lock().unwrap().http_status = 500;
+    let (status, _) = verify(&good_sig).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    ctl.lock().unwrap().http_status = 200;
+
+    // 6. No callback path marks the payment paid: provider_payment_id and
+    // state must be untouched by every verify call above.
+    let (provider_payment_id, state_col): (Option<String>, String) = sqlx::query_as(
+        "SELECT provider_payment_id, p.state FROM payments p JOIN checkout_sessions cs ON cs.id=p.checkout_session_id WHERE cs.id=$1",
+    )
+    .bind(session)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(provider_payment_id.is_none() || provider_payment_id.as_deref() == Some(""));
+    assert_ne!(state_col, "CAPTURED");
+    assert_ne!(state_col, "PAID");
 }

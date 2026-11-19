@@ -468,10 +468,17 @@ pub struct PaymentVerifyRequest {
 }
 #[derive(Serialize, ToSchema)]
 pub struct PaymentVerifyResponse {
-    /// Signature valid AND provider reports a terminal-success status.
-    pub verified: bool,
-    /// Provider-reported payment status (authorized/captured/failed/...).
-    pub provider_status: String,
+    /// HMAC signature over order_id|payment_id validated under key_secret.
+    /// False for bad/missing signatures and non-applicable states.
+    pub signature_valid: bool,
+    /// Provider-reported payment status (authorized/captured/failed/...)
+    /// or a local token (not_applicable/bad_signature).
+    pub payment_status: String,
+    /// True ONLY when the provider status is exactly "captured". An
+    /// "authorized" payment is signature-valid but NOT captured — the API
+    /// and UI must never present it as paid. Capture stays authoritative
+    /// through the signed webhook -> provider_events -> worker flow.
+    pub captured: bool,
     pub request_id: Uuid,
 }
 
@@ -504,8 +511,9 @@ pub async fn verify_payment_callback(
     let Some(order_id) = order_id.filter(|s| !s.is_empty() && !s.starts_with("pay_")) else {
         // No razorpay order on this session (mock flow or missing config).
         return Json(PaymentVerifyResponse {
-            verified: false,
-            provider_status: "not_applicable".into(),
+            signature_valid: false,
+            payment_status: "not_applicable".into(),
+            captured: false,
             request_id: id.0,
         })
         .into_response();
@@ -516,8 +524,9 @@ pub async fn verify_payment_callback(
     // "not_configured" or a false success.
     if matches!(payment_adapter(&state), "mock" | "disabled") {
         return Json(PaymentVerifyResponse {
-            verified: false,
-            provider_status: "not_applicable".into(),
+            signature_valid: false,
+            payment_status: "not_applicable".into(),
+            captured: false,
             request_id: id.0,
         })
         .into_response();
@@ -579,8 +588,9 @@ pub async fn verify_payment_callback(
     );
     if !sig_ok {
         return Json(PaymentVerifyResponse {
-            verified: false,
-            provider_status: "bad_signature".into(),
+            signature_valid: false,
+            payment_status: "bad_signature".into(),
+            captured: false,
             request_id: id.0,
         })
         .into_response();
@@ -593,26 +603,32 @@ pub async fn verify_payment_callback(
             id,
         );
     };
-    let client =
-        dr_integrations::drivers::razorpay::RazorpayClient::new(key_id.clone(), ks.clone());
-    match client.fetch_payment(&body.payment_id).await {
-        Ok(v) => {
-            let status = v["status"].as_str().unwrap_or("unknown").to_owned();
-            let verified = matches!(status.as_str(), "captured" | "authorized");
-            Json(PaymentVerifyResponse {
-                verified,
-                provider_status: status,
-                request_id: id.0,
-            })
-            .into_response()
+    let client = dr_integrations::drivers::razorpay::RazorpayClient::with_base_url(
+        key_id.clone(),
+        ks.clone(),
+        state
+            .razorpay_base_url
+            .clone()
+            .unwrap_or_else(|| "https://api.razorpay.com".into()),
+    );
+    // Provider lookup failure is a non-success ERROR — never reported as
+    // a verification result.
+    let v = match client.fetch_payment(&body.payment_id).await {
+        Ok(v) => v,
+        Err(_) => {
+            return err("PROVIDER_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id);
         }
-        Err(_) => Json(PaymentVerifyResponse {
-            verified: false,
-            provider_status: "lookup_failed".into(),
-            request_id: id.0,
-        })
-        .into_response(),
-    }
+    };
+    let status = v["status"].as_str().unwrap_or("unknown").to_owned();
+    // Signature was already validated above; captured is true ONLY for an
+    // exact "captured" provider status — "authorized" is not paid.
+    Json(PaymentVerifyResponse {
+        signature_valid: true,
+        payment_status: status.clone(),
+        captured: status == "captured",
+        request_id: id.0,
+    })
+    .into_response()
 }
 
 /// Signed webhook: authenticate the RAW bytes with the keyed gateway secret

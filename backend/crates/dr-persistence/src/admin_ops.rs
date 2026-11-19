@@ -2875,8 +2875,175 @@ fn landing_payload_valid(key: &str, payload: &serde_json::Value) -> bool {
                         .is_some_and(|a| a.iter().all(|x| x.is_string()))
                 })
         }
+        "showcase" => showcase_payload_valid(obj, safe_href),
+        "dresses" => dresses_payload_valid(obj),
         _ => false,
     }
+}
+
+fn landing_text(value: Option<&serde_json::Value>, max: usize) -> bool {
+    value
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|text| {
+            let len = text.chars().count();
+            (1..=max).contains(&len) && text.chars().all(|c| !c.is_control())
+        })
+}
+
+fn landing_image_id(value: Option<&serde_json::Value>) -> bool {
+    match value {
+        None => true,
+        Some(serde_json::Value::String(id)) => Uuid::parse_str(id).is_ok(),
+        _ => false,
+    }
+}
+
+fn showcase_slot<'a>(
+    value: &'a serde_json::Value,
+    allowed: &[&str],
+) -> Option<&'a serde_json::Map<String, serde_json::Value>> {
+    let obj = value.as_object()?;
+    obj.keys()
+        .all(|key| allowed.contains(&key.as_str()))
+        .then_some(obj)
+}
+
+fn showcase_payload_valid(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    safe_href: impl Fn(Option<&serde_json::Value>) -> bool,
+) -> bool {
+    if !obj
+        .keys()
+        .all(|key| ["slides", "tiles", "editorial"].contains(&key.as_str()))
+    {
+        return false;
+    }
+    let Some(slides) = obj.get("slides").and_then(serde_json::Value::as_array) else {
+        return false;
+    };
+    let Some(tiles) = obj.get("tiles").and_then(serde_json::Value::as_array) else {
+        return false;
+    };
+    let Some(editorial) = obj.get("editorial") else {
+        return false;
+    };
+    let slide_ok = (1..=10).contains(&slides.len())
+        && slides.iter().all(|slide| {
+            let Some(slot) = showcase_slot(
+                slide,
+                &[
+                    "image_id", "alt", "line_a", "line_b", "kicker", "href", "cta",
+                ],
+            ) else {
+                return false;
+            };
+            landing_image_id(slot.get("image_id"))
+                && landing_text(slot.get("alt"), 160)
+                && landing_text(slot.get("line_a"), 40)
+                && landing_text(slot.get("line_b"), 40)
+                && landing_text(slot.get("kicker"), 48)
+                && landing_text(slot.get("cta"), 32)
+                && slot
+                    .get("href")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some()
+                && safe_href(slot.get("href"))
+        });
+    let tile_ok = tiles.len() == 4
+        && tiles.iter().all(|tile| {
+            let Some(slot) = showcase_slot(tile, &["image_id", "label", "href"]) else {
+                return false;
+            };
+            landing_image_id(slot.get("image_id"))
+                && landing_text(slot.get("label"), 32)
+                && slot
+                    .get("href")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some()
+                && safe_href(slot.get("href"))
+        });
+    let Some(editorial) = showcase_slot(editorial, &["image_id", "alt"]) else {
+        return false;
+    };
+    slide_ok
+        && tile_ok
+        && landing_image_id(editorial.get("image_id"))
+        && landing_text(editorial.get("alt"), 160)
+}
+
+fn dress_paise(value: Option<&serde_json::Value>) -> bool {
+    value
+        .and_then(serde_json::Value::as_i64)
+        .is_some_and(|paise| (1..=1_000_000_000).contains(&paise))
+}
+
+fn dress_id(value: Option<&serde_json::Value>) -> bool {
+    value.and_then(serde_json::Value::as_str).is_some_and(|id| {
+        let len = id.chars().count();
+        (1..=40).contains(&len)
+            && id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            && !id.starts_with('-')
+            && !id.ends_with('-')
+    })
+}
+
+fn dresses_payload_valid(obj: &serde_json::Map<String, serde_json::Value>) -> bool {
+    if !obj.keys().all(|key| key == "items") {
+        return false;
+    }
+    let Some(items) = obj.get("items").and_then(serde_json::Value::as_array) else {
+        return false;
+    };
+    let mut seen = std::collections::HashSet::new();
+    let unique = items.iter().all(|item| {
+        item.get("id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| seen.insert(id.to_string()))
+    });
+    (1..=40).contains(&items.len())
+        && unique
+        && items.iter().all(|item| {
+            let Some(slot) = showcase_slot(
+                item,
+                &[
+                    "id",
+                    "name",
+                    "category",
+                    "group",
+                    "colour",
+                    "fabric",
+                    "description",
+                    "rent_paise",
+                    "deposit_paise",
+                    "image_id",
+                    "audience",
+                    "occasions",
+                    "fresh",
+                ],
+            ) else {
+                return false;
+            };
+            let audience = slot.get("audience").and_then(serde_json::Value::as_str);
+            let occasions = slot.get("occasions").and_then(serde_json::Value::as_array);
+            dress_id(slot.get("id"))
+                && landing_text(slot.get("name"), 80)
+                && landing_text(slot.get("category"), 40)
+                && landing_text(slot.get("group"), 40)
+                && landing_text(slot.get("colour"), 40)
+                && landing_text(slot.get("fabric"), 80)
+                && landing_text(slot.get("description"), 400)
+                && dress_paise(slot.get("rent_paise"))
+                && dress_paise(slot.get("deposit_paise"))
+                && matches!(slot.get("image_id"), Some(serde_json::Value::String(id)) if Uuid::parse_str(id).is_ok())
+                && matches!(audience, Some("women" | "men"))
+                && slot.get("fresh").is_some_and(serde_json::Value::is_boolean)
+                && occasions.is_some_and(|values| {
+                    values.len() <= 8
+                        && values.iter().all(|value| landing_text(Some(value), 32))
+                })
+        })
 }
 
 /// Save draft payload: one transaction — row lock, version compare, content
@@ -3061,4 +3228,102 @@ pub async fn unit_calendar(
     }
     out.sort_by_key(|e| e.range_start);
     Ok(out)
+}
+
+#[cfg(test)]
+mod landing_payload_tests {
+    use super::landing_payload_valid;
+
+    fn showcase() -> serde_json::Value {
+        serde_json::json!({
+            "slides": [
+                {"alt": "Ivory lehenga", "line_a": "The rental", "line_b": "edit", "kicker": "Occasion 2026", "href": "/collections/women", "cta": "Enquire now"},
+                {"image_id": "11111111-1111-1111-1111-111111111111", "alt": "Ivory sherwani", "line_a": "Groom", "line_b": "and guest", "kicker": "Sherwani edit", "href": "/collections/men", "cta": "Explore"}
+            ],
+            "tiles": [
+                {"label": "Lehenga", "href": "/collections/lehenga"},
+                {"label": "Fusion wear", "href": "/collections/fusion"},
+                {"label": "Sherwanis", "href": "/collections/sherwani"},
+                {"label": "Sarees", "href": "https://outfixx.com/collections/saree"}
+            ],
+            "editorial": {"alt": "Folded ivory silk"}
+        })
+    }
+
+    #[test]
+    fn showcase_accepts_homepage_slots() {
+        assert!(landing_payload_valid("showcase", &showcase()));
+    }
+
+    #[test]
+    fn hero_shape_is_unchanged() {
+        assert!(landing_payload_valid(
+            "hero",
+            &serde_json::json!({"heading": "Edit", "cta_href": "/collections/women"})
+        ));
+    }
+
+    #[test]
+    fn showcase_rejects_a_bad_link_or_extra_slot() {
+        let mut bad = showcase();
+        bad["slides"][0]["href"] = serde_json::json!("javascript:alert(1)");
+        assert!(!landing_payload_valid("showcase", &bad));
+        let mut extra = showcase();
+        let sample = serde_json::json!({"alt":"x","line_a":"a","line_b":"b","kicker":"c","href":"/x","cta":"Go"});
+        for _ in 0..9 {
+            extra["slides"].as_array_mut().unwrap().push(sample.clone());
+        }
+        assert!(!landing_payload_valid("showcase", &extra));
+        extra["slides"].as_array_mut().unwrap().pop();
+        assert!(landing_payload_valid("showcase", &extra));
+        assert!(!landing_payload_valid("unknown", &showcase()));
+    }
+
+    fn dress() -> serde_json::Value {
+        serde_json::json!({
+            "items": [{
+                "id": "ivory",
+                "name": "Ivory zari lehenga",
+                "category": "Couture",
+                "group": "Lehenga",
+                "colour": "Ivory",
+                "fabric": "Silk with gold zari",
+                "description": "Ivory silk lehenga with gold zari.",
+                "rent_paise": 480000,
+                "deposit_paise": 2000000,
+                "image_id": "11111111-1111-1111-1111-111111111111",
+                "audience": "women",
+                "occasions": ["Bridal"],
+                "fresh": true
+            }]
+        })
+    }
+
+    #[test]
+    fn dresses_accepts_a_published_piece() {
+        assert!(landing_payload_valid("dresses", &dress()));
+    }
+
+    #[test]
+    fn dresses_rejects_a_missing_photo_or_bad_audience() {
+        let mut missing = dress();
+        missing["items"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("image_id");
+        assert!(!landing_payload_valid("dresses", &missing));
+        let mut audience = dress();
+        audience["items"][0]["audience"] = serde_json::json!("unisex");
+        assert!(!landing_payload_valid("dresses", &audience));
+        assert!(!landing_payload_valid(
+            "dresses",
+            &serde_json::json!({"items": []})
+        ));
+        let mut duplicate = dress();
+        duplicate["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(dress()["items"][0].clone());
+        assert!(!landing_payload_valid("dresses", &duplicate));
+    }
 }

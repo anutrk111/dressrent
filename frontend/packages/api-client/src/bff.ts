@@ -105,15 +105,21 @@ export async function sessionLogin(
   deps: BffDeps,
   credentials:
     | { challenge_id: string; code: string }
+    | { challenge_id: string; code: string; name: string; email: string; id_token?: string }
     | { login_id: string; password: string }
-    | { change_token: string; new_password: string },
+    | { change_token: string; new_password: string }
+    | { id_token: string },
 ): Promise<SessionOutcome> {
   const [path, payload] =
-    'challenge_id' in credentials
-      ? ['/api/v1/auth/otp/verify', { challenge_id: credentials.challenge_id, code: credentials.code }]
-      : 'login_id' in credentials
-        ? ['/api/v1/auth/password-login', { login_id: credentials.login_id, password: credentials.password }]
-        : ['/api/v1/auth/password-change', { change_token: credentials.change_token, new_password: credentials.new_password }];
+    'name' in credentials
+      ? ['/api/v1/auth/owner-register', { challenge_id: credentials.challenge_id, code: credentials.code, name: credentials.name, email: credentials.email, id_token: credentials.id_token ?? null }]
+      : 'challenge_id' in credentials
+        ? ['/api/v1/auth/otp/verify', { challenge_id: credentials.challenge_id, code: credentials.code }]
+        : 'login_id' in credentials
+          ? ['/api/v1/auth/password-login', { login_id: credentials.login_id, password: credentials.password }]
+          : 'id_token' in credentials
+            ? ['/api/v1/auth/google', { id_token: credentials.id_token }]
+            : ['/api/v1/auth/password-change', { change_token: credentials.change_token, new_password: credentials.new_password }];
   const upstream = await call(deps, path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -216,13 +222,25 @@ export interface ProxyResult {
   body: Uint8Array;
 }
 
+function loopbackName(hostname: string) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+}
+
 function sameOrigin(origin: string | null, host: string | null, requestOrigin?: string): boolean {
   if (!origin || !host) return origin === null; // no Origin header → non-browser; allow with x-csrf
   try {
     const u = new URL(origin);
     if (u.host !== host || (u.protocol !== 'https:' && u.protocol !== 'http:')) return false;
-    // If the route provides the actual request origin, require an exact scheme/host match.
-    return !requestOrigin || u.origin === new URL(requestOrigin).origin;
+    // Next can report the request URL as localhost while the browser is on
+    // 127.0.0.1. Those names are the same machine; the Host header already
+    // matched the browser Origin above.
+    if (!requestOrigin) return true;
+    const requested = new URL(requestOrigin);
+    if (u.origin === requested.origin) return true;
+    return u.protocol === requested.protocol
+      && u.port === requested.port
+      && loopbackName(u.hostname)
+      && loopbackName(requested.hostname);
   } catch {
     return false;
   }

@@ -269,6 +269,20 @@ fn verify_hash(hash: &str, password: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Exact staff login id. Unknown ids and customers without an ops role are both false.
+pub async fn staff_login_exists(pool: &PgPool, login_id: &str) -> Result<bool, IdentityError> {
+    let Some(login) = normalize_login_id(login_id) else {
+        return Ok(false);
+    };
+    let known: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE login_id=$1 AND status='ACTIVE' AND (is_admin OR EXISTS(SELECT 1 FROM role_bindings rb WHERE rb.user_id=users.id)))",
+    )
+    .bind(&login)
+    .fetch_one(pool)
+    .await?;
+    Ok(known)
+}
+
 pub fn normalize_login_id(raw: &str) -> Option<String> {
     let id = raw.trim().to_lowercase();
     let ok = (3..=64).contains(&id.len())

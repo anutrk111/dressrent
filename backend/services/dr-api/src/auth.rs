@@ -59,6 +59,7 @@ pub struct MeResponse {
     pub user_id: Uuid,
     pub mobile: String,
     pub display_name: Option<String>,
+    pub email: Option<String>,
     pub is_admin: bool,
     pub permissions: Vec<String>,
     pub request_id: Uuid,
@@ -68,7 +69,11 @@ fn err(code: &str, status: StatusCode, id: RequestId) -> Response {
     ApiError::response(code, status, id)
 }
 
-async fn issue_tokens(state: &AppState, user: Uuid, id: RequestId) -> Result<Response, Response> {
+pub(crate) async fn issue_tokens(
+    state: &AppState,
+    user: Uuid,
+    id: RequestId,
+) -> Result<Response, Response> {
     let session = identity::create_session(&state.pool, user, None)
         .await
         .map_err(|_| err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id))?;
@@ -193,7 +198,7 @@ pub async fn me(
     user: AuthUser,
 ) -> Response {
     let row = match sqlx::query(
-        "SELECT mobile,display_name,is_admin FROM users WHERE id=$1 AND status='ACTIVE'",
+        "SELECT mobile,display_name,email,is_admin FROM users WHERE id=$1 AND status='ACTIVE'",
     )
     .bind(user.0)
     .fetch_optional(&state.pool)
@@ -211,6 +216,7 @@ pub async fn me(
         user_id: user.0,
         mobile: row.get("mobile"),
         display_name: row.get("display_name"),
+        email: row.get("email"),
         is_admin: row.get("is_admin"),
         permissions,
         request_id: id.0,
@@ -234,6 +240,45 @@ pub async fn logout(
         }
         Err(_) => err("DATABASE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE, id),
     }
+}
+
+#[derive(Deserialize)]
+pub struct LoginIdRequest {
+    pub login_id: String,
+}
+
+/// Whether this exact login id is an active staff account. Does not touch the
+/// password-failure counter, so a lookup cannot lock the account.
+pub async fn login_id_known(
+    State(state): State<AppState>,
+    Json(body): Json<LoginIdRequest>,
+) -> Response {
+    if !login_id_probe_allowed(&state).await {
+        return Json(serde_json::json!({"known": false})).into_response();
+    }
+    match identity::staff_login_exists(&state.pool, &body.login_id).await {
+        Ok(known) => Json(serde_json::json!({"known": known})).into_response(),
+        Err(_) => Json(serde_json::json!({"known": false})).into_response(),
+    }
+}
+
+async fn login_id_probe_allowed(state: &AppState) -> bool {
+    let Ok(mut conn) = state.redis.get_multiplexed_async_connection().await else {
+        return true;
+    };
+    let n: Result<i64, _> = redis::cmd("INCR")
+        .arg("auth:login-id-probe")
+        .query_async(&mut conn)
+        .await;
+    let Ok(n) = n else { return true };
+    if n == 1 {
+        let _: Result<bool, _> = redis::cmd("EXPIRE")
+            .arg("auth:login-id-probe")
+            .arg(60i64)
+            .query_async(&mut conn)
+            .await;
+    }
+    n <= 120
 }
 
 /// ID + password login for operations accounts (admin/staff). Uniform

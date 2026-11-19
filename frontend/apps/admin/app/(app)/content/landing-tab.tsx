@@ -2,6 +2,7 @@
 import { listLanding, rollbackLanding, saveLanding, setLandingStatus } from '@dressrent/api-client';
 import type { LandingSection } from '@dressrent/api-client';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, DateTimeText, Input, StatusBadge } from '@dressrent/ui';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { BFF } from '../../../lib/session';
 
@@ -28,6 +29,7 @@ export function LandingTab() {
   };
   return (
     <div className="grid gap-4">
+      <p className="text-sm text-muted-foreground">Homepage photos are changed in the <Link href="/content/landing" className="underline">photo editor</Link>.</p>
       {error ? <p role="alert" className="text-sm text-destructive">Error: {error}</p> : null}
       {sections === null ? <p className="text-sm text-muted-foreground">Loading landing sections…</p> : null}
       {sections !== null && sections.length === 0 ? (

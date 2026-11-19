@@ -9,6 +9,7 @@ import {
 const API = process.env.API_URL ?? 'http://127.0.0.1:8787';
 const SECURE = process.env.NODE_ENV === 'production';
 const OPTS = { httpOnly: true, sameSite: 'lax' as const, secure: SECURE, path: '/' };
+const GOOGLE_COOKIE = 'dr_google_id';
 
 // POST /api/session — server-side credential exchange: accepts the OTP
 // challenge+code or login ID + password, exchanges them with the backend,
@@ -23,16 +24,30 @@ export async function POST(req: Request) {
   }
   const b = body as Record<string, unknown>;
   const creds =
-    typeof b.challenge_id === 'string' && typeof b.code === 'string'
-      ? { challenge_id: b.challenge_id, code: b.code }
-        : typeof b.login_id === 'string' && typeof b.password === 'string'
-          ? { login_id: b.login_id, password: b.password }
-          : typeof b.change_token === 'string' && typeof b.new_password === 'string'
-            ? { change_token: b.change_token, new_password: b.new_password }
-            : null;
+    typeof b.challenge_id === 'string' && typeof b.code === 'string' && typeof b.name === 'string' && typeof b.email === 'string'
+      ? { challenge_id: b.challenge_id, code: b.code, name: b.name, email: b.email, ...(typeof b.id_token === 'string' ? { id_token: b.id_token } : {}) }
+      : typeof b.challenge_id === 'string' && typeof b.code === 'string'
+        ? { challenge_id: b.challenge_id, code: b.code }
+        : typeof b.id_token === 'string'
+          ? { id_token: b.id_token }
+          : typeof b.login_id === 'string' && typeof b.password === 'string'
+            ? { login_id: b.login_id, password: b.password }
+            : typeof b.change_token === 'string' && typeof b.new_password === 'string'
+              ? { change_token: b.change_token, new_password: b.new_password }
+              : null;
   if (!creds) return Response.json({ code: 'BAD_REQUEST' }, { status: 400 });
-  const result = await sessionLogin({ apiUrl: API }, creds);
   const jar = await cookies();
+  let loginCreds = creds;
+  if (
+    'name' in creds
+    && !('id_token' in creds)
+    && !(typeof b.id_token === 'string')
+  ) {
+    const pending = jar.get(GOOGLE_COOKIE)?.value;
+    if (pending) loginCreds = { ...creds, id_token: pending };
+  }
+  const result = await sessionLogin({ apiUrl: API }, loginCreds);
+  if (result.status === 200 && 'name' in loginCreds) jar.delete(GOOGLE_COOKIE);
   for (const c of result.cookies) {
     jar.set(c.name, c.value, { ...OPTS, maxAge: c.maxAge });
   }

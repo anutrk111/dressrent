@@ -788,6 +788,65 @@
         }
       }
     },
+    "/api/v1/admin/dress-bookings": {
+      "get": {
+        "tags": [
+          "dress_bookings"
+        ],
+        "summary": "Enquire windows for the ops calendar. Sample cards stay on the page if this fails.",
+        "operationId": "list_dress_bookings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DressBookingsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": ""
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "dress_bookings"
+        ],
+        "summary": "A booking taken by the team, not from the website Enquire button.",
+        "operationId": "create_desk_booking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeskBookingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DressBookingCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/v1/admin/idempotency-records": {
       "get": {
         "tags": [
@@ -1000,6 +1059,30 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/listing-requests": {
+      "get": {
+        "tags": [
+          "listing_requests"
+        ],
+        "summary": "Owner listing requests for the ops Products screen.",
+        "operationId": "list_listing_requests",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingRequestsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": ""
           }
         }
       }
@@ -2118,6 +2201,46 @@
         "responses": {}
       }
     },
+    "/api/v1/auth/google": {
+      "post": {
+        "tags": [
+          "google_auth"
+        ],
+        "summary": "Sign in an owner who already linked Google. A new Google user still needs a phone.",
+        "operationId": "google_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLoginBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          },
+          "503": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "tags": [
@@ -2228,6 +2351,52 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/owner-register": {
+      "post": {
+        "tags": [
+          "google_auth"
+        ],
+        "summary": "Phone OTP creates the cloth-owner account. Google is attached only for a new phone.",
+        "operationId": "owner_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerRegisterBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          },
+          "503": {
+            "description": ""
           }
         }
       }
@@ -3132,6 +3301,101 @@
           "required": true
         },
         "responses": {}
+      }
+    },
+    "/api/v1/public/dress-bookings": {
+      "post": {
+        "tags": [
+          "dress_bookings"
+        ],
+        "summary": "Public enquire window. Not an order and not a payment.",
+        "operationId": "create_dress_booking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DressBookingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DressBookingCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v1/public/google-client": {
+      "get": {
+        "tags": [
+          "google_auth"
+        ],
+        "summary": "Public client id for the Login with Google button. Empty when unset.",
+        "operationId": "google_client",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleClientResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/listing-requests": {
+      "post": {
+        "tags": [
+          "listing_requests"
+        ],
+        "summary": "Customer account required. The piece is not published and no payment is taken.",
+        "operationId": "create_listing_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingRequestCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          }
+        }
       }
     },
     "/api/v1/quotes": {
@@ -4169,6 +4433,133 @@
           }
         }
       },
+      "DeskBookingBody": {
+        "type": "object",
+        "required": [
+          "name",
+          "size",
+          "qty",
+          "start_date",
+          "end_date"
+        ],
+        "properties": {
+          "end_date": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string"
+          }
+        }
+      },
+      "DressBookingBody": {
+        "type": "object",
+        "required": [
+          "dress_id",
+          "name",
+          "size",
+          "qty",
+          "start_date",
+          "end_date"
+        ],
+        "properties": {
+          "dress_id": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string"
+          }
+        }
+      },
+      "DressBookingCreated": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DressBookingView": {
+        "type": "object",
+        "required": [
+          "id",
+          "dress_id",
+          "name",
+          "size",
+          "qty",
+          "start_date",
+          "end_date",
+          "source"
+        ],
+        "properties": {
+          "dress_id": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string"
+          }
+        }
+      },
+      "DressBookingsResponse": {
+        "type": "object",
+        "required": [
+          "bookings"
+        ],
+        "properties": {
+          "bookings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DressBookingView"
+            }
+          }
+        }
+      },
       "EnablementRequest": {
         "type": "object",
         "required": [
@@ -4270,6 +4661,28 @@
             "format": "int32"
           },
           "state": {
+            "type": "string"
+          }
+        }
+      },
+      "GoogleClientResponse": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "GoogleLoginBody": {
+        "type": "object",
+        "required": [
+          "id_token"
+        ],
+        "properties": {
+          "id_token": {
             "type": "string"
           }
         }
@@ -4848,6 +5261,129 @@
           }
         }
       },
+      "ListingRequestBody": {
+        "type": "object",
+        "required": [
+          "name",
+          "phone",
+          "city",
+          "outfit",
+          "size",
+          "note",
+          "email"
+        ],
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "outfit": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "photo_media_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "size": {
+            "type": "string"
+          }
+        }
+      },
+      "ListingRequestCreated": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ListingRequestView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "phone",
+          "city",
+          "outfit",
+          "size",
+          "note"
+        ],
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "outfit": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ListingRequestsResponse": {
+        "type": "object",
+        "required": [
+          "requests"
+        ],
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingRequestView"
+            }
+          }
+        }
+      },
       "ListingRow": {
         "type": "object",
         "required": [
@@ -4935,6 +5471,12 @@
         ],
         "properties": {
           "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
             "type": [
               "string",
               "null"
@@ -5730,6 +6272,36 @@
             "format": "date-time"
           },
           "state": {
+            "type": "string"
+          }
+        }
+      },
+      "OwnerRegisterBody": {
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "code",
+          "name",
+          "email"
+        ],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
             "type": "string"
           }
         }

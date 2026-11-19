@@ -267,6 +267,17 @@ export const setLandingStatus = (b: string, t: string, key: string, status: stri
 export const listLandingVersions = (b: string, t: string, key: string) => req<{ versions: LandingSectionVersion[]; request_id: string }>(b, 'GET', `/api/v1/admin/landing/${key}/versions`, t);
 export const rollbackLanding = (b: string, t: string, key: string, version: number, reason: string) => req(b, 'POST', `/api/v1/admin/landing/${key}/rollback`, t, { version, reason });
 export const getPublicLanding = (b: string) => req<{ sections: Record<string, Record<string, unknown>> }>(b, 'GET', '/api/v1/public/landing', '');
+export interface DressBooking { id: string; dress_id: string; name: string; size: string; qty: number; start_date: string; end_date: string; source: 'website' | 'desk' }
+export const createDressBooking = (b: string, body: { dress_id: string; name: string; size: string; qty: number; start_date: string; end_date: string }) =>
+  req<{ id: string }>(b, 'POST', '/api/v1/public/dress-bookings', '', body);
+export const createDeskBooking = (b: string, t: string, body: { name: string; size: string; qty: number; start_date: string; end_date: string }) =>
+  req<{ id: string }>(b, 'POST', '/api/v1/admin/dress-bookings', t, body);
+export const listDressBookings = (b: string, t: string) => req<{ bookings: DressBooking[] }>(b, 'GET', '/api/v1/admin/dress-bookings', t);
+export interface ListingRequest { id: string; user_id: string | null; name: string; phone: string; city: string; outfit: string; size: string; note: string; email: string | null; photo_url: string | null }
+export const createListingRequest = (b: string, body: { name: string; phone: string; city: string; outfit: string; size: string; note: string; email: string; photo_media_id?: string }) =>
+  req<{ id: string }>(b, 'POST', '/api/v1/public/listing-requests', '', body);
+export const googleClient = (b: string) => req<{ client_id: string | null }>(b, 'GET', '/api/v1/public/google-client');
+export const listListingRequests = (b: string, t: string) => req<{ requests: ListingRequest[] }>(b, 'GET', '/api/v1/admin/listing-requests', t);
 export interface UnitCalendarEntry { kind: string; state: string; range_start: string | null; range_end: string | null; detail: string | null }
 export const getUnitCalendar = (b: string, t: string, unit: string, from: string, to: string) =>
   req<{ entries: UnitCalendarEntry[]; request_id: string }>(b, 'GET', `/api/v1/admin/units/${unit}/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, t);
