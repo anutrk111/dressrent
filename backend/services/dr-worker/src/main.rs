@@ -54,7 +54,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         tokio::select! {
             _ = &mut shutdown=>break,
             _ = heartbeat.tick()=>{
-                for kind in ["scheduled","outbox","tryon_sweep"] {
+                for kind in ["scheduled", "outbox", "tryon_sweep", "whatsapp_outbound"] {
                     let _ = dr_persistence::worker_heartbeat(&pool, &worker_id, kind).await;
                 }
             }
@@ -70,6 +70,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(n) => tracing::info!(expired = n, "tryon_retention_sweep"),
                         Err(_) => tracing::warn!("tryon_sweep_failed"),
                     }
+                }
+                if std::env::var("WAHA_QUEUE_RUNNER").as_deref() == Ok("worker")
+                    && !dr_persistence::worker_scope_paused_pub(&pool, "whatsapp_outbound")
+                        .await
+                        .unwrap_or(true)
+                    && let Some(waha) = dr_integrations::drivers::waha::WahaClient::from_env()
+                {
+                    let _ = dr_persistence::whatsapp_outbound::run_once(&pool, &waha).await;
                 }
                 if !dr_persistence::worker_scope_paused_pub(&pool, "outbox").await.unwrap_or(true) {
                     match dr_persistence::run_outbox_once(&pool, &providers).await {

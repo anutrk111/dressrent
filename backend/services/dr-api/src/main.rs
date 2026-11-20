@@ -57,7 +57,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if command == "migrate" {
-        dr_persistence::migrate(&pool).await?;
+        if let Err(e) = dr_persistence::migrate(&pool).await {
+            eprintln!("MIGRATE_FAILED: {e}");
+            return Err(e.into());
+        }
         println!("MIGRATIONS_CURRENT");
         return Ok(());
     }
@@ -171,6 +174,33 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // when STORAGE_ADAPTER=s3 with S3_* env credentials, else mock (dev).
     let provider = std::sync::Arc::new(dr_integrations::MockProvider::default());
     let storage = load_storage(&pool, keyring.as_ref(), &config).await?;
+    let waha = dr_integrations::drivers::waha::WahaClient::from_env().map(std::sync::Arc::new);
+    let waha_transfer_otp = matches!(
+        config.get("WAHA_TRANSFER_OTP"),
+        Some(v) if v == "true" || v == "1"
+    );
+    let queue_runner = config.get("WAHA_QUEUE_RUNNER").unwrap_or("api");
+    if queue_runner == "api" {
+        if let Some(client) = waha.clone() {
+            let pool_bg = pool.clone();
+            tokio::spawn(async move {
+                loop {
+                    if let Err(e) =
+                        dr_persistence::whatsapp_outbound::run_once(&pool_bg, &client).await
+                    {
+                        tracing::warn!(error = %e, "whatsapp_outbound_tick_failed");
+                    }
+                    let wake =
+                        dr_persistence::whatsapp_outbound::next_wake_at(&pool_bg, &client.session)
+                            .await
+                            .ok()
+                            .flatten();
+                    let delay = dr_persistence::whatsapp_outbound::sleep_for_wake(wake);
+                    tokio::time::sleep(delay).await;
+                }
+            });
+        }
+    }
     let app = dr_api::router(AppState {
         pool,
         redis,
@@ -194,6 +224,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             )),
             _ => None,
         },
+        waha,
+        waha_transfer_otp,
         integrations: Arc::new(IntegrationsRuntime {
             keyring,
             transport: Arc::new(dr_integrations::probe::HttpTransport::new()),

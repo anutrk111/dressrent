@@ -173,15 +173,55 @@ pub async fn transfer_otp(
             // Send only when this request created the challenge — a repeat
             // returns the live challenge whose code we no longer know.
             if created {
-                match state.otp.send(&mobile, &code).await {
-                    Ok(()) => {
-                        let _ = ops::mark_transfer_delivery(&state.pool, challenge, true).await;
-                    }
-                    Err(_) => {
-                        // Delivery failed: retire the challenge and surface
-                        // the failure — never claim a send we can't prove.
+                if state.waha_transfer_otp {
+                    let Some(waha) = &state.waha else {
                         let _ = ops::mark_transfer_delivery(&state.pool, challenge, false).await;
                         return err("DELIVERY_FAILED", StatusCode::SERVICE_UNAVAILABLE, id);
+                    };
+                    let digits: String = mobile.chars().filter(|c| c.is_ascii_digit()).collect();
+                    let e164 = if digits.len() == 10 {
+                        format!("91{digits}")
+                    } else {
+                        digits
+                    };
+                    let body = dr_persistence::whatsapp_outbound::transfer_otp_message(&code);
+                    let idem = format!("transfer-otp:{challenge}");
+                    let ctx = serde_json::json!({ "challenge_id": challenge });
+                    match dr_persistence::whatsapp_outbound::enqueue(
+                        &state.pool,
+                        &idem,
+                        &waha.session,
+                        &e164,
+                        &body,
+                        "TRANSFER_OTP",
+                        ctx,
+                    )
+                    .await
+                    {
+                        Ok(_) => {
+                            let _ =
+                                dr_persistence::whatsapp_outbound::mark_transfer_delivery_queued(
+                                    &state.pool,
+                                    challenge,
+                                )
+                                .await;
+                        }
+                        Err(_) => {
+                            let _ =
+                                ops::mark_transfer_delivery(&state.pool, challenge, false).await;
+                            return err("DELIVERY_FAILED", StatusCode::SERVICE_UNAVAILABLE, id);
+                        }
+                    }
+                } else {
+                    match state.otp.send(&mobile, &code).await {
+                        Ok(()) => {
+                            let _ = ops::mark_transfer_delivery(&state.pool, challenge, true).await;
+                        }
+                        Err(_) => {
+                            let _ =
+                                ops::mark_transfer_delivery(&state.pool, challenge, false).await;
+                            return err("DELIVERY_FAILED", StatusCode::SERVICE_UNAVAILABLE, id);
+                        }
                     }
                 }
             }
